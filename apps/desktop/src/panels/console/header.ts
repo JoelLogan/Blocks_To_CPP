@@ -32,6 +32,11 @@ export interface ConsoleHeader {
    * notice; absent or `null` while it is not known.
    */
   inputFileName?: string | null;
+  /**
+   * Whether the console offers to run the program in the app instead, after a Run that could not
+   * open a terminal window of its own (`noExternalTerminal`).
+   */
+  consoleOffer?: boolean;
 }
 
 /** How an exit is highlighted; the icon and the text always say the same as the colour. */
@@ -47,6 +52,17 @@ export interface HeaderStatus {
 
 /** The most characters of the backend's exit message shown. */
 export const MAX_EXIT_MESSAGE_CHARS = 300;
+
+/**
+ * What the console says when a program could not run in a terminal window of its own
+ * (`noExternalTerminal`, docs/plans/m3-contracts/w3-export-run.md §3.3 and §13 item 13): why, and
+ * what its offer to run the program here does.
+ */
+export const CONSOLE_OFFER_TEXT =
+  'The program could not run in a separate window: no terminal program was found, or this system cannot keep a program in one under the app’s control (Stop could not end it). Run in the console runs it here instead, and from then on programs run in the console (Settings, Where programs run).';
+
+/** The button that takes the console's offer. */
+export const CONSOLE_OFFER_BUTTON = 'Run in the console';
 
 /** The most characters of the input file's name shown in its notice. */
 export const MAX_NOTICE_NAME_CHARS = 60;

@@ -6,6 +6,8 @@ import { useEffect, useId, useImperativeHandle, useRef, useState, type Ref } fro
 import '../panels.css';
 import type { RunMode } from '../types';
 import {
+  CONSOLE_OFFER_BUTTON,
+  CONSOLE_OFFER_TEXT,
   formatElapsed,
   headerStatus,
   NOTICE_DETAIL,
@@ -103,6 +105,11 @@ export interface ConsolePanelProps {
    * it the button is not shown.
    */
   onEndInput?: () => void;
+  /**
+   * _Run in the console_: takes the offer shown after a Run that could not open a terminal
+   * window of its own (`header.consoleOffer`). Without it the offer is not shown.
+   */
+  onRunInConsole?: () => void;
   /** Clear (the terminal is cleared as well). */
   onClear: () => void;
   /**
@@ -254,7 +261,8 @@ export function consoleKeyAction(
 /**
  * The Console tab (docs/spec/04-user-interface.md §4.5): an xterm.js terminal (its DOM renderer,
  * so the text is real DOM text) for the running program, with a header for the state, elapsed
- * time, notices, ■ Stop, ⟲ Run again and Clear.
+ * time, notices, ■ Stop, ⟲ Run again and Clear. After a Run that could not open a terminal window
+ * of its own, an offer under the header runs the program here instead (_Run in the console_).
  *
  * Program output is only ever terminal cells. Clipboard writes by escape sequence (OSC 52) are
  * swallowed, and there is no clipboard add-on. A link (OSC 8) is accepted only for `http` and
@@ -276,6 +284,7 @@ export function ConsolePanel({
   onStop,
   onRunAgain,
   onEndInput,
+  onRunInConsole,
   onClear,
   mode = 'pty',
   onBeforeLinkDialog,
@@ -284,6 +293,8 @@ export function ConsolePanel({
   const host = useRef<HTMLDivElement>(null);
   const headerBar = useRef<HTMLDivElement>(null);
   const keysNoteId = useId();
+  const offerTextId = useId();
+  const offerButton = useRef<HTMLButtonElement>(null);
   const terminal = useRef<Terminal | null>(null);
   const [scheduler] = useState(() => new OutputScheduler());
   const [dataListeners] = useState(() => new Set<(data: string) => void>());
@@ -521,6 +532,14 @@ export function ConsolePanel({
     [scheduler, dataListeners, resizeListeners],
   );
 
+  const offering = header.consoleOffer === true && onRunInConsole !== undefined;
+  useEffect(() => {
+    // The offer takes the focus, as the alert it stands for would.
+    if (offering) {
+      offerButton.current?.focus();
+    }
+  }, [offering]);
+
   const status = headerStatus(header);
 
   return (
@@ -593,6 +612,20 @@ export function ConsolePanel({
           </button>
         </span>
       </div>
+      {offering && (
+        <div className="b2c-console-offer" data-testid="console-offer">
+          <p id={offerTextId}>{CONSOLE_OFFER_TEXT}</p>
+          <button
+            type="button"
+            ref={offerButton}
+            aria-describedby={offerTextId}
+            onClick={onRunInConsole}
+            data-testid="console-run-in-console"
+          >
+            {CONSOLE_OFFER_BUTTON}
+          </button>
+        </div>
+      )}
       <div className="b2c-console-terminal" ref={host} data-testid="console-terminal" />
       <span id={keysNoteId} className="b2c-panel-visually-hidden">
         {LEAVE_CONSOLE_KEYS} leaves the console.

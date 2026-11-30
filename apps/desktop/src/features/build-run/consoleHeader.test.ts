@@ -70,6 +70,22 @@ describe('consoleHeaderFrom', () => {
     );
   });
 
+  it('carries the offer to run in the console, whatever the state', () => {
+    expect(consoleHeaderFrom(run({ consoleOffer: true }), 0)).toEqual({
+      state: 'idle',
+      exit: null,
+      elapsedMs: 0,
+      notices: [],
+      consoleOffer: true,
+    });
+    expect(
+      consoleHeaderFrom(run({ status: 'exited', exit: EXIT, consoleOffer: true }), 0),
+    ).toMatchObject({ state: 'exited', consoleOffer: true });
+    expect(consoleHeaderFrom(run({ status: 'exited', exit: EXIT }), 0)).not.toHaveProperty(
+      'consoleOffer',
+    );
+  });
+
   it('shows no containment notice for a cgroup or a Job Object', () => {
     for (const containment of ['cgroup', 'jobObject'] as const) {
       expect(

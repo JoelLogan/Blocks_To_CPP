@@ -540,6 +540,36 @@ describe('ConsolePanel', () => {
     expect(notice.textContent).toContain('the file chosen in Project settings');
   });
 
+  it('offers to run in the console when no terminal window could be had', async () => {
+    const onRunInConsole = vi.fn();
+    const { container, rerender, props } = renderConsole({
+      header: { ...IDLE, consoleOffer: true },
+      onRunInConsole,
+    });
+    const offer = screen.getByTestId('console-offer');
+    expect(offer.textContent).toContain('could not run in a separate window');
+    expect(offer.textContent).toContain('no terminal program was found');
+    expect(offer.textContent).toContain('Stop could not end it');
+    expect(offer.textContent).toContain('Where programs run');
+    const button = within(offer).getByRole('button', { name: 'Run in the console' });
+    // The offer takes the focus, as the alert it replaces did; its text describes the button.
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute('aria-describedby')).toBeTruthy();
+    expect(
+      document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent,
+    ).toContain('could not run in a separate window');
+    await expectNoAxeViolations(container);
+    fireEvent.click(button);
+    expect(onRunInConsole).toHaveBeenCalledTimes(1);
+
+    rerender(<ConsolePanel {...props} header={IDLE} />);
+    expect(screen.queryByTestId('console-offer')).toBeNull();
+    const withoutOffer: ConsolePanelProps = { ...props, header: { ...IDLE, consoleOffer: true } };
+    delete withoutOffer.onRunInConsole;
+    rerender(<ConsolePanel {...withoutOffer} />);
+    expect(screen.queryByTestId('console-offer')).toBeNull();
+  });
+
   it('offers no End input to a program that reads a file or runs in its own window', () => {
     for (const notice of ['inputFile', 'externalTerminal'] as const) {
       const { unmount } = renderConsole({

@@ -2,7 +2,8 @@
  * The console header for the run slice of the app's state (docs/spec/04-user-interface.md §4.5):
  * the state (`Running`, then the exit text), the elapsed time and the notices *Running with IDE
  * helpers* and *Process group only* (08 §8.14: on Linux without cgroup v2, a program that
- * daemonises can outlive Stop), and the input file's notice with the file's name.
+ * daemonises can outlive Stop), the input file's notice with the file's name, and the offer to
+ * run in the app after a Run that could not open a terminal window.
  */
 import type { RunState } from '../../app/store';
 import type { ConsoleHeader, ConsoleNotice } from '../../panels';
@@ -27,6 +28,11 @@ function noticesOf(run: RunState): readonly ConsoleNotice[] {
   return notices.length === 0 ? NO_NOTICES : notices;
 }
 
+/** The console's offer to run in the app, only while it stands. */
+function offerOf(run: RunState): Pick<ConsoleHeader, 'consoleOffer'> {
+  return run.consoleOffer ? { consoleOffer: true } : {};
+}
+
 /** The input file's name for the header, only for a program that reads one. */
 function inputFileNameOf(run: RunState): Pick<ConsoleHeader, 'inputFileName'> {
   return run.inputFile ? { inputFileName: run.inputFileName } : {};
@@ -47,6 +53,7 @@ export function consoleHeaderFrom(run: RunState, now: number): ConsoleHeader {
         notices: noticesOf(run),
         inputOpen: run.inputOpen,
         ...inputFileNameOf(run),
+        ...offerOf(run),
       };
     case 'exited':
     case 'starting':
@@ -57,10 +64,11 @@ export function consoleHeaderFrom(run: RunState, now: number): ConsoleHeader {
           elapsedMs: run.exit.elapsedMs,
           notices: noticesOf(run),
           ...inputFileNameOf(run),
+          ...offerOf(run),
         };
       }
-      return { state: 'idle', exit: null, elapsedMs: 0, notices: NO_NOTICES };
+      return { state: 'idle', exit: null, elapsedMs: 0, notices: NO_NOTICES, ...offerOf(run) };
     case 'idle':
-      return { state: 'idle', exit: null, elapsedMs: 0, notices: NO_NOTICES };
+      return { state: 'idle', exit: null, elapsedMs: 0, notices: NO_NOTICES, ...offerOf(run) };
   }
 }

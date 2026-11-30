@@ -170,6 +170,12 @@ export interface RunState {
   inputFileName: string | null;
   /** Whether the program runs in a terminal window of its own. */
   externalTerminal: boolean;
+  /**
+   * Whether the console offers to run the program in the app instead: the last Run could not
+   * open a terminal window of its own (`noExternalTerminal`, w3-export-run.md §3.3). Dropped by
+   * the next Run.
+   */
+  consoleOffer: boolean;
 }
 
 /** The compilers the backend found (07 §7.2). */
@@ -261,6 +267,7 @@ export function initialRun(): RunState {
     inputFile: false,
     inputFileName: null,
     externalTerminal: false,
+    consoleOffer: false,
   };
 }
 

@@ -428,6 +428,10 @@ function endInput(): void {
   triggerCommand('run.endInput');
 }
 
+function runInConsole(): void {
+  triggerCommand('run.inConsole');
+}
+
 function consoleCleared(): void {
   consoleBridge.cleared();
 }
@@ -440,7 +444,8 @@ function closeEditorPopups(): void {
 /**
  * The Console tab: the running (or last) program's terminal. The header follows the run slice
  * (state, exit text, elapsed time, the *Running with IDE helpers* and *Process group only*
- * notices); ■ Stop and ⟲ Run again run their commands; the terminal's handle is attached to the
+ * notices, the offer to run in the console); ■ Stop, ⟲ Run again, *End input* and *Run in the
+ * console* run their commands; the terminal's handle is attached to the
  * console bridge, through which the build and run feature writes the output and hears the
  * keystrokes and size changes.
  */
@@ -473,6 +478,7 @@ export function ConnectedConsolePanel() {
       onStop={stopRun}
       onRunAgain={runAgain}
       onEndInput={endInput}
+      onRunInConsole={runInConsole}
       onClear={consoleCleared}
       mode={mode}
       theme={theme}

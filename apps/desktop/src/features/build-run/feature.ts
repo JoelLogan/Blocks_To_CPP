@@ -9,6 +9,7 @@
  * | `run.again` | | The same as `run.start` (⟲ Run again in the console). |
  * | `run.stop` | Shift+F5 | Cancels the running build and stops the running program. |
  * | `run.endInput` | | Ends the running program's input (*End input* in the console). |
+ * | `run.inConsole` | | Takes the console's offer after `noExternalTerminal`: programs run in the console from then on, and this one runs there. |
  * | `problems.focusFirstError` | | Shows the first error in Problems and on its block. |
  *
  * Each command checks the run gate again (./gate.ts). The console panel connects through the
@@ -151,6 +152,11 @@ export function createBuildRunFeature(options: BuildRunFeatureOptions = {}): Fea
       }),
       ctx.commands.registerCommand('run.endInput', () => {
         runs.endInput();
+      }),
+      ctx.commands.registerCommand('run.inConsole', async () => {
+        if (gateAllows('run', ctx)) {
+          await runs.runInConsole();
+        }
       }),
       ctx.commands.registerCommand('problems.focusFirstError', () => {
         focusFirstError(ctx);

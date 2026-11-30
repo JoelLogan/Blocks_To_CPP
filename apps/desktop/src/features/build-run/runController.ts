@@ -9,7 +9,9 @@
  * 3. `run_start` with the build and the console's size. If the backend says the build no longer
  *    matches (`staleBuild`), the project is built again once and the run tried again. A run that
  *    could not start (refused, or answered without a valid run ID) leaves the console's header as
- *    it was before Run.
+ *    it was before Run. When it could not open a terminal window of its own
+ *    (`noExternalTerminal`), the console offers to run it in the app instead
+ *    ({@link RunController.runInConsole}).
  *
  * ■ Stop ends whichever step is under way: it cancels the build, or stops the program.
  */
@@ -144,6 +146,9 @@ export class RunController {
     if (handle === undefined) {
       return;
     }
+    if (this.#deps.store.getState().run.consoleOffer) {
+      this.#deps.store.getState().actions.setRun({ consoleOffer: false });
+    }
     const previous = this.#session;
     if (previous !== null && !previous.hasEnded) {
       await this.#stopAndWait(previous);
@@ -156,6 +161,39 @@ export class RunController {
       return;
     }
     await this.#start(buildId, handle, generation, true);
+  }
+
+  /**
+   * The console's offer taken (_Run in the console_, after `noExternalTerminal`): where programs
+   * run is set to the console (`settings.json` `run.externalTerminal`, the Settings page's _In the
+   * console_), since `run_start` takes that place from the setting alone, and the program is run
+   * again, in the console. When the setting cannot be changed nothing runs, and the offer stays.
+   */
+  async runInConsole(): Promise<void> {
+    const { store, ipc } = this.#deps;
+    const handle = store.getState().project?.handle;
+    if (handle === undefined || !store.getState().run.consoleOffer) {
+      return;
+    }
+    store.getState().actions.setRun({ consoleOffer: false });
+    try {
+      const { settings } = await ipc.settingsUpdate({ run: { externalTerminal: false } });
+      store.getState().actions.setSettings({ value: settings });
+    } catch (error: unknown) {
+      console.warn('settings_update failed', failureCode(error));
+      if (store.getState().project?.handle === handle) {
+        store.getState().actions.setRun({ consoleOffer: true });
+      }
+      await this.#deps.dialogs.alert({
+        title: 'The program could not start',
+        message:
+          'Where programs run could not be changed, so the program was not run. The details are in the log file.',
+      });
+      return;
+    }
+    if (store.getState().project?.handle === handle) {
+      await this.run();
+    }
   }
 
   /** ■ Stop: cancels the running build and stops the running program. */
@@ -319,6 +357,13 @@ export class RunController {
     }
     if (code === 'unknownHandle') {
       // The project was closed meanwhile: nothing to say.
+      return;
+    }
+    if (code === 'noExternalTerminal' && action === 'run') {
+      // No terminal window here: the console says why and offers to run in the app instead
+      // (w3-export-run.md §3.3).
+      this.#deps.store.getState().actions.setRun({ consoleOffer: true });
+      this.#showTab('console');
       return;
     }
     await this.#deps.dialogs.alert(failureMessage(code, action));

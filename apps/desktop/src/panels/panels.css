@@ -401,6 +401,29 @@
   color: var(--b2c-text, #1b2130);
 }
 
+/*
+ * The offer to run in the console after a Run that could not open a terminal window of its own
+ * (w3-export-run.md §3.3). In a short dock it shrinks and scrolls by itself, like the header.
+ */
+.b2c-console-offer {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--b2c-border, #c9cfdb);
+  background: var(--b2c-panel-warning-bg);
+  color: var(--b2c-panel-warning-text);
+}
+
+.b2c-console-offer p {
+  flex: 1 1 24em;
+  margin: 0;
+}
+
 .b2c-console-elapsed {
   color: var(--b2c-text-muted, #4f596c);
 }

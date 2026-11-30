@@ -30,6 +30,7 @@ export type CommandId =
   | 'run.stop'
   | 'run.again'
   | 'run.endInput'
+  | 'run.inConsole'
   | 'settings.open'
   | 'problems.focusFirstError'
   | 'edit.copy'

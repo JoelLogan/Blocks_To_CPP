@@ -87,7 +87,7 @@ const STARTED = {
 
 /** Runs `id` and lets everything it starts settle. */
 async function run(
-  id: 'run.start' | 'run.again' | 'build.start' | 'run.stop' | 'run.endInput',
+  id: 'run.start' | 'run.again' | 'build.start' | 'run.stop' | 'run.endInput' | 'run.inConsole',
 ): Promise<void> {
   void ctx.commands.runCommand(id);
   await settle();
@@ -794,6 +794,74 @@ describe('Run', () => {
     terminal.type('ignored');
     await settle();
     expect(backend.inputs().join('')).not.toContain('ignored');
+  });
+});
+
+describe('No terminal window (w3-export-run.md §3.3)', () => {
+  /** Run with the separate window set, answered with `noExternalTerminal`. */
+  async function runWithoutTerminal(): Promise<void> {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    state().actions.setSettings({
+      value: settingsFixture({ run: { onErrors: 'disableRun', externalTerminal: true } }),
+    });
+    backend.ipc.runStart.mockRejectedValueOnce(
+      new IpcCallError('run_start', { code: 'noExternalTerminal' }),
+    );
+    await run('run.start');
+    await finishBuild(0);
+  }
+
+  it('offers in the console to run the program there, with no alert', async () => {
+    await runWithoutTerminal();
+    expect(dialogs.alert).not.toHaveBeenCalled();
+    expect(state().run).toMatchObject({ status: 'idle', consoleOffer: true });
+    expect(state().ui).toMatchObject({ bottomTab: 'console', bottomCollapsed: false });
+    expect(backend.ipc.settingsUpdate).not.toHaveBeenCalled();
+  });
+
+  it('runs the program in the console once the offer is taken, which sets programs to run there', async () => {
+    await runWithoutTerminal();
+    const inConsole = settingsFixture();
+    backend.ipc.settingsUpdate.mockResolvedValueOnce({ settings: inConsole });
+    await run('run.inConsole');
+    expect(backend.ipc.settingsUpdate).toHaveBeenCalledWith({ run: { externalTerminal: false } });
+    expect(state().settings.value?.run.externalTerminal).toBe(false);
+    expect(state().run.consoleOffer).toBe(false);
+    // The settings changed before the program was started again, with the same build.
+    expect(backend.ipc.runStart).toHaveBeenCalledTimes(2);
+    expect(backend.ipc.settingsUpdate.mock.invocationCallOrder[0]).toBeLessThan(
+      backend.ipc.runStart.mock.invocationCallOrder[1] ?? 0,
+    );
+    expect(backend.builds).toHaveLength(1);
+    backend.runs[0]?.send(STARTED);
+    await settle();
+    expect(state().run).toMatchObject({ status: 'running', externalTerminal: false });
+
+    // Taken once: the command does nothing without an offer.
+    await run('run.inConsole');
+    expect(backend.ipc.settingsUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops the offer when the program is run again another way', async () => {
+    await runWithoutTerminal();
+    await run('run.again');
+    expect(state().run.consoleOffer).toBe(false);
+    expect(backend.ipc.settingsUpdate).not.toHaveBeenCalled();
+  });
+
+  it('says so when the setting cannot be changed, and runs nothing', async () => {
+    await runWithoutTerminal();
+    backend.ipc.settingsUpdate.mockRejectedValueOnce(
+      new IpcCallError('settings_update', { code: 'io', kind: 'other' }),
+    );
+    await run('run.inConsole');
+    expect(dialogs.alert).toHaveBeenCalledWith({
+      title: 'The program could not start',
+      message:
+        'Where programs run could not be changed, so the program was not run. The details are in the log file.',
+    });
+    expect(backend.ipc.runStart).toHaveBeenCalledTimes(1);
+    expect(state().run.consoleOffer).toBe(true);
   });
 });
 
