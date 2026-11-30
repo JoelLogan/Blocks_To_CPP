@@ -105,7 +105,7 @@ In "From the W4 and W5 merges", E's `'none'` is W3-4. M3-4 was done later (see b
 
 | ID | Contract said | Built | Stated reason | Rating |
 |---|---|---|---|---|
-| X-1 ("Not done") | Coverage for *End input*, the input file and the external terminal | No E2E flow: Rust and Vitest tests only. "Can follow with W5's sweep." | Coverage judged enough (cost) | **Weak, S**; Reworked (`39b1451`) for End input and the input file; the external terminal waits for the owner |
+| X-1 ("Not done") | Coverage for *End input*, the input file and the external terminal | No E2E flow: Rust and Vitest tests only. "Can follow with W5's sweep." | Coverage judged enough (cost) | **Weak, S**; Reworked (`39b1451`, `37cb192`, `a44c671`, `e6b27e6`, `e4278c2`) |
 
 **Excluded (1):** the "known limits" (the Windows window closing, an input file shared by two copies, POSIX make quoting) are platform limits, not changes to the contract. The 17 review findings are bug fixes.
 

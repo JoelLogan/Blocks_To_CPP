@@ -524,8 +524,8 @@ Each is fixed with a test written to fail without the fix (checked by removing t
 
 ### Not done, and why
 
-* **Reworked to the contract on 2026-11-27 (`39b1451`) for _End input_ and
-  the input file; the runs in an external terminal wait for the owner.**
+* **Reworked to the contract on 2026-11-30 (`39b1451`, `37cb192`,
+  `a44c671`, `e6b27e6`, `e4278c2`).**
   No E2E flow for _End input_, the input file or the external terminal; the
   Rust tests cover the three on both systems, and the console's button and
   the pages have Vitest tests. An E2E flow can follow with W5's sweep.
