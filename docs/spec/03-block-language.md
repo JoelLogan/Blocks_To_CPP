@@ -552,7 +552,7 @@ category also holds *use header*, *check at compile time*, *namespace* and
 | `change [score ▾] [by ▾] (1)` | `score += 1;` (`++score;` for *by* the literal 1); the menu also gives *down by* (`-=`), *times* (`*=`), *divided by* (`/=`) and *mod* (`%=`), *add to the end* (`+=`, text or a character added to a text variable: `s += "!";`), and, with *Show advanced blocks*, the bitwise forms *bitwise and* (`&=`), *bitwise or* (`\|=`), *bitwise xor* (`^=`), *shifted left by* (`<<=`) and *shifted right by* (`>>=`) for whole numbers. In C++ label mode every option shows its operator. For number, character and text variables |
 | `flip [done ▾]` | `done = !done;` (for true/false variables) |
 | `(score)` | `score` |
-| `global [constant ▾] [double] [kGravity] = (9.81)` *(definition)* | `constexpr double kGravity = 9.81;`; a variable: `int count = 0;` |
+| `global [constant ▾] [double] [kGravity] = (9.81)` *(definition)* | `constexpr double kGravity = 9.81;`; a variable: `int count = 0;`; with `auto`: `auto count = 0;` |
 
 The toolbox does not repeat these blocks per variable: it shows one *set*,
 one *change* and one *flip* block whose menu chooses the variable
@@ -567,9 +567,11 @@ table shows, but for the ⚙ popover (wave W4, built as the table shows) and the
 (after M3, since pairs come later).
 
 **Globals.** *global* is a definition, wherever it is on the canvas: a
-*variable* or a *constant* of any type a variable can hold but `auto` (a
-global's type is printed before any value is worked out), with an optional
-value; its menu offers what *create*'s does, without `auto`. A constant
+*variable* or a *constant* of any type a variable can hold, with an
+optional value; its menu offers what *create*'s does. With `auto` it takes
+the type of its value wherever it is read, as *create*'s does, and needs a
+value (`B2C-E0309`): `auto count = 0;`, `constexpr auto kRate = 1.5;`,
+`const auto kName = std::string("Ann");`. A constant
 needs a value (`B2C-E0430`) and can't be changed (`B2C-E0308`); it is
 `constexpr` when it is a `bool`, `char`, `int` or `double` with a value
 fixed when the program is built, and `const` otherwise (`const std::string
@@ -586,7 +588,9 @@ with other modules* checkbox is shown in a project with several modules
 ([§3.8](#38-organisation-features-editor)): a shared variable is declared
 `extern` in its module's header and defined in its `.cpp`, and a shared
 constant is `inline constexpr` in the header, or `extern const` when its
-value names something its module does not share. An `extern const` constant
+value names something its module does not share. A shared global, variable
+or constant, can't be `auto` (`B2C-E0430`): its header declares it with its
+type. An `extern const` constant
 is not fixed for other modules when the program is built, so there it is no
 `case` label (`B2C-E0424`, whose message names the constant and its
 module). A global whose value uses a global of another

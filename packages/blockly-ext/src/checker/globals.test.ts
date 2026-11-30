@@ -9,6 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { registerB2cBlocks } from '../blocks/register';
 import { B2cSymbolRefField } from '../fields/symbol-ref';
+import { B2cTypeField } from '../fields/type';
 import { installIdGenerator } from '../ids';
 import { B2cSymbolDeclField } from '../fields/symbol-decl';
 import { registerB2cMutators } from '../mutators/register';
@@ -161,6 +162,24 @@ describe('a global', () => {
     global.setFieldValue('std::string', 'TYPE');
     expect(canDrop(block('text.literal'), global, 'VALUE')).toBe(true);
     expect(canDrop(block('math.number'), global, 'VALUE')).toBe(false);
+  });
+
+  it('offers auto as create does, and with auto takes a value of any type', () => {
+    const values = (type: string): string[] => {
+      const field = block(type).getField('TYPE');
+      if (!(field instanceof B2cTypeField)) {
+        throw new Error('TYPE is not a type field');
+      }
+      return field.getOptions(false).map((option) => (option as [string, string])[1]);
+    };
+    // The same types as *create*'s, in the same order (w2.md §1.9).
+    expect(values('var.global')).toEqual(values('var.declare'));
+    expect(values('var.global')).toContain('auto');
+    const global = block('var.global');
+    global.setFieldValue('auto', 'TYPE');
+    expect(global.getFieldValue('TYPE')).toBe('auto');
+    expect(canDrop(block('math.number'), global, 'VALUE')).toBe(true);
+    expect(canDrop(block('text.literal'), global, 'VALUE')).toBe(true);
   });
 
   it('saves its kind and type with its name', () => {

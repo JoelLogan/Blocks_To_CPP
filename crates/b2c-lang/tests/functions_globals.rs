@@ -805,6 +805,124 @@ fn globals_that_need_each_other_are_a_circle() {
     );
 }
 
+/// The type the analysis gives the symbol `sym_<name>`.
+fn symbol_type(a: &b2c_lang::Analysis, name: &str) -> b2c_ir::types::Type {
+    let id = b2c_ir::SymbolId::new(&sym(name)).unwrap();
+    a.program.symbols.get(&id).unwrap().ty.clone()
+}
+
+/// Whether the global item of `sym_<name>` was written with `auto`.
+fn written_auto(a: &b2c_lang::Analysis, name: &str) -> bool {
+    a.program.modules[0]
+        .items
+        .iter()
+        .find_map(|item| match &item.kind {
+            b2c_ir::sast::ItemKind::Global(def) if def.symbol.as_str() == sym(name) => Some(def.written_auto),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no global {name}"))
+}
+
+#[test]
+fn a_global_of_type_auto_takes_its_type_from_its_value() {
+    use b2c_ir::types::Type;
+    // `a_total` reads `b_base`, which comes after it by block ID; a default
+    // value and a body read them too, as they read any global.
+    let a = analyze(&doc(vec![
+        global("variable", "auto", "a_total", Some(e("b_base * 2"))),
+        global("variable", "auto", "b_base", Some(e("3"))),
+        global("constant", "auto", "kRate", Some(e("1.5"))),
+        global("constant", "auto", "kName", Some(e("\"Ann\""))),
+        global("variable", "int", "count", Some(e("b_base"))),
+        func_with_defaults(
+            "show",
+            "void",
+            &[("n", "int", "copy")],
+            vec![Some(e("b_base"))],
+            vec![print(vec![e("n"), e("kName"), e("kRate")])],
+        ),
+        main(vec![set("a_total", e("a_total + 1")), call_stmt("show", vec![])]),
+    ]));
+    assert_clean(&a);
+    assert_eq!(symbol_type(&a, "a_total"), Type::Int);
+    assert_eq!(symbol_type(&a, "b_base"), Type::Int);
+    assert_eq!(symbol_type(&a, "kRate"), Type::Double);
+    assert_eq!(symbol_type(&a, "kName"), Type::String);
+    for name in ["a_total", "b_base", "kRate", "kName"] {
+        assert!(written_auto(&a, name), "{name}");
+    }
+    assert!(!written_auto(&a, "count"));
+    // A constant decimal number is `constexpr`, text `const`, as with a
+    // type chosen.
+    assert_eq!(
+        globals_json(&a),
+        [
+            (sym("a_total"), true, false),
+            (sym("b_base"), true, false),
+            (sym("count"), true, false),
+            (sym("kName"), true, false),
+            (sym("kRate"), true, true),
+        ]
+    );
+    // The editor's slots and the scope query see the deduced types.
+    let slots = a.slot_types();
+    let slot = |block: &str| slots[&b2c_ir::BlockId::new(block).unwrap()]["VALUE"].clone();
+    assert_eq!(slot("gl_a_total"), Type::Int);
+    assert_eq!(slot("gl_kName"), Type::String);
+    let block = b2c_ir::BlockId::new("fn_show").unwrap();
+    let types: Vec<(String, Type)> = a
+        .symbols_in_scope(&block, None)
+        .into_iter()
+        .filter(|info| info.name != "show" && info.name != "n")
+        .map(|info| (info.name, info.ty))
+        .collect();
+    assert_eq!(
+        types,
+        [
+            (String::from("a_total"), Type::Int),
+            (String::from("b_base"), Type::Int),
+            (String::from("count"), Type::Int),
+            (String::from("kName"), Type::String),
+            (String::from("kRate"), Type::Double),
+        ]
+    );
+    // `b_base` is printed before the globals that read it.
+    let order = declaration_order(&a);
+    let at = |name: &str| order.iter().position(|n| n == name).unwrap();
+    assert!(at("b_base") < at("a_total"), "{order:?}");
+    assert!(at("b_base") < at("count"), "{order:?}");
+}
+
+#[test]
+fn a_global_of_type_auto_needs_a_value() {
+    let a = analyze(&doc(vec![
+        global("variable", "auto", "count", None),
+        global("constant", "auto", "kMax", None),
+        main(vec![print(vec![e("count + kMax")])]),
+    ]));
+    assert_eq!(
+        reported(&a),
+        [
+            "error B2C-E0309 at gl_count field NAME: `count` has the type 'auto', so it needs a starting value to \
+             take its type from. Give it a value, or choose a type.",
+            "error B2C-E0430 at gl_kMax input VALUE: `kMax` is a constant, so it needs a value: give it one, or \
+             choose 'variable'.",
+            "error B2C-E0309 at gl_kMax field NAME: `kMax` has the type 'auto', so it needs a starting value to \
+             take its type from. Give it a value, or choose a type.",
+        ]
+    );
+}
+
+#[test]
+fn globals_of_type_auto_that_need_each_other_are_a_circle() {
+    let a = analyze(&doc(vec![
+        global("variable", "auto", "x", Some(e("y + 1"))),
+        global("variable", "auto", "y", Some(e("x * 2"))),
+        main(vec![print(vec![e("x")])]),
+    ]));
+    assert_codes(&a, &["B2C-E0421", "B2C-E0421"]);
+}
+
 // --- change's new forms, flip and the program's arguments (w2.md §1.9) ------------------
 
 /// *flip* `name`.

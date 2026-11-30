@@ -184,7 +184,10 @@ and `FileExists`; and *change*'s `CompoundOp` gains `Append`, `BitAnd`,
 `BitOr`, `BitXor`, `Shl` and `Shr`. A parameter keeps its default value
 (`Param::default`), and `main` its *with arguments* list (`MainDef::args`).
 Default values and the globals' starting values are lowered once every
-function is declared, before any body, with no parameter in scope.
+function is declared, before any body, with no parameter in scope; the
+starting value of a global of type `auto` comes before the default values,
+and after that of any `auto` global it reads, so that everything that reads
+the global sees the type its value gives it.
 
 * **Expression slots** are parsed here. The token list
   ([03 §3.4](03-block-language.md#34-expression-slots)) is parsed by a
@@ -718,7 +721,9 @@ construct concrete. For example:
   `std::clamp<T>` with `T` the result's type; a map's *set item* as
   `object[key] = x;`; *clear* of an adaptor as `c = {};`; `main(int argc,
   char* argv[])` with `const std::vector<std::string> args(argv, argv +
-  argc);`; globals with `const` or `constexpr`; and on every call to a
+  argc);`; globals with `const` or `constexpr`, and a global of type
+  `auto` as `auto` (quoted text as `std::string("…")`, as for *create*);
+  and on every call to a
   user function, overloaded or not, each argument whose type is not its
   parameter's cast to that type and quoted text as `std::string("…")`. A
   text operation's result

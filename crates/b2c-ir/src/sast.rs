@@ -189,6 +189,11 @@ pub struct GlobalDef {
     /// A constant of type `bool`, `char`, `int` or `double` whose value is a
     /// constant expression (L10): printed `constexpr` instead of `const`.
     pub constexpr: bool,
+    /// Whether the user chose `auto`: the global takes its type from its
+    /// starting value, and the generator prints `auto` (as *create* does).
+    /// Serialised only when set.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub written_auto: bool,
 }
 
 /// The program entry point.

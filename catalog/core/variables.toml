@@ -66,8 +66,10 @@ namespace_member = true
 label = { friendly = "global %KIND %TYPE %NAME = %VALUE share with other modules %SHARED", cpp = "%TYPE %NAME = %VALUE;" }
 lowering = "builtin"
 help = "Creates a variable, or a constant, that every function of the module can use, wherever the block is. A constant needs a value and never changes."
-# Like *create*, the type field binds T and the name is declared with it; a
-# global has no `auto` (docs/plans/m3-contracts/w2.md §1.9, §2.7).
+# Like *create*, the type field binds T and the name is declared with it,
+# and `auto` binds nothing: the global takes its value's type
+# (docs/plans/m3-contracts/w2.md §1.9, §2.7). A compatible change (catalog
+# 1.3.0): the menu offers one more type.
 where = { T = "value" }
 
 [[block.field]]
@@ -79,7 +81,7 @@ default = "variable"
 [[block.field]]
 name = "TYPE"
 kind = "type"
-types = ["int", "double", "bool", "char", "std::string", "std::vector<int>", "std::vector<double>", "std::vector<std::string>"]
+types = ["int", "double", "bool", "char", "std::string", "auto", "std::vector<int>", "std::vector<double>", "std::vector<std::string>"]
 default = "int"
 type = "T"
 

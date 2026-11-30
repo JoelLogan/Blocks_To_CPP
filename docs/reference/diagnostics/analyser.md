@@ -546,9 +546,9 @@ Codes by area:
 ## B2C-E0309 auto without a starting value
 
 * **Severity:** error
-* **Meaning:** a variable of type *auto* takes its type from its starting
-  value, so it needs one.
-* **Example:** `create [auto] [x]`.
+* **Meaning:** a variable or a global of type *auto* takes its type from its
+  starting value, so it needs one.
+* **Example:** `create [auto] [x]`, `global [variable] [auto] [x]`.
 * **Message:** "`x` has the type 'auto', so it needs a starting value to take
   its type from. Give it a value, or choose a type."
 * **How to fix:** give it a value, or choose a type such as `int`.
@@ -977,7 +977,8 @@ Codes by area:
   dropdown choice, checkbox, function input row). A type setting or a
   function input's type must be one a variable can hold, so a file or an
   error type is refused there, and `nothing` (void) is allowed only as what a
-  function gives back. Also reported when the block in a value input is
+  function gives back; *auto* is refused on a global shared with other
+  modules, which its header declares with its type. Also reported when the block in a value input is
   disabled. A block from the toolbox in which
   nothing is chosen yet gets it once it is attached; left loose or disabled,
   it gets nothing ([ADR-0012](../../adr/0012-parked-blocks.md)). A field or
@@ -994,7 +995,7 @@ Codes by area:
 * **Message:** "This block needs a condition." / "This block needs the
   separator." / "Choose a variable in this
   block." / "Choose a collection in this block." / "`pow` is not one of the
-  choices for this setting." / "`kMax` is a constant, so it needs a value: give it
+  choices for this setting." / "`auto` is not a type this block can use." / "`kMax` is a constant, so it needs a value: give it
   one, or choose 'variable'." / "The program's arguments need a name." /
   "In C++17, an empty part before a filled one sets its field to an empty
   value, so `x` would not get its default value. Fill in this part, or

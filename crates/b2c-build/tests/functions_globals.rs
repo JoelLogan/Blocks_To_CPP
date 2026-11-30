@@ -786,6 +786,67 @@ fn globals_and_constants_run_in_the_order_they_need() {
 }
 
 #[test]
+fn globals_of_type_auto_take_their_types_from_their_values() {
+    let b = Blocks::default();
+    let top = vec![
+        // `total` reads `base`, which comes after it by block ID.
+        b.global("variable", "auto", "total", Some(tokens(&["base", "*", "2"]))),
+        b.global("variable", "auto", "base", Some(number("3"))),
+        b.global("constant", "auto", "kLimit", Some(tokens(&["base", "+", "3"]))),
+        b.global("constant", "auto", "kStep", Some(number("2"))),
+        b.global("constant", "auto", "kName", Some(text("Ann"))),
+        b.global("variable", "auto", "counter", Some(b.call("next_id", vec![]))),
+        // A default value reads `kStep`, a body `base`.
+        b.define(
+            "next_id",
+            "int",
+            &[("step", "int", "copy")],
+            vec![Some(tokens(&["kStep"]))],
+            vec![b.ret(tokens(&["base", "+", "step"]))],
+        ),
+    ];
+    let body = vec![
+        // A constant of type `auto` whose value is fixed is a `case` label.
+        b.switch(
+            number("2"),
+            vec![(tokens(&["kStep"]), vec![b.print(vec![text("step")])])],
+        ),
+        b.print(vec![tokens(&["total"])]),
+        b.print(vec![tokens(&["kLimit"])]),
+        b.print(vec![tokens(&["kName"])]),
+        b.print(vec![tokens(&["counter"])]),
+        b.block(
+            "var.set",
+            &json!({ "fields": { "VAR": { "ref": "s_total" } }, "inputs": { "VALUE": tokens(&["total", "+", "kStep"]) } }),
+        ),
+        b.print(vec![tokens(&["total"])]),
+    ];
+    let cpp = builds_and_runs(
+        "auto_globals",
+        &top,
+        body,
+        &[],
+        &[],
+        &printed("step\n6\n6\nAnn\n5\n8\n"),
+    );
+    for expected in [
+        "auto base = 3;\n",
+        "auto total = base * 2;\n",
+        "const auto kLimit = base + 3;\n",
+        "constexpr auto kStep = 2;\n",
+        "const auto kName = std::string(\"Ann\");\n",
+        "auto counter = next_id();\n",
+        "int next_id(int step = kStep);\n",
+    ] {
+        assert!(cpp.contains(expected), "{expected}\n{cpp}");
+    }
+    let at = |text: &str| cpp.find(text).unwrap();
+    assert!(at("auto base") < at("auto total"), "{cpp}");
+    assert!(at("auto base") < at("const auto kLimit"), "{cpp}");
+    assert!(at("int next_id(") < at("auto counter"), "{cpp}");
+}
+
+#[test]
 fn change_flip_and_the_programs_arguments_run() {
     let b = Blocks::default();
     let create = |ty: &str, name: &str, value: Value| {

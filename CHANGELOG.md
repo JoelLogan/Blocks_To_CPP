@@ -1173,6 +1173,14 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   struct or enum of the module hides by its name. The items follow a struct
   that is added, renamed, deleted or shared and its fields; the toolbox labels
   the parts of a _new … with_ in its flyout as it labels a call's arguments.
+- A _global_ may be `auto`, as the W2 contract has it (w2.md §1.9): its type
+  menu offers what _create_'s does, and the global takes the type of its
+  starting value wherever it is read (another global's value, a default
+  value, a body, the editor's menus and slots), whatever the order of the
+  blocks. It is printed as _create_'s `auto` is: `auto count = 0;`,
+  `constexpr auto kRate = 1.5;`, `const auto kName = std::string("Ann");`.
+  Without a value it is `B2C-E0309`. A global shared with other modules can't
+  be `auto` (`B2C-E0430`), since its header declares it with its type.
 
 ### Removed
 

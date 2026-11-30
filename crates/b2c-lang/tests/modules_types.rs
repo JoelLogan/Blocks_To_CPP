@@ -319,6 +319,45 @@ fn a_module_sees_the_types_and_globals_the_others_share() {
 }
 
 #[test]
+fn only_a_global_that_is_not_shared_takes_its_type_from_its_value() {
+    // A shared global is declared in its header with its type: C++ has no
+    // `extern auto`, and a header printing the type its value gives would
+    // change with the value (modules.md §3.6). Its `auto` is still refused,
+    // pending the owner's decision (deviations-review.md, W2-15).
+    let auto = || json!("auto");
+    let document = doc_modules(vec![
+        (
+            "main",
+            vec![
+                main_block(vec![print(slot(&[r("s_local")]))]),
+                global("s_local", "local", "variable", auto(), slot(&[n("2")]), false),
+            ],
+        ),
+        (
+            "stock",
+            vec![
+                global("s_total", "total", "variable", auto(), slot(&[n("0")]), true),
+                global("s_kMax", "kMax", "constant", auto(), slot(&[n("5")]), true),
+            ],
+        ),
+    ]);
+    let analysis = analyze(&document);
+    assert_eq!(
+        messages(&analysis, "B2C-E0430"),
+        ["`auto` is not a type this block can use."; 2],
+        "{}",
+        render_all(&analysis)
+    );
+    assert_eq!(codes(&analysis), ["B2C-E0430", "B2C-E0430"]);
+    let local = analysis
+        .program
+        .symbols
+        .get(&SymbolId::new("s_local").unwrap())
+        .unwrap();
+    assert_eq!(local.ty, b2c_ir::types::Type::Int);
+}
+
+#[test]
 fn a_type_and_a_global_of_another_module_are_used_where_it_shares_them() {
     // `main` names `shapes`' shared struct as a variable's type, in a list
     // and in a field, its shared enum's value, and reads and sets its shared

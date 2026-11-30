@@ -560,6 +560,10 @@ impl<'d> Lowerer<'d> {
                 }
             }
         }
+        // A global of type `auto` takes its type from its starting value,
+        // which is lowered now, before anything that may read it (w2.md
+        // §1.9).
+        self.type_auto_globals(&globals);
         // Default values may call any function of the module, so they are
         // lowered once every signature is known.
         for (index, module) in document.modules.iter().enumerate() {

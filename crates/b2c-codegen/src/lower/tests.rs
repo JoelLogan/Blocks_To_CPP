@@ -1646,3 +1646,70 @@ fn a_constexpr_decimal_number_reads_another_on_every_gxx() {
         }
     }
 }
+
+// ---- globals of type auto (w2.md §1.9) ---------------------------------------
+
+/// Globals of type `auto`: `total` reads `base`, which comes after it by
+/// block ID; a decimal constant and a text constant.
+const AUTO_GLOBALS: &str = r#"{
+  "format": "blocks2cpp/project",
+  "formatVersion": 1,
+  "generator": {"app": "1.0.0", "catalog": "1.3.0"},
+  "project": {"id": "p", "name": "Auto globals", "language": {"standard": "c++20"}},
+  "modules": [{"id": "m", "name": "main", "workspace": {"blocks": [
+    {"id": "g1", "type": "var.global", "v": 1,
+     "fields": {"KIND": "variable", "NAME": {"sym": "s_total", "name": "total"}, "TYPE": "auto"},
+     "inputs": {"VALUE": {"expr": [{"ref": "s_base"}, {"op": "*"}, {"num": "2"}]}}},
+    {"id": "g2", "type": "var.global", "v": 1,
+     "fields": {"KIND": "variable", "NAME": {"sym": "s_base", "name": "base"}, "TYPE": "auto"},
+     "inputs": {"VALUE": {"expr": [{"num": "3"}]}}},
+    {"id": "g3", "type": "var.global", "v": 1,
+     "fields": {"KIND": "constant", "NAME": {"sym": "s_rate", "name": "kRate"}, "TYPE": "auto"},
+     "inputs": {"VALUE": {"expr": [{"num": "1.5"}]}}},
+    {"id": "g4", "type": "var.global", "v": 1,
+     "fields": {"KIND": "constant", "NAME": {"sym": "s_name", "name": "kName"}, "TYPE": "auto"},
+     "inputs": {"VALUE": {"expr": [{"str": "Ann"}]}}},
+    {"id": "b_main", "type": "program.main", "v": 1,
+     "statements": {"BODY": [
+      {"id": "b1", "type": "io.print", "v": 1, "extra": {"itemCount": 1},
+       "inputs": {"ITEM0": {"expr": [{"ref": "s_total"}]}}},
+      {"id": "b2", "type": "io.print", "v": 1, "extra": {"itemCount": 1},
+       "inputs": {"ITEM0": {"expr": [{"ref": "s_rate"}]}}},
+      {"id": "b3", "type": "io.print", "v": 1, "extra": {"itemCount": 1},
+       "inputs": {"ITEM0": {"expr": [{"ref": "s_name"}]}}},
+      {"id": "b4", "type": "var.set", "v": 1, "fields": {"VAR": {"ref": "s_total"}},
+       "inputs": {"VALUE": {"expr": [{"ref": "s_total"}, {"op": "+"}, {"ref": "s_base"}]}}},
+      {"id": "b5", "type": "io.print", "v": 1, "extra": {"itemCount": 1},
+       "inputs": {"ITEM0": {"expr": [{"ref": "s_total"}]}}}
+    ]}}
+  ]}}]
+}"#;
+
+/// A global of type `auto` is printed `auto`, as *create*'s is, with
+/// `constexpr` or `const` for a constant and quoted text made a
+/// `std::string`; one read by another is printed first. Every g++ here
+/// builds and runs the program under C++17 and C++20.
+#[test]
+fn globals_of_type_auto_print_auto_on_every_gxx() {
+    let document = b2c_model::load(AUTO_GLOBALS.as_bytes()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    for (flag, standard) in [
+        ("-std=c++17", CppStandard::Cpp17),
+        ("-std=c++20", CppStandard::Cpp20),
+    ] {
+        let source = checked_source(&document, standard);
+        for needle in [
+            "#include <string>\n",
+            "auto base = 3;\nauto total = base * 2;\n",
+            "constexpr auto kRate = 1.5;\n",
+            "const auto kName = std::string(\"Ann\");\n",
+        ] {
+            assert!(source.contains(needle), "{needle} not in\n{source}");
+        }
+        for (index, gxx) in compilers().iter().enumerate() {
+            let name = format!("auto_globals_{index}{}", &flag[5..]);
+            let stdout = build_and_run(gxx, flag, &source, dir.path(), &name);
+            assert_eq!(stdout, "6\n1.5\nAnn\n9\n", "{} {flag}", gxx.display());
+        }
+    }
+}

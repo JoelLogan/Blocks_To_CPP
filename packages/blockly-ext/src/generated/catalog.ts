@@ -4388,6 +4388,7 @@ export const BLOCK_DEFS: readonly BlockDefJson[] = [
           'bool',
           'char',
           'std::string',
+          'auto',
           '{"std::vector":"int"}',
           '{"std::vector":"double"}',
           '{"std::vector":"std::string"}',

@@ -105,7 +105,41 @@ pub(super) fn cases(b: &Blocks) -> Vec<Case> {
                 ),
             ],
         ),
+        global_auto(b),
     ]
+}
+
+/// A global variable and a global constant of type `auto` (w2.md §1.9),
+/// set to a number and to quoted text.
+fn global_auto(b: &Blocks) -> Case {
+    Case::variant(
+        "var.global",
+        "auto",
+        "the global variable base and the global constant kName, both of type auto, set to 3 and to \
+         \"Ann\", both printed in main",
+        vec![
+            b.main(&[
+                b.print(&tokens(&json!([reference("s_base")]))),
+                b.print(&tokens(&json!([reference("s_kName")]))),
+            ]),
+            b.block(
+                "var.global",
+                &json!({
+                    "x": 400, "y": 40,
+                    "fields": { "TYPE": "auto", "NAME": declaration("s_base", "base") },
+                    "inputs": { "VALUE": tokens(&json!([{ "num": "3" }])) },
+                }),
+            ),
+            b.block(
+                "var.global",
+                &json!({
+                    "x": 400, "y": 120,
+                    "fields": { "KIND": "constant", "TYPE": "auto", "NAME": declaration("s_kName", "kName") },
+                    "inputs": { "VALUE": tokens(&json!([{ "str": "Ann" }])) },
+                }),
+            ),
+        ],
+    )
 }
 
 /// Variables and parameters of library types, from a format-version-2

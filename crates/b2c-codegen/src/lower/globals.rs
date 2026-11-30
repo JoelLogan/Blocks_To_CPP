@@ -10,7 +10,7 @@
 use b2c_ir::sast::{GlobalDef, Item, StmtKind, SymbolKind};
 
 use super::{Lowerer, name_expr};
-use crate::cast::{AssignOp, CExpr, CGlobal, CStmtKind, Init, Qualifier, UnOp};
+use crate::cast::{AssignOp, CExpr, CGlobal, CStmtKind, CType, Init, Qualifier, UnOp};
 
 impl Lowerer<'_> {
     /// *flip* (`StmtKind::Flip`): `done = !done;`.
@@ -32,20 +32,30 @@ impl Lowerer<'_> {
     /// A global variable or constant (`ItemKind::Global`, w2.md §2.7):
     /// `int count = 0;`, `constexpr double kGravity = 9.81;`, `const
     /// std::string kName = "Ann";`, or `int count{};` without a starting
-    /// value. It is printed where the declaration graph puts it, with the
-    /// module's other declarations.
+    /// value. A global of type `auto` is printed as *create*'s is: `auto
+    /// base = 3;`, `const auto kName = std::string("Ann");` (quoted text
+    /// would make `auto` a `const char*`). It is printed where the
+    /// declaration graph puts it, with the module's other declarations.
     pub(super) fn global_item(&mut self, def: &GlobalDef, item: &Item) -> Option<CGlobal> {
         let symbol = self.symbol(&def.symbol)?;
         let SymbolKind::Global { is_const } = symbol.kind else {
             return None;
         };
         self.start_item();
-        let ty = self.declared_type(symbol);
-        self.note_type(&ty);
+        let declared = self.declared_type(symbol);
+        self.note_type(&declared);
         let init = match &def.init {
-            Some(value) => Init::Value(self.expr(value)),
+            Some(value) => {
+                let lowered = self.expr(value);
+                if declared == CType::String && def.written_auto {
+                    Init::Value(self.std_string_of(value, lowered))
+                } else {
+                    Init::Value(lowered)
+                }
+            }
             None => Init::Braces,
         };
+        let ty = if def.written_auto { CType::Auto } else { declared };
         self.finish_item(&item.headers);
         let qualifier = match (is_const, def.constexpr) {
             (_, true) => Qualifier::Constexpr,

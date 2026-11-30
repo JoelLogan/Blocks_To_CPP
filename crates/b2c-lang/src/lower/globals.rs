@@ -11,7 +11,10 @@
 //! label included. A constant of type `bool`, `char`, `int` or `double`
 //! whose value is a constant expression is printed `constexpr`, any other
 //! one `const`. A constant needs a value (`B2C-E0430`) and can't be changed
-//! (`B2C-E0308`). The declaration graph (`order.rs`) puts the globals in
+//! (`B2C-E0308`). A global of type `auto` takes the type of its starting
+//! value, as *create*'s does: that value is lowered before the default
+//! values, so everything that reads the global sees the type (`B2C-E0309`
+//! without a value). The declaration graph (`order.rs`) puts the globals in
 //! order, and reports a circle of them (`B2C-E0421`).
 //!
 //! In a project of several modules (w3-modules.md §1.3, §2.1) a global
@@ -51,6 +54,9 @@ pub(super) struct DeclaredGlobal<'d> {
     block: &'d Block,
     /// Its symbol.
     sym: SymbolId,
+    /// Whether its type is `auto`: its symbol's type is then worked out from
+    /// its starting value ([`Lowerer::type_auto_globals`]).
+    auto: bool,
 }
 
 impl<'d> Lowerer<'d> {
@@ -70,11 +76,12 @@ impl<'d> Lowerer<'d> {
                 if block.disabled || block.block_type != "var.global" {
                     continue;
                 }
-                if let Some(sym) = self.declare_global(block, &mut names) {
+                if let Some((sym, auto)) = self.declare_global(block, &mut names) {
                     declared.push(DeclaredGlobal {
                         module: index,
                         block,
                         sym,
+                        auto,
                     });
                 }
             }
@@ -82,12 +89,30 @@ impl<'d> Lowerer<'d> {
         declared
     }
 
-    /// Declares one global's symbol. Returns it when it is in the table.
-    fn declare_global(&mut self, block: &Block, names: &mut BTreeMap<String, SymbolId>) -> Option<SymbolId> {
+    /// Declares one global's symbol. Returns it when it is in the table,
+    /// with whether its type is `auto`. Such a global's type is unknown
+    /// (`Type::Error`) until its starting value is lowered.
+    ///
+    /// A shared global is declared in its module's header with its type
+    /// (`extern T name;`), which `auto` cannot be: C++ refuses `extern auto`,
+    /// and a header that printed the type worked out from the value would
+    /// change with the value, which modules.md §3.6 rules out. So a shared
+    /// global's `auto` is still refused as no type of the block, until the
+    /// owner decides (deviations-review.md, W2-15).
+    fn declare_global(
+        &mut self,
+        block: &Block,
+        names: &mut BTreeMap<String, SymbolId>,
+    ) -> Option<(SymbolId, bool)> {
         let name_loc = self.loc(&block.id, field("NAME"));
         let is_const = self.choice(block, "KIND", false, &[("variable", false), ("constant", true)]);
-        let ty = self.type_setting(block, "TYPE", "int", TypeUse::Variable);
         let shared = self.shared_tick(block);
+        let auto = !shared && access::text_field(block, "TYPE", Some("int")).ok() == Some("auto");
+        let ty = if auto {
+            Type::Error
+        } else {
+            self.type_setting(block, "TYPE", "int", TypeUse::Variable)
+        };
         let Ok(decl) = access::decl_field(block, "NAME") else {
             self.incomplete(name_loc, "This global needs a name.");
             return None;
@@ -117,7 +142,7 @@ impl<'d> Lowerer<'d> {
         // not a copy of them all. A namespace's global is there by its
         // qualified name, which no local name hides.
         self.scopes.add_global(&key, &decl.sym);
-        Some(decl.sym.clone())
+        Some((decl.sym.clone(), auto))
     }
 
     /// Reports a global named like another global, a struct, an enum or a
@@ -163,20 +188,88 @@ impl<'d> Lowerer<'d> {
         self.error_with_decl(codes::DUPLICATE_NAME, location.clone(), message, &other, note);
     }
 
-    /// Lowers the globals' starting values, then checks them (L10) in an
-    /// order where a constant is checked, and its value recorded, before a
-    /// global whose starting value reads it; globals that read each other in
-    /// a circle (`B2C-E0421`, reported by the declaration graph) are checked
-    /// in block order. The items wait in `global_items` for their module.
+    /// Lowers the starting values of the globals whose type is `auto`, once
+    /// every function is declared and before any default value, so that
+    /// whatever reads such a global (a default value, another global's
+    /// value, a body) sees the type its value gives it, as *create*'s
+    /// `auto` does (w2.md §1.9). A value that reads another `auto` global
+    /// is lowered after that one, whatever the order of the blocks; in a
+    /// circle (`B2C-E0421`, which the declaration graph reports) a global
+    /// read before its value is lowered has no type yet (`Type::Error`, no
+    /// further report). The items wait in `global_items`, which
+    /// [`Lowerer::lower_globals`] checks with the others.
+    pub(super) fn type_auto_globals(&mut self, globals: &[DeclaredGlobal<'d>]) {
+        let auto: BTreeMap<&SymbolId, usize> = globals
+            .iter()
+            .enumerate()
+            .filter(|(_, global)| global.auto)
+            .map(|(index, global)| (&global.sym, index))
+            .collect();
+        if auto.is_empty() {
+            return;
+        }
+        // The `auto` globals each one's value names, from its blocks: the
+        // order must be known before any of them is lowered.
+        let needs: Vec<Vec<usize>> = globals
+            .iter()
+            .map(|global| {
+                if !global.auto {
+                    return Vec::new();
+                }
+                b2c_model::outside_refs(std::slice::from_ref(global.block))
+                    .iter()
+                    .filter_map(|sym| auto.get(sym).copied())
+                    .collect()
+            })
+            .collect();
+        // Depth first, in block order: each global after those it needs.
+        let mut state = vec![Visit::New; globals.len()];
+        for start in (0..globals.len()).filter(|&index| globals[index].auto) {
+            let mut stack = vec![(start, 0usize)];
+            while let Some((index, next)) = stack.pop() {
+                if next == 0 {
+                    if state[index] != Visit::New {
+                        continue;
+                    }
+                    state[index] = Visit::Open;
+                }
+                if let Some(&need) = needs[index].get(next) {
+                    stack.push((index, next + 1));
+                    if state[need] == Visit::New {
+                        stack.push((need, 0));
+                    }
+                    continue;
+                }
+                state[index] = Visit::Done;
+                self.lower_global(&globals[index]);
+            }
+        }
+    }
+
+    /// Lowers one global's starting value into `global_items`, in its
+    /// module.
+    fn lower_global(&mut self, global: &DeclaredGlobal<'d>) {
+        let document = self.document;
+        self.enter_module(global.module, &document.modules[global.module].id);
+        if let Some(item) = self.global_item(global.block, &global.sym, global.auto) {
+            self.global_items.insert(global.block.id.clone(), item);
+        }
+    }
+
+    /// Lowers the globals' starting values (but those of the `auto` globals,
+    /// lowered already), then checks them (L10) in an order where a constant
+    /// is checked, and its value recorded, before a global whose starting
+    /// value reads it; globals that read each other in a circle
+    /// (`B2C-E0421`, reported by the declaration graph) are checked in block
+    /// order. The items wait in `global_items` for their module.
     pub(super) fn lower_globals(&mut self, globals: &[DeclaredGlobal<'d>]) {
         let document = self.document;
         let mut modules: BTreeMap<BlockId, usize> = BTreeMap::new();
         for global in globals {
-            self.enter_module(global.module, &document.modules[global.module].id);
-            if let Some(item) = self.global_item(global.block, &global.sym) {
-                modules.insert(global.block.id.clone(), global.module);
-                self.global_items.insert(global.block.id.clone(), item);
+            if !global.auto {
+                self.lower_global(global);
             }
+            modules.insert(global.block.id.clone(), global.module);
         }
         // Each waiting global, in block order, with the constants of the
         // program it reads and that are not checked yet (itself left out).
@@ -233,8 +326,10 @@ impl<'d> Lowerer<'d> {
         }
     }
 
-    /// Lowers one global's starting value into its item.
-    fn global_item(&mut self, block: &Block, sym: &SymbolId) -> Option<Item> {
+    /// Lowers one global's starting value into its item. A global of type
+    /// `auto` takes the type of its value, as *create*'s does; without a
+    /// value it has none (`B2C-E0309`).
+    fn global_item(&mut self, block: &Block, sym: &SymbolId, auto: bool) -> Option<Item> {
         let symbol = self.symbols.get(sym)?.clone();
         let SymbolKind::Global { is_const } = symbol.kind else {
             return None;
@@ -247,7 +342,12 @@ impl<'d> Lowerer<'d> {
         // `where = { T = "value" }`, and `T` on `TYPE`, `NAME` and `VALUE`,
         // as on *create* (slots.md §5).
         let mut typed = self.typed(self.block_sig(&block.block_type));
-        typed.field("TYPE", PartType::Known(symbol.ty.clone()));
+        let declared = if auto {
+            PartType::Auto
+        } else {
+            PartType::Known(symbol.ty.clone())
+        };
+        typed.field("TYPE", declared);
         self.typed_input(block, &mut typed, "VALUE", false);
         let typing = self.type_parts(block, &mut typed, None);
         let init = typed.take("VALUE");
@@ -269,11 +369,33 @@ impl<'d> Lowerer<'d> {
                 ),
             );
         }
+        if auto {
+            let ty = if let Some(value) = &init {
+                typing
+                    .declares
+                    .get("NAME")
+                    .cloned()
+                    .unwrap_or_else(|| value.ty.clone())
+            } else {
+                let message = format!(
+                    "{} has the type 'auto', so it needs a starting value to take its type from. Give it a \
+                     value, or choose a type.",
+                    quoted(&name)
+                );
+                let location = self.loc(&block.id, field("NAME"));
+                self.diags.error(codes::AUTO_WITHOUT_VALUE, location, message);
+                Type::Error
+            };
+            if let Some(symbol) = self.symbols.symbols.get_mut(sym) {
+                symbol.ty = ty;
+            }
+        }
         Some(Item {
             kind: ItemKind::Global(GlobalDef {
                 symbol: sym.clone(),
                 init,
                 constexpr: false,
+                written_auto: auto,
             }),
             origin: self.origin(&block.id, Part::Whole),
             comment: self.comment(block),
@@ -407,6 +529,17 @@ impl<'d> Lowerer<'d> {
         }
         Some(StmtKind::Flip { target })
     }
+}
+
+/// Where [`Lowerer::type_auto_globals`]' walk is with a global.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Visit {
+    /// Not reached yet.
+    New,
+    /// Reached; its needs are being lowered.
+    Open,
+    /// Lowered.
+    Done,
 }
 
 /// The symbols an expression reads, at any depth.

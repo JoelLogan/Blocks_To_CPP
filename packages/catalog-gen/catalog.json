@@ -4657,6 +4657,7 @@
             "bool",
             "char",
             "std::string",
+            "auto",
             {
               "std::vector": "int"
             },
