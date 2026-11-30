@@ -1,14 +1,16 @@
 /**
  * The toolbox editor plugin (docs/spec/04-user-interface.md §4.2): installs the Blocks2Cpp toolbox
  * on the workspace, registers the dynamic categories (Program, Variables, Functions with *Your
- * functions*) and *Make a variable*, settles the blocks dragged out of it where they land
- * (./landing.ts), gives the menus of blocks still in its flyout the module's variables, and keeps
- * start values in step with types, on the canvas and in its flyout (./reshape.ts).
+ * functions*, Types with a *new … with* for each struct) and *Make a variable*, settles the blocks
+ * dragged out of it where they land (./landing.ts), gives the menus of blocks still in its flyout
+ * the module's variables, and keeps start values in step with types, on the canvas and in its
+ * flyout (./reshape.ts).
  *
  * The dynamic categories do not depend on the selection (decision D2 of the M2 polish plan). They
  * are rebuilt only when what they show changes ({@link dynamicContentsKey}: where the program
- * starts, the module's variables and functions, the modules), which is checked after each analysis
- * and when the project's modules or the module shown change. Selecting blocks never rebuilds them.
+ * starts, the module's variables and functions, the structs and their fields, the modules), which
+ * is checked after each analysis and when the project's modules or the module shown change.
+ * Selecting blocks never rebuilds them.
  *
  * Blockly refreshes no toolbox while a gesture is in progress, so a rebuild asked for while the
  * pointer is pressed waits until the gesture has ended (the pointer released, or the press
@@ -35,6 +37,7 @@ import {
   MAKE_VARIABLE_BUTTON,
   MY_BLOCKS_CATEGORY,
   PROGRAM_CATEGORY,
+  TYPES_CATEGORY,
   VARIABLES_CATEGORY,
   dynamicContentsKey,
   failedCategoryNote,
@@ -44,6 +47,7 @@ import {
   programContents,
   toolboxDefinition,
   toolboxSymbolGroups,
+  typesContents,
   variablesContents,
   withLabelMode,
   withModuleCount,
@@ -205,6 +209,7 @@ const DYNAMIC_CATEGORIES: readonly {
   { key: PROGRAM_CATEGORY, name: 'Program', build: programContents },
   { key: VARIABLES_CATEGORY, name: 'Variables', build: variablesContents },
   { key: MY_BLOCKS_CATEGORY, name: 'Functions', build: functionsContents },
+  { key: TYPES_CATEGORY, name: 'Types', build: typesContents },
 ];
 
 /** The contents context of each workspace with the toolbox attached (search, Quick Insert). */

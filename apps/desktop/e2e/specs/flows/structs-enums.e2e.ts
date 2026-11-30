@@ -8,6 +8,10 @@
  *   `field2:`.
  * - **A rename follows.** `field2` renamed to `y` in the struct relabels the *new … with* part and
  *   the *… of p* block that reads it, and the C++ panel uses `.y`.
+ * - ***new MyStruct with …* in the toolbox.** The Types category offers a *new … with* for the
+ *   struct, its struct chosen and a part for each field labelled by the field (`field:`,
+ *   `field2:`); it follows the renamed field (`y:`), and dropped on the canvas it is a *new
+ *   MyStruct with* of two parts (w2.md §1.5).
  * - **An enum value's menus.** An enum from the Types category gets `Value` and `Value2` with its ⊕;
  *   beside a variable of the enum and a whole number in `main`, an *enum value*'s value menu lists
  *   exactly the enum's values, and its enum menu the enum, not the variable of its type.
@@ -29,7 +33,7 @@ import {
   grabPointOf,
   waitForDelivery,
 } from '../../support/editor';
-import { clickMiddle, middleOf, textContent, typeIntoField } from '../../support/ui';
+import { clickMiddle, middleOf, openCategory, textContent, typeIntoField } from '../../support/ui';
 import { sleep, waitFor } from '../../support/wait';
 import { closeMenu, dropOnCanvas, menuLabels } from './lib/editor';
 import { type FlowApp, startFlow } from './lib/launch';
@@ -219,6 +223,31 @@ describe('Structs and enums', () => {
     }
     const structSym = declared(struct).sym;
 
+    // Types offers a new MyStruct with … with a part for each field, labelled by it.
+    const madeEntry = {
+      category: 'Types',
+      type: 'type.new',
+      fields: { TYPE: JSON.stringify({ ref: structSym }) },
+    } as const;
+    const offered = (labels: readonly string[], gone: string | null): Promise<string> =>
+      waitFor(
+        async () => {
+          await openCategory(app.driver, madeEntry.category);
+          const id = await app.hook.flyoutBlockId(madeEntry.type, madeEntry.fields);
+          const text = id === null ? '' : await blockText(app, id);
+          return text.includes('MyStruct') &&
+            labels.every((label) => text.includes(label)) &&
+            (gone === null || !text.includes(gone))
+            ? text
+            : null;
+        },
+        {
+          timeout: UI_TIMEOUT_MS,
+          message: `new MyStruct with ${labels.join(' ')} in the Types category`,
+        },
+      );
+    await offered(['field:', 'field2:'], null);
+
     // create [MyStruct] p = new MyStruct with …, and print (field2 of p).
     const ids = new NodeIds('structs');
     const made: BlockNode = {
@@ -295,6 +324,20 @@ describe('Structs and enums', () => {
       timeout: UI_TIMEOUT_MS,
       message: async () => `p.y in the C++ panel (it has:\n${await app.hook.code()})`,
     });
+
+    // The toolbox's new MyStruct with … follows the rename, and dropped it has both parts.
+    await offered(['field:', 'y:'], 'field2');
+    const before = new Set(moduleNodes(await currentDocument(app)).map((node) => node.id));
+    await dropOnCanvas(app, madeEntry);
+    const dropped = await waitFor(
+      async () =>
+        topBlocks(await currentDocument(app)).find(
+          (block) => block.type === 'type.new' && !before.has(block.id),
+        ) ?? null,
+      { timeout: UI_TIMEOUT_MS, message: 'new MyStruct with … from Types on the canvas' },
+    );
+    expect(dropped.fields?.['TYPE']).toEqual({ ref: structSym });
+    expect(dropped.extra?.['fieldCount']).toBe(2);
   }, 180_000);
 
   it('lists only the enum’s values in an enum value’s menu, and only enums as its enum', async (context) => {

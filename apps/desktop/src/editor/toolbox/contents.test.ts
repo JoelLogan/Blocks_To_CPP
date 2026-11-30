@@ -14,8 +14,10 @@ import {
   NO_FUNCTIONS_HINT,
   PROGRAM_CATEGORY,
   PROGRAM_HERE_NOTE,
+  TYPES_CATEGORY,
   VARIABLES_CATEGORY,
   YOUR_FUNCTIONS_HEADING,
+  categoryContents,
   categoryOfDefinition,
   displayName,
   dynamicContentsKey,
@@ -25,10 +27,12 @@ import {
   moduleHeading,
   moreVariablesNote,
   newVariableBlock,
+  offersBlock,
   programContents,
   staticCategoryContents,
   toolboxDefinition,
   toolboxSymbolGroups,
+  typesContents,
   variableGroups,
   variablesContents,
   withLabelMode,
@@ -230,7 +234,7 @@ describe('the toolbox definition', () => {
     }
   });
 
-  it('builds Program, Variables and Functions when they are shown; Loops is static', () => {
+  it('builds Program, Variables, Functions and Types when they are shown; Loops is static', () => {
     const custom = toolboxDefinition().contents.flatMap((item) =>
       'custom' in item ? [[categoryOfDefinition(item), item.custom]] : [],
     );
@@ -238,6 +242,7 @@ describe('the toolbox definition', () => {
       ['program', PROGRAM_CATEGORY],
       ['variables', VARIABLES_CATEGORY],
       ['functions', MY_BLOCKS_CATEGORY],
+      ['types', TYPES_CATEGORY],
     ]);
   });
 
@@ -917,7 +922,7 @@ describe('the Functions category and Your functions', () => {
     expect(withModuleCount(functionsContents(two), false)).toEqual(functionsContents(two));
   });
 
-  it('marks struct, enum and global too, in the static Types category and in Variables (w3-modules.md §1.3)', () => {
+  it('marks struct, enum and global too, in Types and in Variables (w3-modules.md §1.3)', () => {
     const marked = (items: readonly Item[]): string[] =>
       blocksOf(items)
         .filter((block) => (block as unknown as Record<string, unknown>)['modules'] === 'several')
@@ -930,13 +935,25 @@ describe('the Functions category and Your functions', () => {
     expect(marked(withModuleCount(staticCategoryContents('variables'), true))).toEqual([
       'var.global',
     ]);
-    // The toolbox definition marks the static categories' blocks with the module count.
-    const typesOf = (multiModule: boolean): Item[] => {
-      const types = toolboxDefinition(null, multiModule).contents.find(
-        (item) => categoryOfDefinition(item) === 'types',
-      ) as { contents?: Item[] } | undefined;
-      return types?.contents ?? [];
-    };
+    // Types is built when it is shown, its blocks marked with the module count.
+    const types = TOOLBOX.find((category) => category.id === 'types');
+    if (types === undefined) {
+      throw new Error('no Types category');
+    }
+    const typesOf = (multiModule: boolean): Item[] =>
+      categoryContents(
+        types,
+        context(
+          multiModule
+            ? {
+                modules: [
+                  { id: 'mod_main', name: 'main' },
+                  { id: 'mod_other', name: 'other' },
+                ],
+              }
+            : {},
+        ),
+      );
     expect(marked(typesOf(true))).toEqual(['type.struct', 'type.enum']);
     expect(marked(typesOf(false))).toEqual([]);
   });
@@ -1003,6 +1020,279 @@ describe('the Functions category and Your functions', () => {
   it('shows hidden characters and cuts long names in headings and labels', () => {
     expect(moduleHeading('a​b')).toBe('Module: a⟨U+200B⟩b');
     expect(displayName('x'.repeat(100)).length).toBeLessThanOrEqual(40);
+  });
+});
+
+describe('the Types category and a new … with for each struct (w2.md §1.5, §3.2)', () => {
+  /** A struct of the analysis with the given field symbols. */
+  const struct = (
+    id: string,
+    name: string,
+    fields: readonly string[],
+    overrides: Partial<Record<string, unknown>> = {},
+  ): SymbolInfo =>
+    symbolFixture(id, name, {
+      kind: 'struct',
+      fields,
+      comparable: false,
+      printable: false,
+      type: { ref: id },
+      ...overrides,
+    });
+  /** A field of struct `owner`. */
+  const field = (
+    id: string,
+    name: string,
+    owner: string,
+    type: TypeJson,
+    overrides: Partial<Record<string, unknown>> = {},
+  ): SymbolInfo => symbolFixture(id, name, { kind: 'field', owner, type, ...overrides });
+  const student = struct('s_student', 'Student', ['s_name', 's_mark']);
+  const studentFields = [
+    field('s_name', 'name', 's_student', 'std::string'),
+    field('s_mark', 'mark', 's_student', 'int'),
+  ];
+  const colour = symbolFixture('s_colour', 'Colour', {
+    kind: 'enum',
+    values: [],
+    type: { ref: 's_colour' },
+  });
+  /** The *new … with* items of a category's items: the static one first. */
+  const newItems = (items: readonly Item[]) =>
+    blocksOf(items).filter((block) => block.type === 'type.new');
+
+  it('is built when it is shown, like Program, Variables and Functions', () => {
+    const custom = toolboxDefinition().contents.flatMap((item) =>
+      'custom' in item ? [[categoryOfDefinition(item), item.custom]] : [],
+    );
+    expect(custom).toContainEqual(['types', TYPES_CATEGORY]);
+    // Search and Quick Insert read what the toolbox builds.
+    const types = TOOLBOX.find((category) => category.id === 'types');
+    if (types === undefined) {
+      throw new Error('no Types category');
+    }
+    const ctx = context({ all: [student, ...studentFields] });
+    expect(categoryContents(types, ctx)).toEqual(typesContents(ctx));
+  });
+
+  it('offers only the catalog entries while the module has no struct', () => {
+    const items = typesContents(context({ all: [colour] }));
+    expect(items).toEqual(staticCategoryContents('types'));
+    const [made, ...others] = newItems(items);
+    expect(others).toEqual([]);
+    expect(made?.extraState).toEqual({ fieldCount: 0 });
+    expect(made?.fields).toBeUndefined();
+  });
+
+  it('offers new Student with … after the catalog entries, a part for each field labelled by it', () => {
+    const items = typesContents(context({ all: [student, ...studentFields, colour] }));
+    // As Your functions follows the Functions category's entries.
+    expect(typesOf(items)).toEqual([
+      'type.struct',
+      'type.new',
+      'type.field',
+      'type.set_field',
+      'type.enum',
+      'type.enum_value',
+      'type.new',
+    ]);
+    // No heading in a project with one module.
+    expect(labelsOf(items)).toEqual([]);
+    const [, made] = newItems(items);
+    expect(made?.fields).toEqual({ TYPE: '{"ref":"s_student"}' });
+    expect(made?.extraState).toEqual({ fieldCount: 2 });
+    expect(made?.argLabels).toEqual(['name:', 'mark:']);
+    // A start value for each field, of the field's type.
+    expect(shadowOf(made, 'FIELD0')).toMatchObject({
+      type: 'b2c.expr.str',
+      value: '',
+      absent: false,
+    });
+    expect(shadowOf(made, 'FIELD1')).toMatchObject({ value: '0', absent: false });
+    // The block it builds: Student{…} with one part per field.
+    expect(made === undefined ? null : blockState(made)).toMatchObject({
+      type: 'type.new',
+      fields: { TYPE: '{"ref":"s_student"}' },
+      extraState: { fieldCount: 2 },
+    });
+  });
+
+  it('offers one for each struct, by name, and none for an enum', () => {
+    const point = struct('s_point', 'Point', ['s_x']);
+    const empty = struct('s_empty', 'Empty', []);
+    const items = typesContents(
+      context({
+        all: [student, ...studentFields, point, field('s_x', 'x', 's_point', 'double'), empty],
+      }),
+    );
+    const made = newItems(items).slice(1);
+    expect(made.map((block): unknown => block.fields?.['TYPE'])).toEqual([
+      '{"ref":"s_empty"}',
+      '{"ref":"s_point"}',
+      '{"ref":"s_student"}',
+    ]);
+    expect(made.map((block): unknown => block.extraState)).toEqual([
+      { fieldCount: 0 },
+      { fieldCount: 1 },
+      { fieldCount: 2 },
+    ]);
+    expect(made[1]?.argLabels).toEqual(['x:']);
+    expect(shadowOf(made[1], 'FIELD0')).toMatchObject({ value: '0.0' });
+    // A struct without fields has no part to label.
+    expect(made[0]?.argLabels).toBeUndefined();
+  });
+
+  it('leaves a field of a type without a start value empty, and still labels it', () => {
+    const team = struct('s_team', 'Team', ['s_lead', 's_marks']);
+    const items = typesContents(
+      context({
+        all: [
+          student,
+          ...studentFields,
+          team,
+          field('s_lead', 'lead', 's_team', { ref: 's_student' }),
+          field('s_marks', 'marks', 's_team', { 'std::vector': 'int' }),
+        ],
+      }),
+    );
+    const made = newItems(items).find((block) => block.fields?.['TYPE'] === '{"ref":"s_team"}');
+    expect(made?.argLabels).toEqual(['lead:', 'marks:']);
+    expect(made?.extraState).toEqual({ fieldCount: 2 });
+    expect(made?.inputs).toBeUndefined();
+  });
+
+  it('follows a struct that is added, renamed, given other fields or deleted', () => {
+    const shown = (all: readonly SymbolInfo[]) =>
+      newItems(typesContents(context({ all })))
+        .slice(1)
+        .map((block): unknown[] => [block.fields?.['TYPE'], block.argLabels ?? []]);
+    expect(shown([])).toEqual([]);
+    expect(shown([student, ...studentFields])).toEqual([
+      ['{"ref":"s_student"}', ['name:', 'mark:']],
+    ]);
+    // A field renamed, a field added, a field removed.
+    const [name, mark] = studentFields as [SymbolInfo, SymbolInfo];
+    expect(shown([student, name, { ...mark, name: 'score' }])).toEqual([
+      ['{"ref":"s_student"}', ['name:', 'score:']],
+    ]);
+    const age = field('s_age', 'age', 's_student', 'int');
+    expect(
+      shown([{ ...student, fields: ['s_name', 's_mark', 's_age'] } as SymbolInfo, name, mark, age]),
+    ).toEqual([['{"ref":"s_student"}', ['name:', 'mark:', 'age:']]]);
+    expect(shown([{ ...student, fields: ['s_mark'] } as SymbolInfo, mark])).toEqual([
+      ['{"ref":"s_student"}', ['mark:']],
+    ]);
+    // Deleted: gone with its struct.
+    expect(shown([colour])).toEqual([]);
+  });
+
+  it('lists another module’s shared structs under its heading, as Your functions does (w3-modules.md §1.2)', () => {
+    const modules = [
+      { id: 'mod_main', name: 'main' },
+      { id: 'mod_records', name: 'records' },
+      { id: 'mod_shapes', name: 'shapes' },
+    ];
+    const elsewhere = (id: string, name: string, module: string, shared: boolean) =>
+      struct(id, name, [], { module, ...(shared ? { shared: true } : {}) });
+    const all = [
+      student,
+      ...studentFields,
+      elsewhere('s_record', 'Record', 'mod_records', true),
+      // Not shared: naming it is B2C-E0206, so it is not offered.
+      elsewhere('s_secret', 'Secret', 'mod_records', false),
+      // Hidden by the module's own Student (w3-modules.md §2.1).
+      elsewhere('s_student2', 'Student', 'mod_shapes', true),
+      elsewhere('s_box', 'Box', 'mod_shapes', true),
+      // An own enum's name hides a shared struct too.
+      elsewhere('s_colour2', 'Colour', 'mod_shapes', true),
+      colour,
+    ];
+    const items = typesContents(context({ all, modules }));
+    expect(labelsOf(items)).toEqual(['Module: main', 'Module: records', 'Module: shapes']);
+    // The headings come after every catalog entry, so none reads as the heading of one.
+    const firstHeading = items.findIndex((item) => item.kind === 'label');
+    expect(typesOf(items.slice(0, firstHeading))).toEqual(typesOf(staticCategoryContents('types')));
+    expect(new Set(typesOf(items.slice(firstHeading)))).toEqual(new Set(['type.new']));
+    expect(
+      items.flatMap((item) =>
+        item.kind === 'label' && 'text' in item
+          ? [item.text]
+          : item.kind === B2C_BLOCK_KIND && (item as B2cBlockInfo).type === 'type.new'
+            ? [String((item as B2cBlockInfo).fields?.['TYPE'] ?? 'new … with')]
+            : [],
+      ),
+    ).toEqual([
+      'new … with',
+      'Module: main',
+      '{"ref":"s_student"}',
+      'Module: records',
+      '{"ref":"s_record"}',
+      'Module: shapes',
+      '{"ref":"s_box"}',
+    ]);
+    // Shown from records: its own Record, then main's structs only if main shares them.
+    const fromRecords = typesContents(context({ all, modules, active: 'mod_records' }));
+    expect(labelsOf(fromRecords)).toEqual(['Module: records', 'Module: shapes']);
+    expect(
+      newItems(fromRecords)
+        .slice(1)
+        .map((block): unknown => block.fields?.['TYPE']),
+    ).toEqual([
+      '{"ref":"s_record"}',
+      '{"ref":"s_secret"}',
+      '{"ref":"s_box"}',
+      '{"ref":"s_colour2"}',
+      '{"ref":"s_student2"}',
+    ]);
+  });
+
+  it('is offered in C++ labels too, each block marked with the label mode', () => {
+    const mode: EditorMode = {
+      labels: 'cpp',
+      showAdvanced: false,
+      standard: 'c++20',
+      toolchain: null,
+    };
+    expect(offersBlock('type.new', mode)).toBe(true);
+    const types = TOOLBOX.find((category) => category.id === 'types');
+    if (types === undefined) {
+      throw new Error('no Types category');
+    }
+    const items = categoryContents(types, {
+      ...context({ all: [student, ...studentFields] }),
+      mode: () => mode,
+    });
+    const made = newItems(items);
+    expect(made).toHaveLength(2);
+    expect(made.map((block) => (block as { labels?: unknown }).labels)).toEqual(['cpp', 'cpp']);
+    expect(made[1]?.argLabels).toEqual(['name:', 'mark:']);
+  });
+
+  it('rebuilds when a struct is added, renamed, shared, deleted or its fields change', () => {
+    const keyOf = (all: readonly SymbolInfo[], modules?: readonly ModuleInfo[]) =>
+      dynamicContentsKey(context({ all, ...(modules === undefined ? {} : { modules }) }));
+    const [name, mark] = studentFields as [SymbolInfo, SymbolInfo];
+    const key = keyOf([student, name, mark]);
+    expect(keyOf([student, name, mark])).toBe(key);
+    const changed = [
+      keyOf([]),
+      keyOf([{ ...student, name: 'Pupil' }, name, mark]),
+      keyOf([student, { ...name, name: 'title' }, mark]),
+      keyOf([student, name, { ...mark, type: 'double' }]),
+      keyOf([{ ...student, fields: ['s_mark', 's_name'] } as SymbolInfo, name, mark]),
+      keyOf([{ ...student, fields: ['s_name'] } as SymbolInfo, name]),
+    ];
+    for (const [index, other] of changed.entries()) {
+      expect(other, String(index)).not.toBe(key);
+    }
+    // Another module's struct, once it is shared.
+    const modules = [
+      { id: 'mod_main', name: 'main' },
+      { id: 'mod_records', name: 'records' },
+    ];
+    const record = struct('s_record', 'Record', [], { module: 'mod_records' });
+    expect(keyOf([record, { ...record, id: 's_r2' }], modules)).not.toBe(keyOf([record], modules));
+    expect(keyOf([{ ...record, shared: true }], modules)).not.toBe(keyOf([record], modules));
   });
 });
 

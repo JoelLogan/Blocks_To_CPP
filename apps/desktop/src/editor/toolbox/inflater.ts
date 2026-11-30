@@ -5,8 +5,9 @@
  *
  * - each declaration the item names gets a new symbol ID, so no two blocks created from one item
  *   declare the same symbol;
- * - a call block from *Your functions* gets its argument labels (`n:`) right away. On the canvas the
- *   call mutator labels arguments from the analysis, which does not know flyout blocks;
+ * - a call block from *Your functions* gets its argument labels (`n:`) right away, and a *new
+ *   Student with …* of Types its parts' labels (`name:`, docs/plans/m3-contracts/w2.md §1.5). On
+ *   the canvas the call mutator labels them from the analysis, which does not know flyout blocks;
  * - a block is kept from one showing of the flyout to the next when the next showing has an equal
  *   item, so showing the flyout again builds and draws only the blocks whose items changed
  *   (drawing a block is most of the cost of a showing). Everything a block shows comes from its
@@ -27,13 +28,13 @@
  * the flyout lays out its new contents ({@link B2cBlockInflater.sweep}, called from
  * `B2cContinuousFlyout.layout_`); a parked block no item claimed by then is disposed of.
  */
-import { B2cSymbolDeclField, newId } from '@blocks2cpp/blockly-ext';
+import { B2cSymbolDeclField, catalogBlock, newId } from '@blocks2cpp/blockly-ext';
 import * as Blockly from 'blockly/core';
 
 import { rememberToolboxItem } from './landing';
 import { B2C_BLOCK_KIND, blockState, type B2cBlockInfo } from './presets';
 
-/** The field name of the flyout-only label before argument `index`. */
+/** The field name of the flyout-only label before argument (or part) `index`. */
 export function argLabelField(index: number): string {
   return `B2C_TOOLBOX_LABEL_ARG${String(index)}`;
 }
@@ -51,10 +52,22 @@ export function plainBlockInfo(info: B2cBlockInfo): Blockly.utils.toolbox.BlockI
   return { kind: 'block', ...blockState(info) };
 }
 
-/** Shows `labels[i]` before the call argument `ARG{i}` (empty labels are skipped). */
+/**
+ * The repeated value input whose parts a block's labels name: a call's `ARG`, *new … with*'s
+ * `FIELD` (the first repeated input of the block's catalog definition).
+ */
+function labelledInput(block: Blockly.Block): string {
+  return catalogBlock(block.type)?.inputs.find((input) => input.repeat !== null)?.name ?? 'ARG';
+}
+
+/**
+ * Shows `labels[i]` before part `i` of the block's repeated input: a call's argument `ARG{i}`, the
+ * value `FIELD{i}` of *new … with* (empty labels are skipped).
+ */
 export function applyArgLabels(block: Blockly.Block, labels: readonly string[]): void {
+  const name = labelledInput(block);
   labels.forEach((text, index) => {
-    const input = block.getInput(`ARG${String(index)}`);
+    const input = block.getInput(`${name}${String(index)}`);
     if (text === '' || input === null || block.getField(argLabelField(index)) !== null) {
       return;
     }

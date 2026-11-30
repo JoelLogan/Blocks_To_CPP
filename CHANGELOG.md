@@ -1152,6 +1152,14 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   with the worker previewing: a variable made after the worker started is
   in a _set_ block's menu, and each M3-D1 assignment opens and previews its
   golden C++.
+- The Types category offers a _new … with_ for each struct, as the W2
+  contract has it (w2.md §1.5): after its blocks, a _new Student with …_ for
+  every struct of the module shown, by name, its struct chosen and a part for
+  each field, labelled by the field (`name:`) and holding its type's start
+  value, then under each other module's heading the structs it shares that no
+  struct or enum of the module hides by its name. The items follow a struct
+  that is added, renamed, deleted or shared and its fields; the toolbox labels
+  the parts of a _new … with_ in its flyout as it labels a call's arguments.
 
 ### Removed
 

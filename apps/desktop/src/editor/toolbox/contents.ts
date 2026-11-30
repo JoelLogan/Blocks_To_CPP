@@ -20,7 +20,13 @@
  *   parameters' types, w2.md §2.8), or a hint when it has none, then under each other module's
  *   heading the functions it shares that no function of the module shown hides by its name
  *   (docs/plans/m3-contracts/w3-modules.md §1.2); a module heading names the module of each group
- *   when the project has more than one.
+ *   when the project has more than one;
+ * - **Types**: the catalog entries (*new … with* among them, with no struct and no parts), then a
+ *   *new Student with …* for every struct of the module shown, by name, its struct chosen and a
+ *   part for each field, labelled by the field's name and holding its type's start value
+ *   (docs/plans/m3-contracts/w2.md §1.5), then under each other module's heading the structs it
+ *   shares that no struct or enum of the module shown hides by its name, as *Your functions* lists
+ *   functions (w3-modules.md §1.3, §2.1).
  *
  * The other categories are static. A block that declares something (`create`, the counted loop's
  * counter, `define`) shows the first default name of its kind; it gets a free name where it lands
@@ -40,6 +46,7 @@ import {
   catalogFieldOptions,
   overloadLabel as overloadLabelOf,
   symbolMatchesKinds,
+  termKey,
   toolboxCategoryStyle,
   truncateForDisplay,
   visibleInvisibles,
@@ -76,6 +83,8 @@ export const PROGRAM_CATEGORY = 'B2C_PROGRAM';
 export const VARIABLES_CATEGORY = 'B2C_VARIABLES';
 /** The dynamic category of Functions, which holds the call blocks under *Your functions*. */
 export const MY_BLOCKS_CATEGORY = 'B2C_MY_BLOCKS';
+/** The dynamic category of Types, which holds a *new … with* for each struct (w2.md §1.5). */
+export const TYPES_CATEGORY = 'B2C_TYPES';
 /** The flyout button that starts *Make a variable*. */
 export const MAKE_VARIABLE_BUTTON = 'B2C_MAKE_VARIABLE';
 
@@ -132,6 +141,7 @@ const DYNAMIC_CATEGORY: Readonly<Partial<Record<CategoryId, string>>> = Object.f
   program: PROGRAM_CATEGORY,
   variables: VARIABLES_CATEGORY,
   functions: MY_BLOCKS_CATEGORY,
+  types: TYPES_CATEGORY,
 });
 
 /** A module of the open project: its ID and name, in document order. */
@@ -813,6 +823,120 @@ export function functionsContents(
   return items;
 }
 
+/** The block that makes a value of a struct, `new … with` (w2.md §1.5). */
+const NEW_TYPE = 'type.new';
+/** The struct field of *new … with*. */
+const NEW_STRUCT_FIELD = 'TYPE';
+/** The repeated value input of *new … with*: part i is `FIELD{i}`, the value of field i. */
+const NEW_PART_INPUT = 'FIELD';
+
+/** A struct symbol. */
+type StructSymbol = Extract<SymbolInfo, { kind: 'struct' }>;
+
+/**
+ * The structs the Types category offers a *new … with* for, in groups: the module shown's own, by
+ * name, then for each other module in document order the structs it shares (w3-modules.md §1.3)
+ * whose names no struct or enum of the module shown has (its own name hides another module's
+ * shared one, §2.1), by name. A struct another module does not share is `B2C-E0206` where it is
+ * named, so it is not offered. These are the structs *new … with*'s menu lists (the symbols
+ * service's `userTypes`, ../services/symbols.ts). Groups without a struct are left out.
+ */
+export function listedStructGroups(
+  context: ContentsContext,
+  all: readonly SymbolInfo[] = context.symbols.allSymbols(),
+): { readonly module: ModuleInfo; readonly structs: readonly StructSymbol[] }[] {
+  const active = context.activeModuleId();
+  const modules = context.modules();
+  const ownNames = new Set(
+    all
+      .filter(
+        (symbol) =>
+          (symbol.kind === 'struct' || symbol.kind === 'enum') && symbol.module === active,
+      )
+      .map((symbol) => symbol.name),
+  );
+  const structs = all.filter((symbol): symbol is StructSymbol => symbol.kind === 'struct');
+  const groups: { module: ModuleInfo; structs: StructSymbol[] }[] = [];
+  const own = structs.filter((struct) => struct.module === active).sort(bySymbolOrder);
+  if (own.length > 0) {
+    groups.push({
+      module: modules.find((module) => module.id === active) ?? { id: active, name: active },
+      structs: own,
+    });
+  }
+  for (const module of modules) {
+    if (module.id === active) {
+      continue;
+    }
+    const shared = structs
+      .filter(
+        (struct) =>
+          struct.module === module.id && struct.shared === true && !ownNames.has(struct.name),
+      )
+      .sort(bySymbolOrder);
+    if (shared.length > 0) {
+      groups.push({ module, structs: shared });
+    }
+  }
+  return groups;
+}
+
+/**
+ * The *new … with* of a struct: the struct chosen, a part for each field (as many as the struct
+ * has, w2.md §1.5) labelled by the field's name (`name:`, shown by the toolbox's inflater, since
+ * the analysis does not know blocks in the flyout) and holding the start value of the field's type
+ * when it has one (slots.md §6).
+ */
+function newStructItem(struct: StructSymbol, byId: ReadonlyMap<string, SymbolInfo>): B2cBlockInfo {
+  const fields = struct.fields.slice(0, MAX_VARIADIC_PARTS).map((id) => byId.get(id));
+  const inputs: Record<string, readonly TokenJson[]> = {};
+  fields.forEach((field, index) => {
+    const start = field === undefined ? null : startTokensForStaticType(field.type);
+    if (start !== null) {
+      inputs[`${NEW_PART_INPUT}${String(index)}`] = start;
+    }
+  });
+  const labels = fields.map((field) => (field === undefined ? '' : `${displayName(field.name)}:`));
+  return presetBlock(
+    NEW_TYPE,
+    {
+      fields: { [NEW_STRUCT_FIELD]: termKey({ kind: 'ref', id: struct.id }) },
+      extra: { fieldCount: fields.length },
+      ...(Object.keys(inputs).length === 0 ? {} : { inputs }),
+    },
+    labels.some((text) => text !== '') ? labels : undefined,
+  );
+}
+
+/**
+ * The Types category: its catalog entries, then a *new … with* for each struct the module shown
+ * may build ({@link listedStructGroups}), while the mode offers *new … with*. With more than one
+ * module, a heading names the module each group belongs to.
+ */
+export function typesContents(context: ContentsContext): Blockly.utils.toolbox.FlyoutItemInfo[] {
+  const category = categoryJson('types');
+  if (category === undefined) {
+    return [];
+  }
+  const mode = contextMode(context);
+  const items = entryItems(category, mode);
+  if (!offersBlock(NEW_TYPE, mode)) {
+    return items;
+  }
+  const several = context.modules().length > 1;
+  const all = context.symbols.allSymbols();
+  const byId = new Map(all.map((symbol) => [symbol.id, symbol]));
+  for (const group of listedStructGroups(context, all)) {
+    if (several) {
+      items.push(label(moduleHeading(group.module.name)));
+    }
+    for (const struct of group.structs) {
+      items.push(newStructItem(struct, byId));
+    }
+  }
+  return items;
+}
+
 /** What the dynamic categories read of a symbol: its ID, name, kind, type and kind's details. */
 function symbolKey(symbol: SymbolInfo): unknown[] {
   const common = [symbol.id, symbol.name, symbol.kind, symbol.type];
@@ -841,9 +965,10 @@ function symbolKey(symbol: SymbolInfo): unknown[] {
 /**
  * What the dynamic categories show depends on, as one string: the module shown and the project's
  * modules, where the program starts, the module's variables (with their kinds, types and the
- * functions declaring them), its functions (with their parameters and results) and the names of
- * the project's structs and enums, which the labels above overloaded calls show for a parameter
- * typed by its symbol ({@link overloadLabel}). Equal keys give equal contents, so the toolbox
+ * functions declaring them), its functions (with their parameters and results) and the project's
+ * structs and enums with their fields (names, types, modules, whether shared), which the labels
+ * above overloaded calls show for a parameter typed by its symbol ({@link overloadLabel}) and the
+ * *new … with* of each struct shows ({@link typesContents}). Equal keys give equal contents, so the toolbox
  * rebuilds its flyout only when the key changes (04 §4.2).
  *
  * The toolbox computes it whenever a block is added, deleted or changed, and twice in the
@@ -858,14 +983,16 @@ export function dynamicContentsKey(context: ContentsContext): string {
     group.symbols.map(symbolKey),
   ]);
   const functions: unknown[] = [];
-  // Any module's: a parameter may name a struct shared from another module.
-  const userTypes: [string, string][] = [];
+  // Any module's: a parameter may name a struct shared from another module, and Types offers a
+  // *new … with* for another module's shared struct whose name no own type has.
+  const userTypes: unknown[] = [];
   for (const symbol of context.symbols.allSymbols()) {
     if (symbol.kind === 'function' && (symbol.module === active || symbol.shared === true)) {
       // Another module's shared function is listed under its module, unless an own name hides it.
       functions.push([symbol.module, symbol.shared === true, ...symbolKey(symbol)]);
-    } else if (symbol.kind === 'struct' || symbol.kind === 'enum') {
-      userTypes.push([symbol.id, symbol.name]);
+    } else if (symbol.kind === 'struct' || symbol.kind === 'enum' || symbol.kind === 'field') {
+      // A struct's fields label and fill its *new … with*.
+      userTypes.push([symbol.module, symbol.shared === true, ...symbolKey(symbol)]);
     }
   }
   const mode = contextMode(context);
@@ -884,7 +1011,7 @@ export function dynamicContentsKey(context: ContentsContext): string {
 
 /**
  * The items a category shows in the flyout for the context's project and mode: built for Program,
- * Variables and Functions, the catalog entries for the others (the search over the toolbox's blocks,
+ * Variables, Functions and Types, the catalog entries for the others (the search over the toolbox's blocks,
  * ../search/index.ts).
  */
 export function categoryContents(
@@ -900,6 +1027,8 @@ export function categoryContents(
       return withModuleCount(withLabelMode(variablesContents(context), mode), multiModule);
     case 'functions':
       return withModuleCount(withLabelMode(functionsContents(context), mode), multiModule);
+    case 'types':
+      return withModuleCount(withLabelMode(typesContents(context), mode), multiModule);
     default:
       return staticCategoryContents(category.id, mode, multiModule);
   }
@@ -980,7 +1109,8 @@ function shownCategories(mode: ToolboxMode): ToolboxCategoryJson[] {
 
 /**
  * The full toolbox: every category in catalog order (03 §3.7) that has blocks
- * ({@link isShownCategory}), with Program, Variables and Functions built when they are shown. The
+ * ({@link isShownCategory}), with Program, Variables, Functions and Types built when they are
+ * shown. The
  * dynamic categories need their callbacks registered on the workspace (the toolbox plugin does
  * that) before the toolbox shows them. `multiModule` marks the static categories' blocks that show
  * *share with other modules* (*struct*, *enum*), so a kept flyout block follows the module count.

@@ -216,8 +216,8 @@
   it back in line when the definition changes. *Libraries* lists installed
   packs.
 * **Rebuilds.** The flyout is rebuilt only when what the dynamic categories
-  show changes (the module's variables and functions, its structs and
-  enums with their names, whether the project has *when program starts*,
+  show changes (the module's variables and functions, the structs and
+  enums with their names and fields, whether the project has *when program starts*,
   the modules), never while a block is dragged, a field is edited, a menu
   is open or a category scroll runs; the selected category stays selected.
   Showing the flyout again keeps every block and label whose item is
@@ -296,7 +296,10 @@ item*, *length of*, *is empty*, *list of*, *contains*, *remove item at*,
 *remove*, *clear*, *sort*, *next item* and *remove next*; Types lists
 *struct*, *new … with* (with no parts: on the canvas ⊕ is offered until it
 has one part per field of the chosen struct), *… of*, *set … of*, *enum* and
-*enum value*; Files lists *for each line* and *open file*, both with their
+*enum value*, then a *new Student with …* for each struct of the module, by
+name, with its struct chosen and a part for each field, labelled by the
+field (`name:`) and holding its type's start value; it follows the structs
+and their fields as *Your functions* follows the functions; Files lists *for each line* and *open file*, both with their
 *if it can't be opened* part, *read line*, *write* and *file exists*; Errors
 lists *try … catch*, *throw*, *message of* and *throw the error again*. The
 type menus list the module's structs and enums and lists of them
@@ -309,7 +312,9 @@ the guessing game (225 ms before blocks were kept) and 52 ms at 1,000 blocks
 file* after *check at compile time*. In a project with several modules,
 *Your functions* lists the shown module's functions, then each other
 module's shared functions under a heading with its name (*Module: utils*),
-leaving out one whose name the module's own function has; *define*,
+leaving out one whose name the module's own function has, and Types offers
+a *new … with* for each other module's shared struct in the same way,
+leaving out one whose name the module's own struct or enum has; *define*,
 *struct*, *enum* and *global* show *share with other modules*, and the
 blocks are laid out again when the module count crosses one and two. The Types category follows the
 module count in the same way, and the type picker lists other modules'

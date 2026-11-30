@@ -455,7 +455,7 @@ advanced blocks** is enabled, which keeps the beginner toolbox small.
 | Input / Output | ⌨ | print, ask, read, formatting manipulators |
 | Functions | ƒ | define, return, lambda, *Your functions*: a call block for each function you define, kept up to date (grouped under a module heading only when the project has more than one module) |
 | Collections | ☰ | list/map/set/queue/stack… polymorphic blocks |
-| Types | ◆ | struct, class, enum, alias, members, object creation |
+| Types | ◆ | struct, class, enum, alias, members, object creation: a *new … with* for each struct you define, kept up to date (grouped like *Your functions*) |
 | Files | ▤ | streams, line iteration, filesystem |
 | Errors | ⚠ | try/catch, throw, error message |
 | Time & Random | ⏱ | clock, stopwatch, sleep, random helpers |
@@ -888,7 +888,9 @@ order on the canvas: enums and structs before the functions, a struct after
 the types it holds, and `struct B;` first when a struct holds a later one
 inside a list.
 
-*new … with* follows its struct as a call follows its function: ⊕ is offered
+*new … with* follows its struct as a call follows its function: the Types
+category offers a *new Student with …* for each struct, its parts labelled by
+the fields, as *Your functions* offers a call for each function; ⊕ is offered
 until it has a part for each field, each part's start value comes from its
 field, and a count of parts other than the struct's fields is `B2C-E0306`
 ("`Student` has 2 fields, but this block has 1 part. …"). Each part is cast

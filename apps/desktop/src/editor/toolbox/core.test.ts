@@ -10,12 +10,14 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import exitCodeText from '../../../../../examples/exit_code.b2c?raw';
 import factorialText from '../../../../../examples/factorial.b2c?raw';
 import guessingGameText from '../../../../../examples/guessing_game.b2c?raw';
+import studentRecordsText from '../../../../../examples/student_records.b2c?raw';
 import { setCore } from '../../app/core';
 import type { ChoiceOptions, DialogService } from '../../app/dialogs';
 import { resetAppStore, useAppStore } from '../../app/store';
 import {
   MAKE_VARIABLE_BUTTON,
   functionsContents,
+  typesContents,
   variablesContents,
   type ContentsContext,
 } from './contents';
@@ -269,6 +271,28 @@ describe.skipIf(core === null)('the toolbox with the compiler core', { timeout: 
     expect(block?.outputConnection).not.toBeNull();
     expect(block?.previousConnection).toBeNull();
     expect(block?.getField(argLabelField(0))?.getText()).toBe('n:');
+  });
+
+  it('offers new Student with … for the struct of student_records.b2c, its parts labelled', async () => {
+    const items = blocksOf(typesContents(headlessContext(studentRecordsText)));
+    const made = items.filter((item) => item.type === 'type.new');
+    expect(made.map((item): unknown => item.fields?.['TYPE'])).toEqual([
+      undefined,
+      '{"ref":"s_Student"}',
+    ]);
+    expect(made[1]?.extraState).toEqual({ fieldCount: 2 });
+    expect(made[1]?.argLabels).toEqual(['name:', 'mark:']);
+
+    const workspace = open(studentRecordsText);
+    await settle();
+    const block = flyoutBlocks(workspace).find(
+      (candidate) => candidate.type === 'type.new' && candidate.getInput('FIELD0') !== null,
+    );
+    expect(block?.getFieldValue('TYPE')).toBe('{"ref":"s_Student"}');
+    expect(block?.getInput('FIELD1')).not.toBeNull();
+    expect(block?.getInput('FIELD2')).toBeNull();
+    expect(block?.getField(argLabelField(0))?.getText()).toBe('name:');
+    expect(block?.getField(argLabelField(1))?.getText()).toBe('mark:');
   });
 
   it('shows the void function of exit_code.b2c as a statement', async () => {
