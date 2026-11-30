@@ -7,6 +7,8 @@ import {
   formatElapsed,
   headerStatus,
   MAX_EXIT_MESSAGE_CHARS,
+  MAX_NOTICE_NAME_CHARS,
+  noticeText,
   skippedMarker,
   type ConsoleHeader,
 } from './header';
@@ -113,6 +115,32 @@ describe('headerStatus', () => {
     );
     expect(headerStatus({ state: 'exited', exit: null, elapsedMs: 0, notices: [] }).text).toBe(
       'Finished',
+    );
+  });
+});
+
+describe('noticeText', () => {
+  const running: ConsoleHeader = { state: 'running', exit: null, elapsedMs: 0, notices: [] };
+
+  it('names the input file the program reads (w3-export-run.md §3.2)', () => {
+    expect(noticeText({ ...running, inputFileName: 'answers.txt' }, 'inputFile')).toBe(
+      'Input from “answers.txt”',
+    );
+    // Until the name is known (or when it is not), the notice says a file.
+    expect(noticeText(running, 'inputFile')).toBe('Input from a file');
+    expect(noticeText({ ...running, inputFileName: null }, 'inputFile')).toBe('Input from a file');
+    expect(noticeText({ ...running, inputFileName: 'answers.txt' }, 'ideHelpers')).toBe(
+      'Running with IDE helpers',
+    );
+  });
+
+  it('shortens a long name and shows what cannot be seen', () => {
+    const long = 'n'.repeat(MAX_NOTICE_NAME_CHARS + 10);
+    expect(noticeText({ ...running, inputFileName: long }, 'inputFile')).toBe(
+      `Input from “${'n'.repeat(MAX_NOTICE_NAME_CHARS)}…”`,
+    );
+    expect(noticeText({ ...running, inputFileName: 'a\u202Eb.txt' }, 'inputFile')).toBe(
+      'Input from “a⟨U+202E⟩b.txt”',
     );
   });
 });

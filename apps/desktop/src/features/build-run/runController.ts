@@ -351,6 +351,9 @@ export class RunController {
         onStarted: (started) => {
           if (this.#isCurrent(session, handle)) {
             this.#started(started);
+            if (started.inputFile) {
+              void this.#nameInputFile(session, handle);
+            }
           }
         },
         onExit: (exit) => {
@@ -446,6 +449,7 @@ export class RunController {
       containment: started.containment,
       ideHelpers: started.ideHelpers,
       inputFile: started.inputFile,
+      inputFileName: null,
       externalTerminal: started.externalTerminal,
       // A program that reads a file or its own window takes no typing here.
       inputOpen: !started.inputFile && !started.externalTerminal,
@@ -458,6 +462,24 @@ export class RunController {
         this.#deps.bridge.console().focus();
       }
     }, 0);
+  }
+
+  /**
+   * The name of the file `session`'s program reads, for the header's _Input from “name”_
+   * (w3-export-run.md §3.2): `run_input_file` `get`, which gives the name only. Should it fail,
+   * the header keeps saying _Input from a file_.
+   */
+  async #nameInputFile(session: RunSession, handle: Handle): Promise<void> {
+    let fileName: string | null;
+    try {
+      ({ fileName } = await this.#deps.ipc.runInputFile({ handle, action: 'get' }));
+    } catch (error: unknown) {
+      console.warn('run_input_file failed', failureCode(error));
+      return;
+    }
+    if (this.#isCurrent(session, handle) && typeof fileName === 'string') {
+      this.#deps.store.getState().actions.setRun({ inputFileName: fileName });
+    }
   }
 
   #exited(exit: Extract<RunEvent, { kind: 'exit' }>): void {

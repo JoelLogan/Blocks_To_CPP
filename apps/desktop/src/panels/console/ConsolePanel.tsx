@@ -9,7 +9,7 @@ import {
   formatElapsed,
   headerStatus,
   NOTICE_DETAIL,
-  NOTICE_TEXT,
+  noticeText,
   skippedMarker,
   takesTyping,
   type ConsoleHeader,
@@ -546,7 +546,7 @@ export function ConsolePanel({
         {header.notices.map((notice) => (
           // A disclosure rather than a tooltip, so the explanation opens by keyboard too.
           <details key={notice} className="b2c-console-notice" data-testid="console-notice">
-            <summary>{NOTICE_TEXT[notice]}</summary>
+            <summary>{noticeText(header, notice)}</summary>
             <p className="b2c-console-notice-detail">{NOTICE_DETAIL[notice]}</p>
           </details>
         ))}

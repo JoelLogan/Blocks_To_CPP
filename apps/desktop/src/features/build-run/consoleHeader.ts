@@ -2,7 +2,7 @@
  * The console header for the run slice of the app's state (docs/spec/04-user-interface.md §4.5):
  * the state (`Running`, then the exit text), the elapsed time and the notices *Running with IDE
  * helpers* and *Process group only* (08 §8.14: on Linux without cgroup v2, a program that
- * daemonises can outlive Stop).
+ * daemonises can outlive Stop), and the input file's notice with the file's name.
  */
 import type { RunState } from '../../app/store';
 import type { ConsoleHeader, ConsoleNotice } from '../../panels';
@@ -27,6 +27,11 @@ function noticesOf(run: RunState): readonly ConsoleNotice[] {
   return notices.length === 0 ? NO_NOTICES : notices;
 }
 
+/** The input file's name for the header, only for a program that reads one. */
+function inputFileNameOf(run: RunState): Pick<ConsoleHeader, 'inputFileName'> {
+  return run.inputFile ? { inputFileName: run.inputFileName } : {};
+}
+
 /**
  * The header for `run` at time `now` (`Date.now()`). While a new run is starting (building, or
  * waiting for the program), the header keeps showing how the last run ended, such as *Stopped*
@@ -41,6 +46,7 @@ export function consoleHeaderFrom(run: RunState, now: number): ConsoleHeader {
         elapsedMs: run.startedAt === null ? 0 : Math.max(0, now - run.startedAt),
         notices: noticesOf(run),
         inputOpen: run.inputOpen,
+        ...inputFileNameOf(run),
       };
     case 'exited':
     case 'starting':
@@ -50,6 +56,7 @@ export function consoleHeaderFrom(run: RunState, now: number): ConsoleHeader {
           exit: run.exit,
           elapsedMs: run.exit.elapsedMs,
           notices: noticesOf(run),
+          ...inputFileNameOf(run),
         };
       }
       return { state: 'idle', exit: null, elapsedMs: 0, notices: NO_NOTICES };

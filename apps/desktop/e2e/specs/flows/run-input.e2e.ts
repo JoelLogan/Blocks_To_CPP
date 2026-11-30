@@ -10,10 +10,11 @@
  * - **An input file.** A file chosen with *Choose an input file…* on the project settings page
  *   (the native dialog answered by the dialog script; the page shows only its name) is the
  *   program's input: it reads the file's one word, then the file's end, and finishes, with no
- *   *End input* in the header, since its input is closed from the start. With *Run programs in a
- *   separate terminal window* ticked too, the input file wins, as the page says: the program runs
- *   in the console again, reading the file. *Type input in the console* (with the window unticked)
- *   gives the console back its input: *End input* shows again.
+ *   *End input* in the header, since its input is closed from the start; the header says
+ *   *Input from “answers.txt”*. With *Run programs in a separate terminal window* ticked too, the
+ *   input file wins, as the page says: the program runs in the console again, reading the file.
+ *   *Type input in the console* (with the window unticked) gives the console back its input:
+ *   *End input* shows again.
  *
  * The program comes from the test hook; every click and key is real input. The console is read
  * from the hook's transcript, which drops the control sequences Windows' pseudoconsole repaints
@@ -167,6 +168,15 @@ async function notices(driver: WebDriver): Promise<string[]> {
   return Promise.all(found.map(async (notice) => (await textContent(driver, notice)).trim()));
 }
 
+/** Waits until the header has the notice `text`. */
+async function waitForNotice(driver: WebDriver, text: string): Promise<void> {
+  await waitFor(async () => ((await notices(driver)).includes(text) ? true : null), {
+    timeout: UI_TIMEOUT_MS,
+    message: async () =>
+      `the notice “${text}” (the header has ${JSON.stringify(await notices(driver))})`,
+  });
+}
+
 /** Opens the project settings page (≡ → *Project settings…*). */
 async function openProjectSettings(driver: WebDriver): Promise<void> {
   await chooseMenuItem(driver, 'Project settings…');
@@ -277,11 +287,13 @@ describe('Program input', () => {
     await waitForInputLine(driver, `Input: read from the file “${INPUT_FILE}”`);
     await closeProjectSettings(driver);
 
-    // (2) The program reads the file, then its end, and finishes; no End input while it runs.
+    // (2) The program reads the file, then its end, and finishes; no End input while it runs,
+    // and the header names the file.
     await pressKey(driver, Key.F5);
     await waitForConsoleState(driver, RUNNING, BUILD_TIMEOUT_MS);
     expect(await endInputButton(driver)).toBeNull();
     await waitForFileRun(app, 1);
+    await waitForNotice(driver, `Input from “${INPUT_FILE}”`);
 
     // (3) With the separate window ticked too, the input file wins, as the page says: the
     // program runs in the console again.

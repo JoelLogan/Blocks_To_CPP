@@ -531,6 +531,15 @@ describe('ConsolePanel', () => {
     expect(screen.queryByTestId('console-end-input')).toBeNull();
   });
 
+  it('names the input file the program reads in its notice', () => {
+    renderConsole({
+      header: { ...RUNNING, notices: ['inputFile'], inputFileName: 'answers.txt' },
+    });
+    const notice = screen.getByTestId('console-notice');
+    expect(notice.querySelector('summary')?.textContent).toBe('Input from “answers.txt”');
+    expect(notice.textContent).toContain('the file chosen in Project settings');
+  });
+
   it('offers no End input to a program that reads a file or runs in its own window', () => {
     for (const notice of ['inputFile', 'externalTerminal'] as const) {
       const { unmount } = renderConsole({

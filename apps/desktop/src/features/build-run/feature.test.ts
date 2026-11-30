@@ -797,6 +797,47 @@ describe('Run', () => {
   });
 });
 
+describe('An input file', () => {
+  it('names the file a program reads in the header, asking for its name only then', async () => {
+    backend.ipc.runInputFile.mockResolvedValue({ fileName: 'answers.txt', cancelled: false });
+    await run('run.start');
+    await finishBuild(0);
+    backend.runs[0]?.send(STARTED);
+    await settle();
+    expect(backend.ipc.runInputFile).not.toHaveBeenCalled();
+    expect(state().run.inputFileName).toBeNull();
+    backend.runs[0]?.send(exitEvent(0));
+    await settle();
+
+    await run('run.again');
+    backend.runs[1]?.send({ ...STARTED, mode: 'pipes', inputFile: true });
+    await settle();
+    expect(backend.ipc.runInputFile).toHaveBeenCalledWith({
+      handle: projectFixture().handle,
+      action: 'get',
+    });
+    expect(state().run).toMatchObject({ inputFile: true, inputFileName: 'answers.txt' });
+    backend.runs[1]?.send(exitEvent(0));
+    await settle();
+    // The finished run keeps its name; the next run without a file has none.
+    expect(state().run.inputFileName).toBe('answers.txt');
+    await run('run.again');
+    backend.runs[2]?.send(STARTED);
+    await settle();
+    expect(state().run.inputFileName).toBeNull();
+  });
+
+  it('keeps the general notice when the name cannot be had', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await run('run.start');
+    await finishBuild(0);
+    backend.runs[0]?.send({ ...STARTED, mode: 'pipes', inputFile: true });
+    await settle();
+    expect(backend.ipc.runInputFile).toHaveBeenCalledTimes(1);
+    expect(state().run).toMatchObject({ inputFile: true, inputFileName: null });
+  });
+});
+
 describe('End input', () => {
   it('sends nothing typed to a program that reads a file or runs in its own window', async () => {
     const runs = [

@@ -163,6 +163,11 @@ export interface RunState {
   inputOpen: boolean;
   /** Whether the program reads its input from the project's input file. */
   inputFile: boolean;
+  /**
+   * The name (never the path) of that file, for the console's notice (`run_input_file` `get`,
+   * asked once the program has started); `null` while it is not known, or without a file.
+   */
+  inputFileName: string | null;
   /** Whether the program runs in a terminal window of its own. */
   externalTerminal: boolean;
 }
@@ -254,6 +259,7 @@ export function initialRun(): RunState {
     ideHelpers: false,
     inputOpen: false,
     inputFile: false,
+    inputFileName: null,
     externalTerminal: false,
   };
 }

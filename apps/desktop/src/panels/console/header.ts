@@ -27,6 +27,11 @@ export interface ConsoleHeader {
    * means closed.
    */
   inputOpen?: boolean;
+  /**
+   * The name (never the path) of the file the program reads as its input, for the *inputFile*
+   * notice; absent or `null` while it is not known.
+   */
+  inputFileName?: string | null;
 }
 
 /** How an exit is highlighted; the icon and the text always say the same as the colour. */
@@ -42,6 +47,9 @@ export interface HeaderStatus {
 
 /** The most characters of the backend's exit message shown. */
 export const MAX_EXIT_MESSAGE_CHARS = 300;
+
+/** The most characters of the input file's name shown in its notice. */
+export const MAX_NOTICE_NAME_CHARS = 60;
 
 /** The text of each notice. */
 export const NOTICE_TEXT: Readonly<Record<ConsoleNotice, string>> = {
@@ -62,6 +70,21 @@ export const NOTICE_DETAIL: Readonly<Record<ConsoleNotice, string>> = {
   externalTerminal:
     'The program runs in a terminal window of its own (Settings); its output is there, and this console shows how it ended.',
 };
+
+/**
+ * The text of a notice in `header`: the input file's notice names the file, _Input from
+ * “answers.txt”_ (docs/plans/m3-contracts/w3-export-run.md §3.2), shortened and with invisible
+ * characters shown; until its name is known it says _Input from a file_.
+ */
+export function noticeText(header: ConsoleHeader, notice: ConsoleNotice): string {
+  const name = header.inputFileName;
+  if (notice !== 'inputFile' || name === undefined || name === null || name === '') {
+    return NOTICE_TEXT[notice];
+  }
+  const short =
+    name.length > MAX_NOTICE_NAME_CHARS ? `${name.slice(0, MAX_NOTICE_NAME_CHARS)}…` : name;
+  return `Input from “${visibleInvisibles(short)}”`;
+}
 
 /** Whether the running program reads what is typed in the console (not a file, not a window). */
 export function takesTyping(header: ConsoleHeader): boolean {
