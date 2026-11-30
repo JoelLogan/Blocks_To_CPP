@@ -238,7 +238,11 @@ project, build, run, toolchain, settings, trust and recovery services:
   their `afterSeq` batches are written. Typed text goes to `run_input` as base64 chunks of at most
   64 KiB, within the backend's 200 calls and 1 MiB a second (with retries on `rateLimited`); the
   fitted size goes to `run_resize`. The header shows the state, the exit text, the elapsed time
-  and the notices _Running with IDE helpers_ and _Process group only_. A new run writes a dim
+  and the notices _Running with IDE helpers_, _Process group only_, _Input from “name”_ (the input
+  file's name, from `run_input_file` `get` once such a program has started) and _In a separate
+  window_. A `run_start` refused with `noExternalTerminal` opens no dialog: the console shows why,
+  with _Run in the console_ (`run.inConsole`), which sets `run.externalTerminal` to `false` and runs
+  the program again, in the console. A new run writes a dim
   `── New run ──` separator after resetting the terminal's modes and scrolls the console to the
   end; _Clear_ empties it, keeping only the prompt line of a running program. The console scrolls
   the wheel by whole lines itself (`panels/console/wheel.ts`), refits at most once a frame

@@ -1144,6 +1144,19 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   input file chosen on the project settings page is the program's input,
   also with the separate terminal window ticked, which the input file wins
   over.
+- With an input file, the console's header names it, _Input from
+  “answers.txt”_, as the W3 export and run contract has it
+  (w3-export-run.md §3.2), instead of _Input from a file_.
+- A program that cannot run in a separate terminal window (no terminal
+  program found, or Linux containing programs by process group only) no
+  longer opens an alert: the console says why and offers _Run in the
+  console_, which runs the program there and sets _Where programs run_ to
+  _In the console_ (w3-export-run.md §3.3).
+- The E2E flow `run-input` covers the separate terminal window: a program
+  runs in a window of its own and the console reports its exit code (Linux
+  with a cgroup scope and a terminal, now `xterm` in the Linux E2E job;
+  Windows), or, where no window can be had, the console's offer runs it in
+  the console.
 - The E2E flow `parked-blocks` checks that a text value no longer snaps into
   a parked `int` _set_ (w5-performance.md §10.1, M3-4): a stack dragged out
   of `main` keeps its variable's type, so the text is refused where a

@@ -456,6 +456,14 @@ module.
   **■ Stop**, **⟲ Run again** and **Clear**. It also says *Running with IDE
   helpers* for IDE runs, and *process group only* when Linux cannot contain
   the program in a cgroup ([08 §8.14](08-security.md#814-residual-risks-accepted-documented-to-users)).
+* A program that reads an input file shows *Input from “answers.txt”* (the
+  file's name, never its path), and one in a terminal window of its own
+  *In a separate window*; the console then reports how it ended. When no
+  terminal window can be had (`noExternalTerminal`: no terminal program was
+  found, or Linux contains the program by its process group only, so Stop
+  could not reach it in a terminal), no dialog opens: the console says why
+  and offers **Run in the console**, which runs the program in the console
+  and sets *Where programs run* (Settings) to *In the console*.
 * **▶ Run while a program is running** stops it (the header shows
   *Stopped*), builds if needed and runs again, exactly like ⟲ Run again.
 * **Run options** (persisted per project): command-line arguments (an argv

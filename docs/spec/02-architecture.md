@@ -461,7 +461,7 @@ Every command returns either its response or an `IpcError`, tagged by
 | `projectErrors` | `count` | The analyser reports errors |
 | `notRunning` | | Input for a program that has ended |
 | `inputClosed` | | Input for a program whose input was ended (`run_close_input`) |
-| `noExternalTerminal` | | No terminal program was found to run the program in a window of its own |
+| `noExternalTerminal` | | No terminal program was found to run the program in a window of its own, or Linux contains programs by process group only (Stop could not reach a program a terminal starts); the console offers to run it in the console instead |
 | `inputFileUnreadable` | | The project's input file was moved, deleted or replaced when the run started |
 | `defineNotExportable` | | A text define holds `#`, `;` or `$`, which the exported build files cannot pass (`B2C-T1019`); nothing was exported |
 | `rateLimited` | | Too many calls (program input, trust dialog) |

@@ -61,7 +61,10 @@ WEBKIT_DISABLE_DMABUF_RENDERER=1 xvfb-run -a pnpm --filter @blocks2cpp/desktop r
 ```
 
 `app-close` (in `specs/flows/`) also needs `python3` and libX11, both on Ubuntu runners, to send
-the window its close request.
+the window its close request. `run-input`'s run in a separate terminal window needs the same, a
+terminal the app finds (CI installs `xterm`) and programs contained by a cgroup scope (a systemd
+user manager); where the app reports _Process group only_ or finds no terminal, that test is
+skipped, saying why, and the test of the console's offer to run in the console runs instead.
 
 Only the harness's own unit tests, and those of the flow helpers (`specs/**/*.test.ts`); no app
 needed:
