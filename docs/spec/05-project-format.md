@@ -757,8 +757,10 @@ includes Raw C++ – review before running."*
   holds). Among the visible symbols of the recorded name and kind, the paste
   binds the only one of the target module, else the only one; the visible
   symbols are the module's own definitions, then the definitions other
-  modules share whose names the module has none of, so a module's own
-  `area` wins over another module's shared `area`
+  modules share whose names the module has none of in the same namespaces,
+  so a module's own `area` wins over another module's shared `area`, while
+  a recorded `geo::area` binds to another module's shared `geo::area` also
+  beside the module's own `::area`
   ([06 §6.5](06-compiler-pipeline.md#65-stage--names-and-scopes)). A field
   or enumerator is recorded with its owner's name in front of its own
   (`::Student::mark`, `geo::Shape::width`, `::Action::Deposit`) and is

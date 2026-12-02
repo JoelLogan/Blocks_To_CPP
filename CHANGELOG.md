@@ -1210,6 +1210,14 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   (`max`, `count`) is written plainly, a struct named like one (`pair`) is no
   longer `B2C-E0215`, and a _use namespace std_ block is no longer
   `B2C-I0523`: it writes the directive itself, with `#include <cstddef>`.
+- The scope query hides another module's shared definition behind one of the
+  module only when both have the same name in the same namespaces, as the W3
+  contract has it (names in different namespaces never clash, 06 §6.14.7):
+  beside its own global or function `count`, the menus of a module's blocks
+  now also offer the `geo::count` another module shares, and the other way
+  round, and a paste keeps a copied reference to it instead of binding it to
+  the module's own `count` or leaving it unresolved. A local still hides both
+  by its own name.
 
 ### Removed
 

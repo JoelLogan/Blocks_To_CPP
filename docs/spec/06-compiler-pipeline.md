@@ -263,8 +263,11 @@ the global sees the type its value gives it.
   of the program is `E0210` too: C++ would find it instead of the type.
 * **Modules and namespaces** (M3, wave W3). A module sees its own
   definitions, shared or not, then the definitions other modules share
-  whose names it has none of: a module's own definition hides another
-  module's shared one of that name, and a local name hides both. A
+  whose names it has none of in the same namespaces: a module's own
+  definition hides another module's shared one of that name in the same
+  namespaces, and a local name hides both. Names in different namespaces
+  never clash (§6.14.7), so a module's own `::count` hides no shared
+  `geo::count`, nor its own `geo::count` a shared `::count`. A
   reference to another module's definition that it does not share is
   `E0206`. Definitions are unique per namespace (`geo::count` and a global
   `count` never clash); two modules sharing one name are `E0211` for
@@ -314,7 +317,8 @@ left to the analyser
   and every block in it, answers with the module's functions.
 * Every answer lists the module's globals, functions, structs and enums
   (a local name hides a global); in a project with several modules also the
-  definitions other modules share, under the precedence above, and the
+  definitions other modules share, under the precedence above (an own
+  `::count` and another module's shared `geo::count` are both listed), and the
   top-level namespaces of the module and those of other modules that hold
   a shared definition. A namespace's members are listed by their own name,
   so a local hides them in the answer as it hides a global (a block that
@@ -1571,7 +1575,8 @@ to whatever the entity with that ID is called in the target. Otherwise (no
 match, or several) the reference is `E0201`, naming the original.
 
 **In M3** (wave W3) re-resolution follows the precedence of §6.5: a
-module's own definition before another module's shared one of that name.
+module's own definition before another module's shared one of that name in
+the same namespaces.
 A recorded name is matched with its namespaces (`geo::area`), and of the
 visible entities of that name and kind the paste binds the only one of the
 target module, else the only one
