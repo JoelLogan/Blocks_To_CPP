@@ -230,6 +230,16 @@ pub(crate) fn output_text(bytes: &[u8]) -> String {
 /// first usable g++, and no diagnostic other than notes from the front end,
 /// the toolchain or g++. Returns the executable.
 pub(crate) fn build_project(project: &Path, cache: &Path) -> Result<PathBuf, String> {
+    build_project_allowing(project, cache, &[])
+}
+
+/// [`build_project`], with the analyser's warnings of the codes `allowed`
+/// expected and not counted.
+pub(crate) fn build_project_allowing(
+    project: &Path,
+    cache: &Path,
+    allowed: &[&str],
+) -> Result<PathBuf, String> {
     let bytes =
         std::fs::read(project).map_err(|error| format!("cannot read {}: {error}", project.display()))?;
     let request = BuildRequest {
@@ -244,6 +254,7 @@ pub(crate) fn build_project(project: &Path, cache: &Path) -> Result<PathBuf, Str
         .diagnostics
         .iter()
         .filter(|d| d.severity != Severity::Info)
+        .filter(|d| !(d.severity == Severity::Warning && allowed.contains(&d.code.0.as_str())))
         .map(|d| format!("{} {:?}: {}", d.code.0, d.primary, d.message))
         .collect();
     match report.outcome {

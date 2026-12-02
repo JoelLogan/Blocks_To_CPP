@@ -357,7 +357,13 @@ The analyser implements a **gradual** type system that approximates C++:
   or `E0202`–`E0204`).
 * **Scope follows C++.** A variable is visible from its declaration to the
   end of the enclosing statement list, including nested blocks. Symbol
-  dropdowns list **only** the symbols in scope at that block. Dragging a
+  dropdowns list **only** the symbols in scope at that block, where a local
+  name hides a global or function of its name, as in C++. A block that
+  already names such a global or function keeps it, and the code writes it
+  `::count` or `geo::count`
+  ([06 §6.14.2](06-compiler-pipeline.md#6142-one-lookup-model-decides-every-spelling));
+  one that names a variable or parameter hidden by a newer one of its name
+  is `B2C-E0205`, since C++ has no way to name it. Dragging a
   block out of scope marks its references as errors in place; a *set* or
   *change* just taken from the toolbox is the exception: if its variable is
   not visible where it is dropped, it takes the first fitting variable
@@ -580,8 +586,10 @@ after the module's structs and enums and before its functions, so every
 function, default value and body of the module sees them. A global's name is
 unique among the program's globals, structs, enums and functions
 (`B2C-E0210`); a local variable, parameter or caught error with its name
-hides it (`B2C-W0501`). A global set from a function, or from a struct's
-default values, comes after every global that function or default reads,
+hides it (`B2C-W0501`), and a block that still names the global there
+writes it `::count` (`geo::count` in a namespace;
+[06 §6.14.2](06-compiler-pipeline.md#6142-one-lookup-model-decides-every-spelling)).
+A global set from a function, or from a struct's default values, comes after every global that function or default reads,
 whatever the order on the canvas; a global whose value needs itself,
 directly or through functions and other globals, is `B2C-E0421`. Its *share
 with other modules* checkbox is shown in a project with several modules
@@ -754,9 +762,10 @@ and a call may then leave out the last arguments that have one: the call's
 ⊖ goes down to the required ones. Once a row has a default, every later row
 needs one (`B2C-E0426`). A default sees the module's definitions (its
 globals, functions, structs and enums), not the parameters (`B2C-E0203`);
-it can't name a global or call a function that has the name of its own
-input or an earlier input of the same function (`B2C-E0205`: from an input
-on, C++ finds the input), nor call its own function (`B2C-E0421`). An
+a global or function that has the name of its own input or an earlier
+input of the same function is written `::count` or `::next_id()` there
+(from an input on, C++ finds the input; the input's name is
+`B2C-W0501`), and it can't call its own function (`B2C-E0421`). An
 *editable* parameter's default must be a variable of its type that may
 change (`B2C-E0307`), as its argument must.
 
@@ -878,7 +887,8 @@ types and the project's structs and enums, and lists of them), and may end
 with a default value, `= (…)`, typed by its own field; a default sees the
 module's globals and functions, not the other fields, and can't name a
 global or call a function called like a field of the same struct
-(`B2C-E0205`: inside a struct, C++ finds the field). A field or value named
+(`B2C-E0205`: inside a struct, C++ finds the field; M3's lookup model has
+no class scopes to write it `::count`). A field or value named
 twice, a field named like its struct or any other struct or enum, a struct
 or enum named like another definition or a function, and a variable,
 function input, loop item, caught error or program's arguments named like a
@@ -953,8 +963,9 @@ threat review.
   `std::ofstream` otherwise. It is visible in its *if it can't be opened*
   part and after the block in its list, and closes at the end of that list.
   C++ declares it from its name on, also in its own path, so a path that
-  reads a variable or global of the stream's name is `B2C-E0205` (it would
-  read the new stream), as *create*'s starting value is.
+  reads a variable of the stream's name is `B2C-E0205` (it would read the
+  new stream), as *create*'s starting value is; a global of that name is
+  read as `::data` there.
 * **read line** is the bare `b2c::read_line(file, line)` where it is a
   condition of its own (*if*, *else if*, *repeat while*, *do … then
   repeat while*), and `static_cast<bool>(b2c::read_line(file, line))`

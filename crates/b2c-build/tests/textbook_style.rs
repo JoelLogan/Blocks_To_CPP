@@ -13,7 +13,9 @@
 //!   (no class, library pack or Raw C++), made from blocks: a user `max`
 //!   and a global `count` beside `std::max` and `std::count`; other common
 //!   names the standard library declares; argument-dependent lookup into a
-//!   user namespace; a name of a user namespace hidden by a global; and
+//!   user namespace; a name of a user namespace hidden by a global; names
+//!   hidden by a local, a function's input and a parameter in a namespace
+//!   (block and function scopes); and
 //!   *use namespace* naming a namespace that is declared further down. Each
 //!   is built and run under C++17 and C++20 without a directive, with
 //!   Textbook style and with a *use namespace std in this file* block, and
@@ -34,7 +36,7 @@ use b2c_build::{FrontendOptions, run_frontend};
 use b2c_ir::Severity;
 use b2c_ir::source_map::{FileKind, GeneratedProject};
 use common::repo_root;
-use common::run_data::{RunData, build_project};
+use common::run_data::{RunData, build_project_allowing};
 use serde_json::{Value, json};
 
 /// `project` with Textbook style set to `on` (format version 2 at least,
@@ -57,13 +59,15 @@ fn textbook_style(project: &Value) -> bool {
     project["project"]["options"]["usingNamespaceStd"].as_bool() == Some(true)
 }
 
-/// The generated files of `project`, or every diagnostic but a note.
-fn generate(project: &Value) -> Result<GeneratedProject, String> {
+/// The generated files of `project`, or every diagnostic but a note and a
+/// warning of the codes `allowed`.
+fn generate(project: &Value, allowed: &[&str]) -> Result<GeneratedProject, String> {
     let frontend = run_frontend(&serde_json::to_vec(project).unwrap(), &FrontendOptions::default());
     let reported: Vec<String> = frontend
         .diagnostics
         .iter()
         .filter(|d| d.severity != Severity::Info)
+        .filter(|d| !(d.severity == Severity::Warning && allowed.contains(&d.code.0.as_str())))
         .map(|d| format!("{} {:?}: {}", d.code.0, d.primary, d.message))
         .collect();
     match frontend.generated {
@@ -72,12 +76,19 @@ fn generate(project: &Value) -> Result<GeneratedProject, String> {
     }
 }
 
-/// Builds `project` (written into `dir`) as the golden tests do and checks
-/// its run against `data`.
-fn build_and_check(project: &Value, dir: &Path, cache: &Path, data: &RunData) -> Result<(), String> {
+/// Builds `project` (written into `dir`) as the golden tests do, with the
+/// analyser's warnings of the codes `allowed` expected, and checks its run
+/// against `data`.
+fn build_and_check(
+    project: &Value,
+    dir: &Path,
+    cache: &Path,
+    data: &RunData,
+    allowed: &[&str],
+) -> Result<(), String> {
     let path = dir.join("project.b2c");
     std::fs::write(&path, serde_json::to_vec_pretty(project).unwrap()).unwrap();
-    build_project(&path, cache).and_then(|executable| data.check(&executable))
+    build_project_allowing(&path, cache, allowed).and_then(|executable| data.check(&executable))
 }
 
 /// Panics with every collected failure, if any.
@@ -126,7 +137,7 @@ fn every_example_gives_the_same_output_with_textbook_style_on_and_off() {
         let project: Value = serde_json::from_slice(&bytes).unwrap();
         let on = !textbook_style(&project);
         let changed = with_textbook_style(&project, on);
-        let generated = match generate(&changed) {
+        let generated = match generate(&changed, &[]) {
             Ok(generated) => generated,
             Err(problem) => {
                 failures.push(format!("{name} with Textbook style {on}: {problem}"));
@@ -146,7 +157,7 @@ fn every_example_gives_the_same_output_with_textbook_style_on_and_off() {
         }
         let dir = tempfile::tempdir().unwrap();
         let data = RunData::read(&repo_root().join("tests/golden").join(&name)).unwrap();
-        if let Err(problem) = build_and_check(&changed, dir.path(), cache.path(), &data) {
+        if let Err(problem) = build_and_check(&changed, dir.path(), cache.path(), &data, &[]) {
             failures.push(format!("{name} with Textbook style {on}: {problem}"));
         }
     }
@@ -174,6 +185,8 @@ struct Case {
     spelled: Vec<(&'static str, &'static str)>,
     /// The same, for the variants that nominate `std` only.
     nominated: Vec<(&'static str, &'static str)>,
+    /// The codes of the analyser's warnings the case expects.
+    warnings: &'static [&'static str],
 }
 
 impl Case {
@@ -316,6 +329,7 @@ fn cases() -> Vec<Case> {
             output: "307 2.5\n",
             spelled: vec![("main.cpp", "max(3, 7)"), ("main.cpp", "std::max")],
             nominated: vec![("main.cpp", "::max(3, 7)"), ("main.cpp", "::count = ")],
+            warnings: &[],
         },
         // ADR-0006: common learner names that the standard library declares
         // (`size`, `left`, `next`, `distance`, `sort`) as globals and
@@ -363,6 +377,7 @@ fn cases() -> Vec<Case> {
             output: "3 4 4 1 10\n",
             spelled: vec![],
             nominated: vec![],
+            warnings: &[],
         },
         // 06 §6.14.6: a global `describe` called with a `geo::Point` is
         // `::describe(p)`, since argument-dependent lookup also finds
@@ -424,6 +439,7 @@ fn cases() -> Vec<Case> {
                 ("main.cpp", "geo::describe(point)"),
             ],
             nominated: vec![],
+            warnings: &[],
         },
         // 06 §6.14.2: inside `geo`, its `size` hides the global one, which
         // is `::size()` there.
@@ -462,6 +478,76 @@ fn cases() -> Vec<Case> {
             output: "31 1 10\n",
             spelled: vec![("main.cpp", "::size()")],
             nominated: vec![],
+            warnings: &[],
+        },
+        // 06 §6.14.2, block and function scopes: a local, a function's
+        // input and a parameter in a namespace hide a global, a function and
+        // a member of `geo` for C++'s plain lookup, so the references to
+        // those are `::count`, `::next(…)` and `geo::size`.
+        Case {
+            name: "names hidden by locals and inputs",
+            modules: vec![(
+                "main",
+                json!([
+                    global("s_count", "count", 5),
+                    define(
+                        "s_next",
+                        "next",
+                        &[("s_n", "n")],
+                        tokens(json!([{"ref": "s_n"}, {"op": "+"}, {"num": "1"}]))
+                    ),
+                    define(
+                        "s_add",
+                        "add",
+                        &[("s_pcount", "count")],
+                        tokens(
+                            json!([{"ref": "s_pcount"}, {"op": "*"}, {"num": "10"}, {"op": "+"}, {"ref": "s_count"}])
+                        )
+                    ),
+                    namespace(
+                        "s_geo",
+                        "geo",
+                        vec![
+                            global("s_geo_size", "size", 3),
+                            define(
+                                "s_area",
+                                "area",
+                                &[("s_psize", "size")],
+                                tokens(json!([{"ref": "s_psize"}, {"op": "*"}, {"ref": "s_geo_size"}]))
+                            ),
+                        ]
+                    ),
+                    main_block(vec![
+                        json!({"id": "b_local_count", "type": "var.declare", "v": 1,
+                               "fields": {"CONST": false, "NAME": {"sym": "s_local_count", "name": "count"},
+                                          "TYPE": "int"},
+                               "inputs": {"VALUE": tokens(json!([{"ref": "s_count"}, {"op": "+"}, {"num": "1"}]))}}),
+                        json!({"id": "b_local_next", "type": "var.declare", "v": 1,
+                               "fields": {"CONST": false, "NAME": {"sym": "s_local_next", "name": "next"},
+                                          "TYPE": "int"},
+                               "inputs": {"VALUE": call("s_next", &[json!([{"ref": "s_local_count"}])])}}),
+                        print(
+                            "b_print",
+                            vec![
+                                tokens(json!([{"ref": "s_local_count"}])),
+                                tokens(json!([{"ref": "s_count"}])),
+                                tokens(json!([{"ref": "s_local_next"}])),
+                                call("s_add", &[json!([{"num": "2"}])]),
+                                call("s_area", &[json!([{"num": "4"}])]),
+                            ]
+                        ),
+                    ]),
+                ]),
+            )],
+            output: "6 5 7 25 12\n",
+            spelled: vec![
+                ("main.cpp", "int count = ::count + 1;"),
+                ("main.cpp", "int next = ::next(count);"),
+                ("main.cpp", "return count * 10 + ::count;"),
+                ("main.cpp", "return size * geo::size;"),
+            ],
+            nominated: vec![],
+            warnings: &["B2C-W0501"],
         },
         // 06 §6.14.3: *use namespace geo* where `geo` is declared further
         // down: `namespace geo {}` comes first; one module and two.
@@ -490,6 +576,7 @@ fn cases() -> Vec<Case> {
             output: "42\n",
             spelled: vec![("main.cpp", "namespace geo {}"), ("main.cpp", "twice(21)")],
             nominated: vec![],
+            warnings: &[],
         },
         Case {
             name: "a directive before its namespace, two modules",
@@ -527,6 +614,7 @@ fn cases() -> Vec<Case> {
             output: "15\n",
             spelled: vec![("shapes.cpp", "namespace geo {}"), ("shapes.cpp", "triple(k)")],
             nominated: vec![],
+            warnings: &[],
         },
     ]
 }
@@ -546,7 +634,7 @@ fn the_lookup_cases_print_the_same_with_and_without_a_directive() {
             for directive in [Directive::None, Directive::TextbookStyle, Directive::Block] {
                 let what = format!("{} ({standard}, {directive:?})", case.name);
                 let project = case.project(standard, directive);
-                let generated = match generate(&project) {
+                let generated = match generate(&project, case.warnings) {
                     Ok(generated) => generated,
                     Err(problem) => {
                         failures.push(format!("{what}: {problem}"));
@@ -576,7 +664,9 @@ fn the_lookup_cases_print_the_same_with_and_without_a_directive() {
                 }
                 if compiler {
                     let dir = tempfile::tempdir().unwrap();
-                    if let Err(problem) = build_and_check(&project, dir.path(), cache.path(), &data) {
+                    if let Err(problem) =
+                        build_and_check(&project, dir.path(), cache.path(), &data, case.warnings)
+                    {
                         failures.push(format!("{what}: {problem}"));
                     }
                 }

@@ -221,13 +221,20 @@ impl Lowerer<'_> {
         }
         if let Some(sig) = self.visible_function(sym).cloned() {
             // A global hides no function of a user namespace: the call is
-            // then written `geo::f(…)` (w3-modules.md §2.12).
+            // then written `geo::f(…)` (w3-modules.md §2.12). A local,
+            // parameter or other name of a block or function scope hides
+            // none either: the call is then written `::f(…)` or `geo::f(…)`
+            // (06 §6.14.2).
             let in_namespace = self.in_namespace(self.decls.get(sym).and_then(|d| d.location.block.as_ref()));
-            if let Some(hiding) = self
-                .binding(&sig.name)
-                .filter(|hiding| !(in_namespace && self.scopes.is_global(hiding)))
-                .cloned()
+            let hiding = self.binding(&sig.name).cloned();
+            if hiding
+                .as_ref()
+                .is_some_and(|hiding| !self.scopes.is_global(hiding))
             {
+                self.hide_definition(sym, location);
+                return Some(sig);
+            }
+            if let Some(hiding) = hiding.filter(|hiding| !(in_namespace && self.scopes.is_global(hiding))) {
                 let message = format!(
                     "This calls the function {name}, but a variable called {name} hides it here, so C++ would \
                      use the variable. Rename the variable.",
@@ -248,15 +255,34 @@ impl Lowerer<'_> {
         None
     }
 
-    /// Checks that C++ name lookup finds `sym` itself here; reports otherwise.
+    /// Records that a local name hides the definition `sym` (a global or a
+    /// function) for the reference at `location`, which the lookup model
+    /// then writes `::name` or `geo::name` (06 §6.14.2).
+    pub(super) fn hide_definition(&mut self, sym: &SymbolId, location: &Location) {
+        if let Some(block) = &location.block {
+            self.hidden.insert((block.clone(), sym.clone()));
+        }
+    }
+
+    /// Checks that C++ name lookup finds `sym` itself here, or, for a
+    /// global that a local name hides, that it can be written `::name` or
+    /// `geo::name`; reports otherwise.
     fn check_not_hidden(&mut self, sym: &SymbolId, location: &Location) -> bool {
         let name = self.raw_name(sym);
         match self.binding(&name).cloned() {
             // Globals of different namespaces hide each other only for
             // lookup, which the spellings settle (`::count`, `geo::count`).
-            Some(found)
-                if &found != sym && !(self.scopes.is_global(&found) && self.scopes.is_global(sym)) =>
-            {
+            Some(found) if &found != sym && self.scopes.is_global(sym) && self.scopes.is_global(&found) => {
+                true
+            }
+            // A local name hides a global only for plain lookup: the
+            // reference is written `::count` or `geo::count` (06 §6.14.2).
+            Some(found) if &found != sym && self.scopes.is_global(sym) => {
+                self.hide_definition(sym, location);
+                true
+            }
+            // A hidden local or parameter has no name C++ could qualify.
+            Some(found) if &found != sym => {
                 let message = format!(
                     "This refers to an outer {name}, but a newer variable also called {name} hides it here, so \
                      C++ would use the newer one. Rename one of them.",

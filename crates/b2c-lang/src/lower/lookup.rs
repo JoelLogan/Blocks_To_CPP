@@ -32,9 +32,14 @@
 //!   prints is looked up as a header sees it: with no directive, and with
 //!   every module's shared definitions, since a `.cpp` may include any other
 //!   header before it; what its `.cpp` prints too is written plainly only
-//!   when it is plain in both. Blocks and functions are not scopes
-//!   here: a local that hides a definition is still `B2C-E0205`. M3 has no
-//!   classes, library packs or Raw C++, so their rules wait for M4.
+//!   when it is plain in both. Blocks and functions are scopes too: a
+//!   reference to a global or function that a local, parameter, loop
+//!   variable, caught error or opened file of its name hides where it is
+//!   (recorded by the lowering in `Lowerer::hidden`) is never plain, so it
+//!   is `::name` or `geo::name`; a hidden local or parameter, which C++
+//!   cannot qualify, stays `B2C-E0205` (`resolve.rs`). M3 has no classes,
+//!   library packs or Raw C++, so their rules wait for M4: a struct field's
+//!   default value naming a global called like a field stays `B2C-E0205`.
 //! * **Standard names** are written short in a `.cpp` that nominates `std`
 //!   only when no declaration of the program is spelled like them (06
 //!   §6.14.5): `Spellings::short_standard`.
@@ -811,7 +816,16 @@ impl Lowerer<'_> {
                     };
                     referred[m].insert(target.sym);
                     let at = (m, ctx.as_slice(), nominated);
-                    let spelling = spelling_where(model, reference.printed, at, target, &reference.args);
+                    let mut spelling = spelling_where(model, reference.printed, at, target, &reference.args);
+                    // A local name hides it there (block and function
+                    // scopes): never plain.
+                    if spelling == Spelling::Plain
+                        && self
+                            .hidden
+                            .contains(&(reference.block.clone(), target.sym.clone()))
+                    {
+                        spelling = qualified(model, ctx.as_slice(), target);
+                    }
                     record(reference.block, target, spelling);
                 }
             }
@@ -1048,11 +1062,22 @@ fn spelling<'p>(
     if plain && target.kind == DefKind::Function {
         plain = !model.nominated_name(reach, nominated, target) && !model.adl_finds_another(target, args);
     }
-    match (plain, target.ns) {
-        (true, _) => Spelling::Plain,
-        (false, None) => Spelling::Global,
-        (false, Some(_)) if model.contested(ctx, target) => Spelling::GlobalQualified,
-        (false, Some(_)) => Spelling::Qualified,
+    if plain {
+        Spelling::Plain
+    } else {
+        qualified(model, ctx, target)
+    }
+}
+
+/// How a reference to `target` from a place in the namespaces `ctx` is
+/// written when plain lookup does not find it: `::name` for a definition
+/// of the global or the anonymous namespace, `geo::name` for a member of a
+/// user namespace, `::geo::name` where `geo` is contested.
+fn qualified<'p>(model: &Model<'p>, ctx: &[&'p SymbolId], target: &Def<'p>) -> Spelling {
+    match target.ns {
+        None => Spelling::Global,
+        Some(_) if model.contested(ctx, target) => Spelling::GlobalQualified,
+        Some(_) => Spelling::Qualified,
     }
 }
 

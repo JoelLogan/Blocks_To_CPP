@@ -122,17 +122,22 @@ Codes by area:
 
 * **Severity:** error
 * **Meaning:** blocks refer to symbols by identity, but C++ code refers to
-  them by name. Here the block refers to one symbol, while a newer symbol with
-  the same name hides it, so the C++ code would use the newer one. Also
-  reported when a call refers to a function that a variable with the same
-  name hides, and when a default value of a function input names a global,
-  or calls a function, called like that input or an input before it: from
-  an input on, C++ finds the input by its name. The same goes for a default
-  value of a struct's field that names a global, or calls a function,
-  called like any field of that struct: inside a struct, C++ finds the
-  field. And when the path of *open file* reads a variable or global called
-  like the file it opens: C++ declares the stream from its name on, so
-  `std::ifstream data(data);` would read the new stream.
+  them by name. Here the block refers to a variable or input, while a newer
+  variable with the same name hides it, so the C++ code would use the newer
+  one, and C++ has no way to name the hidden one. Also reported when the
+  path of *open file* reads a variable called like the file it opens: C++
+  declares the stream from its name on, so `std::ifstream data(data);`
+  would read the new stream. And when a default value of a struct's field
+  names a global, or calls a function, called like any field of that
+  struct: inside a struct, C++ finds the field.
+
+  A global or a function hidden by a local variable, a function's input, a
+  loop variable, a caught error or an opened file is not this error: the
+  code names it `::count` (or `geo::count` in a namespace), which C++
+  finds, and only the hiding name is warned about
+  ([`B2C-W0501`](#b2c-w0501-name-hides-another)). That includes a default
+  value of a function input that names a global, or calls a function,
+  called like that input or an input before it (`int n = ::count`).
 * **Example:**
 
   ```text
@@ -144,9 +149,9 @@ Codes by area:
   In C++, `int x = x + 1;` reads the new, uninitialised `x`.
 * **Message:** "This refers to an outer `x`, but a newer variable also called
   `x` hides it here, so C++ would use the newer one. Rename one of them." /
-  for a default value, "This uses the global `count`, but `f` has an input
-  called `count`, and from that input on C++ finds the input by that name,
-  also in default values. Rename the input or the global."
+  for a field's default value, "This uses the global `count`, but `Point`
+  has a field called `count`, and inside a struct C++ finds the field by
+  that name, also in default values. Rename the field or the global."
 * **How to fix:** give one of the two symbols a different name.
 
 ## B2C-E0206 Definition of another module
@@ -1086,8 +1091,11 @@ Codes by area:
 * **Meaning:** a new variable (or loop counter, or function input) has the
   same name as a variable from an enclosing block, as a function, or as a
   global of the module. This is legal C++, but it is easy to mix the two up,
-  and the hidden function can't be called, nor the hidden global used, where
-  the variable exists.
+  and where the variable exists the menus offer it, not the hidden function
+  or global. A block that already uses the hidden global or calls the
+  hidden function there still works: the code names it `::count` or
+  `::f()` (`geo::count` in a namespace). A block that uses a hidden
+  variable is [`B2C-E0205`](#b2c-e0205-hidden-by-another-name).
 * **Message:** "`x` hides another variable called `x` from an enclosing block.
   This works, but it is easy to mix them up, so consider another name." /
   "`count` has the same name as a global variable, so that global variable

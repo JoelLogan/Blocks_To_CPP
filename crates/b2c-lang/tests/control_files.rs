@@ -934,13 +934,23 @@ fn the_path_of_open_file_cannot_read_the_name_it_opens() {
             ),
         ]
     );
-    // A global, which no warning about hiding a variable names.
+    // A global: the stream hides it only for C++'s plain lookup, so the
+    // path reads it as `::data` (06 §6.14.2) and only the stream's name is
+    // warned about.
     let global = json!({"id": "gl_data", "type": "var.global", "v": 1,
                         "fields": {"KIND": "variable", "TYPE": "std::string",
                                    "NAME": {"sym": sym("data"), "name": "data"}}});
     let opened = opens_data(e("data"));
+    let open_id = opened["id"].as_str().unwrap().to_owned();
     let a = run(vec![global, main(vec![opened])]);
-    assert_eq!(codes(&a), ["B2C-E0205", "B2C-W0501"], "{}", render_all(&a));
+    assert_eq!(codes(&a), ["B2C-W0501"], "{}", render_all(&a));
+    assert_eq!(
+        a.program.spellings.reference(
+            &BlockId::new(&open_id).unwrap(),
+            &b2c_ir::SymbolId::new(&sym("data")).unwrap()
+        ),
+        b2c_ir::spelling::Spelling::Global
+    );
     // The path naming the new stream itself.
     let itself = opens_data(get("stream"));
     let path_id = itself["inputs"]["PATH"]["block"]["id"]

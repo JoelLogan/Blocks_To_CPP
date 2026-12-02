@@ -255,7 +255,8 @@ the global sees the type its value gives it.
   `E0210`. A module's globals lie beneath every scope of the module, off
   the statement lists: every function, default value and body sees them,
   and a local, parameter or caught error of their name hides them (`W0501`,
-  with its own message). A struct's fields and an enum's values are
+  with its own message); a block that still refers to such a global there
+  is written `::count` or `geo::count` (§6.14.2). A struct's fields and an enum's values are
   declared in their definition, and two of one name are `E0210`. The
   generated C++ names a struct or an enum unqualified, so a local, a
   parameter, `main`'s arguments or a field with the name of a struct or enum
@@ -316,7 +317,8 @@ left to the analyser
   definitions other modules share, under the precedence above, and the
   top-level namespaces of the module and those of other modules that hold
   a shared definition. A namespace's members are listed by their own name,
-  so a local hides them in the answer as `E0205` does. A struct or enum
+  so a local hides them in the answer as it hides a global (a block that
+  still refers to one there is written `geo::area`, §6.14.2). A struct or enum
   definition, like a
   function, is an item of its own: it sees the module, not the parked
   scope. An answer that lists a struct or enum also lists its fields or its
@@ -1054,8 +1056,8 @@ independent design studies and two rounds of adversarial review (§6.14.13).
 
 **In M3** (wave W3) the *namespace* block, *use namespace … in this file*
 and Textbook style are built, with the part of the lookup model that M3's
-blocks need: block and function scopes aside, the scopes are the enclosing
-user namespaces, the module's anonymous namespace, the global namespace,
+blocks need: the scopes are blocks, functions, the enclosing user
+namespaces, the module's anonymous namespace, the global namespace,
 the nominated namespaces and, for calls, argument-dependent lookup through
 user namespaces (`std` as an argument's associated namespace qualifies no
 call yet). The analyser records each reference's spelling (`Plain`,
@@ -1063,10 +1065,14 @@ call yet). The analyser records each reference's spelling (`Plain`,
 `::geo::n` when `geo` is contested, `Full` for a standard name in full) in `Program::spellings`, beside the SAST and keyed by the referring
 block and the symbol, with each `.cpp`'s directives and empty namespace
 declarations, and the generator prints them. Textbook style counts as
-nominating `std` in every file. Block scopes are not modelled, so `E0205`
-still covers every hidden name. What M3 does not build waits for M4: the
-rules for classes, Raw C++ (§6.14.9: `E0217`, `E0218`, `W0525`) and library
-packs (§6.14.10), which have no blocks yet; *use namespace … here* and the
+nominating `std` in every file. A global or function that a local,
+parameter, loop variable, caught error or opened file hides is written
+`::name` or `geo::name`; `E0205` remains for a hidden local or parameter,
+and, since class scopes wait for M4, for a struct field's default value
+that names a global or function called like a field of its struct. What M3
+does not build waits for M4: the rules for classes, Raw C++ (§6.14.9:
+`E0217`, `E0218`, `W0525`) and library packs (§6.14.10), which have no
+blocks yet; *use namespace … here* and the
 standard sub-namespaces (with `E0703`); the `I0524` rename offer; the
 background probe of a newer toolchain (§6.14.8); and Textbook style's
 preview (§6.14.12). Typed names in slots and `E0216` (§6.14.11) come with
@@ -1144,9 +1150,9 @@ from a method of a class that has its own `max` member is `::max(…)` either wa
 Locals, parameters, members and template parameters are found before nominated
 names and are written plainly. A namespace-scope entity hidden by a local,
 parameter or member is written `::name` or `geo::name`, so `E0205` remains only
-for a hidden local, parameter or member, which C++ cannot qualify (M3 does
-not model block scopes yet, so there `E0205` still covers every hidden
-name). Info `I0524` explains a
+for a hidden local, parameter or member, which C++ cannot qualify (in M3,
+which has no class scopes, also for a struct field's default value naming
+a global or function called like a field). Info `I0524` explains a
 `::` once per declaration and offers an optional rename.
 
 In an out-of-line member definition the class name in the declarator is

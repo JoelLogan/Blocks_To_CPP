@@ -12,7 +12,9 @@ pub(crate) const USED_BEFORE_DECLARATION: &str = "B2C-E0202";
 pub(crate) const OUT_OF_SCOPE: &str = "B2C-E0203";
 /// A symbol declared in a disabled block or a block that is not attached.
 pub(crate) const UNAVAILABLE: &str = "B2C-E0204";
-/// A reference that C++ would resolve to another symbol with the same name.
+/// A reference to a local or parameter that C++ would resolve to another
+/// symbol with the same name and has no way to qualify (a hidden global or
+/// function is written `::name` instead, 06 §6.14.2).
 pub(crate) const NAME_HIDDEN: &str = "B2C-E0205";
 /// A reference to another module's definition that it does not share (W3:
 /// functions in package F, types, globals and constants in T; until then,

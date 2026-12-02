@@ -5,7 +5,9 @@
 //! Besides cases for each rule, two tests tie the scope query to the
 //! analyser's own name resolution: every reference in the examples is
 //! offered where it is, and a property test checks on random programs that
-//! a reference at a position is accepted exactly when the query offers it.
+//! a reference at a position is accepted exactly when the query offers it,
+//! but for a function or global that a local name hides there, which the
+//! query leaves out and the analyser writes `::name` (06 §6.14.2).
 
 // Test code: unwrap/expect/panic and printing to stderr are fine here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::print_stderr)]
@@ -17,6 +19,7 @@ use std::fmt::Write as _;
 
 use b2c_ir::diag::Severity;
 use b2c_ir::sast::PassMode;
+use b2c_ir::spelling::Spelling;
 use b2c_ir::{BlockId, ModuleId, SymbolId, SymbolInfo, SymbolInfoKind, Type};
 use b2c_lang::{Analysis, Conversion, conversion};
 use b2c_model::{Document, FieldValue, Input, Token};
@@ -1714,8 +1717,16 @@ fn check_program(program: &GenProgram) -> Result<(), TestCaseError> {
             // `int a = a + 1;` is legal C++ (with a warning), but the query
             // never offers a variable inside its own starting value.
             let own_value = probe.initialises.as_deref() == Some(candidate.as_str());
+            // A function or global that a local name hides: the analyser
+            // writes it `::a` (06 §6.14.2), but the query lists only the
+            // local of that name (06 §6.5).
+            let hidden = a
+                .program
+                .spellings
+                .reference(&block(&probe.block), &SymbolId::new(candidate).unwrap())
+                != Spelling::Plain;
             prop_assert!(
-                listed != rejected || (own_value && !listed),
+                listed != rejected || (!listed && (own_value || hidden)),
                 "probe {} with {candidate}: offered {listed}, rejected {rejected}\noffered: {offered:?}\n{}\n{text}",
                 probe.block,
                 render_all(&a)

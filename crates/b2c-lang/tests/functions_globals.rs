@@ -496,11 +496,20 @@ fn renamed(mut block: Value, name: &str) -> Value {
 }
 
 #[test]
-fn a_default_cannot_name_a_global_or_function_called_like_an_input_before_it() {
+fn a_default_names_a_global_or_function_called_like_an_input_before_it_from_the_global_namespace() {
+    // From an input on, C++ finds the input by its name, also in default
+    // values: the input hides the global or function there (the function's
+    // scope in the lookup model, 06 §6.14.2), so the default names it
+    // `::count` or `::next_id()`, and only the input's name is warned about.
     let count = || renamed(global("variable", "int", "gcount", Some(e("2"))), "count");
     let next_id = || renamed(func("gnext", "int", &[], vec![ret(Some(e("7")))]), "next_id");
-    let hides = "warning B2C-W0501 at fn_f field params[0]";
-    // `void f(int count, int n = count)`: C++ reads the input there.
+    let spelled = |a: &b2c_lang::Analysis, target: &str| {
+        a.program.spellings.reference(
+            &b2c_ir::BlockId::new("fn_f").unwrap(),
+            &b2c_ir::SymbolId::new(&sym(target)).unwrap(),
+        )
+    };
+    // `void f(int count, int n = ::count)`.
     let f = func_with_defaults(
         "f",
         "void",
@@ -510,15 +519,13 @@ fn a_default_cannot_name_a_global_or_function_called_like_an_input_before_it() {
     );
     let a = analyze(&doc(vec![count(), f, main(vec![])]));
     let found = reported(&a);
-    assert_eq!(found.len(), 2, "{found:#?}");
-    assert!(found[0].starts_with(hides), "{found:#?}");
-    assert_eq!(
-        found[1],
-        "error B2C-E0205 at fn_f DEFAULT1[0..1]: This uses the global `count`, but `f` has an input \
-         called `count`, and from that input on C++ finds the input by that name, also in default values. Rename \
-         the input or the global."
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert!(
+        found[0].starts_with("warning B2C-W0501 at fn_f field params[0]"),
+        "{found:#?}"
     );
-    // `void f(int next_id, int n = next_id())`, at any depth.
+    assert_eq!(spelled(&a, "gcount"), b2c_ir::spelling::Spelling::Global);
+    // `void f(int next_id, int n = 1 + ::next_id())`, at any depth.
     let f = func_with_defaults(
         "f",
         "void",
@@ -527,18 +534,10 @@ fn a_default_cannot_name_a_global_or_function_called_like_an_input_before_it() {
         vec![],
     );
     let a = analyze(&doc(vec![next_id(), f, main(vec![])]));
-    let found = reported(&a);
-    assert_eq!(found.len(), 2, "{found:#?}");
-    assert!(found[0].starts_with(hides), "{found:#?}");
-    assert!(
-        found[1].starts_with("error B2C-E0205 at fn_f DEFAULT1"),
-        "{found:#?}"
-    );
-    assert!(
-        found[1].contains("This calls the function `next_id`, but `f` has an input called `next_id`"),
-        "{found:#?}"
-    );
-    // An input's own default: g++ lets it through, the standard does not.
+    assert_codes(&a, &["B2C-W0501"]);
+    assert_eq!(spelled(&a, "gnext"), b2c_ir::spelling::Spelling::Global);
+    // An input's own default: the input is declared from its name on, so
+    // `void f(int count = ::count)`.
     let f = func_with_defaults(
         "f",
         "void",
@@ -547,7 +546,8 @@ fn a_default_cannot_name_a_global_or_function_called_like_an_input_before_it() {
         vec![],
     );
     let a = analyze(&doc(vec![count(), f, main(vec![])]));
-    assert_codes(&a, &["B2C-W0501", "B2C-E0205"]);
+    assert_codes(&a, &["B2C-W0501"]);
+    assert_eq!(spelled(&a, "gcount"), b2c_ir::spelling::Spelling::Global);
     // An input after the default is not seen there.
     let f = func_with_defaults(
         "f",
@@ -558,6 +558,7 @@ fn a_default_cannot_name_a_global_or_function_called_like_an_input_before_it() {
     );
     let a = analyze(&doc(vec![count(), f, main(vec![])]));
     assert_codes(&a, &["B2C-W0501"]);
+    assert_eq!(spelled(&a, "gcount"), b2c_ir::spelling::Spelling::Plain);
 }
 
 /// The global items of the first module, by their symbol: (`init` present,

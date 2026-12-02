@@ -225,7 +225,7 @@ function userTypesOf(
  * A call names its function by symbol ID, and every function of a module is visible everywhere in
  * it, so the answer does not depend on where the call is. The one exception the scope query knows
  * is a local variable that hides the function's name: the call still shows the function's
- * parameters, and the analyser reports it (`B2C-E0205`, "rename the variable").
+ * parameters, and the generated code calls it `::f(…)` (06 §6.14.2).
  */
 function calledFunctionParams(
   deps: Pick<SymbolServiceDeps, 'preview' | 'workspace'>,

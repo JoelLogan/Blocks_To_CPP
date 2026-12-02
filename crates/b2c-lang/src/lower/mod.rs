@@ -364,6 +364,13 @@ struct Lowerer<'d> {
     /// The checked *use namespace … in this file* blocks of each module, by
     /// module index, for the lookup model (`lookup.rs`).
     use_blocks: BTreeMap<usize, Vec<lookup::UseBlock>>,
+    /// The references to a namespace-scope definition (a global or a
+    /// function) that a local, parameter, loop variable, caught error or a
+    /// declaration being made hides for C++'s plain lookup, by the block
+    /// that holds the reference and the definition: block and function
+    /// scopes of the lookup model (06 §6.14.2), which writes them `::name`
+    /// or `geo::name` (`lookup.rs`).
+    hidden: BTreeSet<(BlockId, SymbolId)>,
 }
 
 /// A field part.
@@ -525,6 +532,7 @@ impl<'d> Lowerer<'d> {
             defaulted_fields: BTreeSet::new(),
             namespaces: namespaces::Namespaces::default(),
             use_blocks: BTreeMap::new(),
+            hidden: BTreeSet::new(),
         }
     }
 
@@ -1248,13 +1256,14 @@ impl<'d> Lowerer<'d> {
         found
     }
 
-    /// Reports what the default value of `param` names that C++ would not
+    /// Checks what the default value of `param` names that C++ would not
     /// find as the blocks mean it (w2.md §2.8): a global or function called
-    /// like an input up to this one, since C++ finds an input by its name
-    /// from the input on, also in default values (g++ lets an input's own
-    /// default name a global of the input's name, which the standard does
-    /// not); and a call to `function` itself, which C++ declares only after
-    /// its whole first line, inputs included.
+    /// like an input up to this one, which C++ finds by its name from the
+    /// input on, also in default values, is hidden by the input (the
+    /// function's scope in the lookup model, 06 §6.14.2), so it is written
+    /// `::name` or `geo::name`; and a call to `function` itself, which C++
+    /// declares only after its whole first line, inputs included, is
+    /// `B2C-E0421`.
     fn check_param_default_names(
         &mut self,
         value: &Expr,
@@ -1262,22 +1271,10 @@ impl<'d> Lowerer<'d> {
         sig: &FuncSig,
         param: &ParamSig,
     ) {
-        for (sym, called, location) in self.names_looked_up(value) {
+        for (sym, _, location) in self.names_looked_up(value) {
             let name = self.raw_name(&sym);
-            if let Some(input) = sig.params.iter().find(|p| p.row <= param.row && p.name == name) {
-                let (uses, other) = if called {
-                    ("calls the function", "function")
-                } else {
-                    ("uses the global", "global")
-                };
-                let message = format!(
-                    "This {uses} {name}, but {} has an input called {name}, and from that input on C++ finds the \
-                     input by that name, also in default values. Rename the input or the {other}.",
-                    quoted(&sig.name),
-                    name = quoted(&name)
-                );
-                let input = input.sym.clone();
-                self.error_with_decl(codes::NAME_HIDDEN, location, message, &input, "the input");
+            if sig.params.iter().any(|p| p.row <= param.row && p.name == name) {
+                self.hide_definition(&sym, &location);
             } else if &sym == function {
                 let message = format!(
                     "The default value of {} calls {} itself, but C++ knows {} only after the whole first line of \

@@ -358,7 +358,9 @@ fn hidden_outer_variable_is_an_error() {
     ]);
     assert_codes(&a, &["B2C-E0205", "B2C-W0501"]);
 
-    // A function hidden by a variable.
+    // A function hidden by a variable is no error: C++ can still call it
+    // as `::f()`, which the lookup model writes (06 §6.14.2;
+    // `tests/hidden_names.rs`).
     let a = run(vec![
         main(vec![
             json!({"id": "var_f", "type": "var.declare", "v": 1,
@@ -368,7 +370,7 @@ fn hidden_outer_variable_is_an_error() {
         ]),
         func("f", "void", &[], vec![]),
     ]);
-    assert_codes(&a, &["B2C-W0501", "B2C-E0205"]);
+    assert_codes(&a, &["B2C-W0501"]);
 }
 
 #[test]

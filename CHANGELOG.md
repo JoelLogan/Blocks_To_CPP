@@ -1181,6 +1181,16 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   `constexpr auto kRate = 1.5;`, `const auto kName = std::string("Ann");`.
   Without a value it is `B2C-E0309`. A global shared with other modules can't
   be `auto` (`B2C-E0430`), since its header declares it with its type.
+- Block and function scopes are part of the lookup model of the `using
+  namespace` work (06 §6.14.2), as the W3 contract has it: a global or
+  function hidden by a local variable, a function's input, a loop variable, a
+  caught error or an opened file of its name is no longer `B2C-E0205` there.
+  The code names it `::count` or `::next_id()` (`geo::count` in a namespace,
+  also across modules and in a default value that names an input's own name,
+  `int n = ::count`), and only the hiding name is warned about
+  (`B2C-W0501`). A hidden local or input, which C++ cannot name, and a
+  struct field's default value naming a global called like a field stay
+  `B2C-E0205`. The menus still offer the local, not what it hides.
 
 ### Removed
 
