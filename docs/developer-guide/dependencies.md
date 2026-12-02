@@ -183,7 +183,8 @@ build needs.
   entry expires on 2026-12-13, and the update is a dated follow-up in `docs/plans/next-steps.md`.
   The same audit found `ws` 8.22.0 (GHSA-37g9-w4hg-h9qr, high, memory exhaustion through
   automatic pong replies) under jsdom, in Blockly's Node.js entry point and the test tooling;
-  `pnpm dedupe` moves it to 8.23.0 (2026-11-12), which `happy-dom` already used.
+  `ws` 8.23.0 (2026-11-12), which `happy-dom` already used, now serves jsdom too (by deduplicating
+  the lockfile).
 - **`pixelmatch` 8.0.0** (Dependabot's pull request #22) measures a pixel's colour difference as an
   OKLab HyAB distance instead of a YIQ one, on the same 0-to-1 scale, so the visual diff's threshold
   of 0.1 (`e2e/visual/compare.ts`) is now a perceptual distance. On all 47 committed baselines (31
