@@ -766,6 +766,15 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   `Cargo.lock`, for RUSTSEC-2026-0592 (`Url::origin()` overflows the stack on
   deeply nested `blob:` URLs). `url` comes in through Tauri, `reqwest` and
   `schemars`. The update keeps `cargo deny` and OSV-Scanner clean.
+- Dependencies on 2026-12-02: `ws` 8.23.0 for GHSA-37g9-w4hg-h9qr (high;
+  memory exhaustion through automatic pong replies), which jsdom (Blockly's
+  Node.js entry point and the test tooling) still held at 8.22.0. Two lint-tool
+  advisories are tracked exceptions in `osv-scanner.toml` and `pnpm audit`:
+  GHSA-c859-jr93-m5j4 (medium) in `minimatch` 10.2.6, whose `escape()` none
+  of them calls (until 2027-02-04), and GHSA-ghv9-86vm-4v8m (critical; Windows
+  batch files) in `cross-spawn` 7.0.6, through ESLint only, which never spawns
+  for our lint scripts. Its fix, 7.1.0, is held by the 7-day release age until
+  2026-12-05, so that entry expires on 2026-12-13.
 - Dependencies on 2026-11-22, the rest of Dependabot's #35, all at least 7
   days old: `@codemirror/view` 6.43.15 (C++ panel fixes: the selection after a
   scroll during typing, scrolling inside clipped parents, scroll stabilisation

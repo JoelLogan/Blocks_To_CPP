@@ -169,6 +169,21 @@ build needs.
   `auditConfig.ignoreGhsas` track it until they move to minimatch 11. The OSV entry expires on
   2027-02-04, the review date of both; the `pnpm audit` entry has no expiry, so it stays until it
   is removed.
+- **`minimatch` and GHSA-c859-jr93-m5j4** (medium, in the audit from 2026-12-01): `escape()` can
+  return a pattern that matches more or less than its literal input, in 7.4.0 to 11.0.7, so the
+  lockfile's 10.2.6 but not 3.1.5. ESLint, `@eslint/config-array` and typescript-eslint build
+  `Minimatch` objects from our lint configuration's patterns and never call `escape()` (Prettier
+  bundles its own copy, which the lockfile does not list). Only 11.0.8 fixes it, so it is tracked
+  beside GHSA-g3hv-75wg-m249, with the same review date, and goes with it.
+- **`cross-spawn` and GHSA-ghv9-86vm-4v8m** (critical, in the audit from 2026-12-01): command
+  injection on Windows when spawning batch files, fixed in 7.1.0 (published 2026-11-28). The
+  lockfile's 7.0.6 comes in through ESLint only, which spawns a process only for `--init`,
+  `--inspect-config` and `--env-info`; the lint scripts pass none of them and run on Linux. The
+  7-day release age holds 7.1.0 until 2026-12-05, so both scanners track it until then: the OSV
+  entry expires on 2026-12-13, and the update is a dated follow-up in `docs/plans/next-steps.md`.
+  The same audit found `ws` 8.22.0 (GHSA-37g9-w4hg-h9qr, high, memory exhaustion through
+  automatic pong replies) under jsdom, in Blockly's Node.js entry point and the test tooling;
+  `pnpm dedupe` moves it to 8.23.0 (2026-11-12), which `happy-dom` already used.
 - **`pixelmatch` 8.0.0** (Dependabot's pull request #22) measures a pixel's colour difference as an
   OKLab HyAB distance instead of a YIQ one, on the same 0-to-1 scale, so the visual diff's threshold
   of 0.1 (`e2e/visual/compare.ts`) is now a perceptual distance. On all 47 committed baselines (31
