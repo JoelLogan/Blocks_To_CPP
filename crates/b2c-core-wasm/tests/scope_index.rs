@@ -23,7 +23,7 @@ mod document;
 use std::collections::{BTreeSet, HashMap};
 
 use b2c_ir::{BlockId, ModuleId, SymbolInfo};
-use common::{examples, native_analysis, parse, repo_root};
+use common::{examples, native_analysis, parse, repo_root, two_namespaces};
 use document::{Shape, Units, generate};
 use serde_json::Value;
 
@@ -75,6 +75,18 @@ impl Lookup {
             .collect()
     }
 
+    /// The index of the own name of the name at `index` (the last part of
+    /// `geo::count`), or -1 when `names` lacks it, as no trail node has it.
+    fn own_name(&self, index: i64) -> i64 {
+        let names = self.index["names"].as_array().unwrap();
+        let name = names[usize::try_from(index).unwrap()].as_str().unwrap();
+        let own = name.rsplit_once("::").map_or(name, |(_, own)| own);
+        names
+            .iter()
+            .position(|n| n.as_str() == Some(own))
+            .map_or(-1, |at| i64::try_from(at).unwrap())
+    }
+
     /// The symbols visible at `(node, module)`, sorted as the scope query sorts.
     fn visible(&self, node: i64, module: i64) -> Vec<Value> {
         let trail = self.numbers("trail");
@@ -103,16 +115,17 @@ impl Lookup {
                 .collect();
             for pair in list.chunks(2) {
                 own.insert(pair[0]);
-                if !names.contains(&pair[0]) && pair[1] >= 0 {
+                if !names.contains(&self.own_name(pair[0])) && pair[1] >= 0 {
                     found.push(pair[1]);
                 }
             }
         }
-        // Then the functions other modules share, unless a name of the
-        // trail or of the module's own definitions hides them.
+        // Then the definitions other modules share, unless a name of the
+        // trail hides their own name or the module has a definition of their
+        // name with their namespaces (`geo::count`).
         for triple in self.numbers("shared").chunks(3) {
             if triple[0] != module
-                && !names.contains(&triple[1])
+                && !names.contains(&self.own_name(triple[1]))
                 && !own.contains(&triple[1])
                 && triple[2] >= 0
             {
@@ -516,4 +529,35 @@ fn parked_stacks_answer_as_the_scope_query() {
     assert_eq!(ids(lookup.at("q2", None).unwrap()), ["s_k"]);
     assert_eq!(ids(lookup.parked("mod_main")), ["s_area", "s_geo", "s_n"]);
     assert!(lookup.parked("mod_two").is_empty());
+}
+
+/// Names in different namespaces never clash (06 §6.14.7): module main's
+/// own `::count` and `::area` hide neither `geo::count` nor `geo::area`,
+/// which utils shares, and the other way round; the index lists both where
+/// the scope query does, at main's blocks and on its canvas.
+#[test]
+fn a_shared_definition_of_another_namespace_answers_as_the_scope_query() {
+    for swap in [false, true] {
+        let text = two_namespaces(swap);
+        assert!(check("two namespaces", &text) > 10);
+        let analysis = native_analysis(&text);
+        let errors: Vec<_> = analysis
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == b2c_ir::Severity::Error)
+            .collect();
+        assert!(errors.is_empty(), "{errors:?}");
+        let update = parse(&b2c_core_wasm::update(&text, r#"{"indentWidth":4}"#));
+        let index: Value = serde_json::from_str(&b2c_core_wasm::scope_index()).unwrap();
+        let lookup = Lookup::new(index, &update);
+        for visible in [
+            lookup.at("b_print_shared", None).unwrap(),
+            lookup.parked("mod_main"),
+        ] {
+            let ids: Vec<&str> = visible.iter().map(|info| info["id"].as_str().unwrap()).collect();
+            for wanted in ["m_count", "m_area", "u_count", "u_area"] {
+                assert!(ids.contains(&wanted), "{swap}: {wanted} in {ids:?}");
+            }
+        }
+    }
 }

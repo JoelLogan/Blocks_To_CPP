@@ -21,10 +21,18 @@
 //! namespaces are the same, by the names of its namespaces: one namespace
 //! opened in several modules is one namespace (w3-modules.md §2.12). What
 //! is visible is the scope query's answer, which lists the module's own
-//! definitions and the definitions other modules share; when both have the
-//! name, the module's own one wins (precedence, §2.1): `::area` binds to the
-//! target module's own `area` when it has one, otherwise to the one shared
-//! `area` of another module, and `geo::area` the same within `geo`.
+//! definitions and the definitions other modules share whose names, with
+//! their namespaces, the module has no definition of; when both have the
+//! name in the same namespaces, the module's own one wins (precedence,
+//! §2.1): `::area` binds to the target module's own `area` when it has one,
+//! otherwise to the one shared `area` of another module, and `geo::area`
+//! the same within `geo`. Names in different namespaces never clash (06
+//! §6.14.7), so `geo::area` binds to another module's shared `geo::area`
+//! also where the target module has an `::area` of its own, and `::area`
+//! to a shared `::area` beside an own `geo::area`. A global, recorded by its
+//! plain name, keeps its original symbol where that is visible (a paste in
+//! its own project); among several visible globals of its name, the target
+//! module's own one wins.
 //!
 //! # User types and their members (clipboard format version 2)
 //!
@@ -547,7 +555,9 @@ impl Target<'_> {
 
     /// The one symbol of `found` a name binds to (precedence, w3-modules.md
     /// §2.1): the only one of the target's module, or, when the module has
-    /// none, the only one.
+    /// none, the only one. Another module's shared definition is among
+    /// `found` beside the module's own one only when their namespaces differ
+    /// (a global's recorded name has none), as the scope query lists it.
     fn pick<'s>(&self, found: &[&'s SymbolInfo]) -> Option<&'s SymbolInfo> {
         let own: Vec<&SymbolInfo> = found
             .iter()

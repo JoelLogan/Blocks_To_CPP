@@ -140,6 +140,98 @@ function edited(text: string, seed: number): string {
   return JSON.stringify(document);
 }
 
+/**
+ * Module main with its own global `::count` and function `::area`, and module utils sharing
+ * `geo::count` and `geo::area` (with `swap`, main's own two in `geo` and utils' shared two at
+ * global scope). Main's `when program starts` prints all four; utils' `use_geo` prints its own.
+ */
+function twoNamespaces(swap: boolean): string {
+  const global = (id: string, sym: string, shared: boolean) => ({
+    id,
+    type: 'var.global',
+    v: 1,
+    fields: { KIND: 'variable', TYPE: 'int', NAME: { sym, name: 'count' }, SHARED: shared },
+    inputs: { VALUE: { expr: [{ num: '0' }] } },
+  });
+  const define = (id: string, sym: string, shared: boolean) => ({
+    id,
+    type: 'func.define',
+    v: 1,
+    fields: { NAME: { sym, name: 'area' }, RETURNS: 'int', SHARED: shared },
+    extra: { params: [] },
+    statements: {
+      BODY: [
+        { id: `${id}_r`, type: 'func.return', v: 1, inputs: { VALUE: { expr: [{ num: '1' }] } } },
+      ],
+    },
+  });
+  const print = (id: string, count: string, area: string) => ({
+    id,
+    type: 'io.print',
+    v: 1,
+    extra: { itemCount: 2 },
+    fields: { NEWLINE: true, SEP: 'none', STREAM: 'out' },
+    inputs: {
+      ITEM0: { block: { id: `${id}_c`, type: 'var.get', v: 1, fields: { VAR: { ref: count } } } },
+      ITEM1: {
+        block: {
+          id: `${id}_a`,
+          type: 'func.call',
+          v: 1,
+          fields: { FUNC: { ref: area } },
+          extra: { argCount: 0 },
+        },
+      },
+    },
+  });
+  const geo = (id: string, sym: string, members: Json[]) => ({
+    id,
+    type: 'program.namespace',
+    v: 1,
+    fields: { NAME: { sym, name: 'geo' } },
+    statements: { DEFINITIONS: members },
+  });
+  const own = [global('b_m_count', 'm_count', false), define('b_m_area', 'm_area', false)];
+  const shared = [global('b_u_count', 'u_count', true), define('b_u_area', 'u_area', true)];
+  const main = {
+    id: 'b_main',
+    type: 'program.main',
+    v: 1,
+    statements: {
+      BODY: [
+        print('b_print_own', 'm_count', 'm_area'),
+        print('b_print_shared', 'u_count', 'u_area'),
+      ],
+    },
+  };
+  const use = {
+    id: 'b_use',
+    type: 'func.define',
+    v: 1,
+    fields: { NAME: { sym: 'u_use', name: 'use_geo' }, RETURNS: 'void' },
+    extra: { params: [] },
+    statements: { BODY: [print('b_use_print', 'u_count', 'u_area')] },
+  };
+  return JSON.stringify({
+    format: 'blocks2cpp/project',
+    formatVersion: 1,
+    generator: { app: '0.1.0', catalog: '1.3.0' },
+    project: { id: 'prj_two_namespaces', name: 'Two namespaces', language: { standard: 'c++20' } },
+    modules: [
+      {
+        id: 'mod_main',
+        name: 'main',
+        workspace: { blocks: [main, ...(swap ? [geo('b_geo_main', 'ns_geo_main', own)] : own)] },
+      },
+      {
+        id: 'mod_utils',
+        name: 'utils',
+        workspace: { blocks: [...(swap ? shared : [geo('b_geo', 'ns_geo', shared)]), use] },
+      },
+    ],
+  });
+}
+
 describe.skipIf(!built && !required)('the scope index with the real core', () => {
   let handle: CoreHandle;
   beforeAll(async () => {
@@ -190,6 +282,26 @@ describe.skipIf(!built && !required)('the scope index with the real core', () =>
       }
     }
     expect(asked).toBeGreaterThan(1_000);
+  });
+
+  it("lists another namespace's shared definitions beside the module's own, as the core does", () => {
+    // Names in different namespaces never clash (06 §6.14.7): main's own `::count` and `::area`
+    // hide neither of utils' shared `geo::count` and `geo::area`, nor the other way round.
+    for (const swap of [false, true]) {
+      const text = twoNamespaces(swap);
+      expect(check(`two namespaces (${String(swap)})`, text)).toBeGreaterThan(10);
+      const result = handle.core.update(text, { indentWidth: 4 });
+      const index = ScopeIndex.parse(handle.raw.scopeIndex(), result);
+      for (const visible of [
+        index.symbolsAt('b_print_shared', null),
+        index.parkedScope('mod_main'),
+      ]) {
+        const ids = (visible ?? []).map((info) => info.id);
+        expect(ids, String(swap)).toEqual(
+          expect.arrayContaining(['m_area', 'm_count', 'u_area', 'u_count']),
+        );
+      }
+    }
   });
 
   it('binds a paste against what the core binds against', () => {
@@ -326,6 +438,52 @@ describe('ScopeIndex.parse', () => {
     // A module does not list its own shared functions twice, and sees the others'.
     expect(ids(index.symbolsAt('b3', null))).toEqual(['area_geo', 'round_geo', 'total_stats']);
     expect(ids(index.parkedScope('geo'))).toEqual(['area_geo', 'round_geo', 'total_stats']);
+  });
+
+  it('hides a shared definition only behind an own one of the same namespaces and name', () => {
+    // Entries are named with their namespaces (`geo::count`); a local hides them by their own name.
+    const preview = {
+      contentHash: 'aa',
+      symbols: [
+        { id: 'area_geo', name: 'area', kind: 'function', module: 'utils', shared: true },
+        { id: 'area_main', name: 'area', kind: 'function', module: 'main' },
+        { id: 'count_geo', name: 'count', kind: 'global', module: 'utils', shared: true },
+        { id: 'count_local', name: 'count', kind: 'variable', isConst: false, module: 'main' },
+        { id: 'count_main', name: 'count', kind: 'global', module: 'main' },
+        { id: 'count_utils', name: 'count', kind: 'global', module: 'utils', shared: true },
+      ],
+    } as unknown as PreviewResult;
+    const index = ScopeIndex.parse(
+      JSON.stringify({
+        ...good,
+        modules: ['main', 'utils'],
+        names: ['count', 'geo::count', 'area', 'geo::area'],
+        trail: [-1, 0, 3],
+        functions: [
+          [0, 4, 2, 1],
+          [1, 2, 3, 0, 0, 5],
+        ],
+        shared: [1, 1, 2, 1, 3, 0, 1, 0, 5],
+        parked: [-1, -1],
+        blocks: [
+          ['b1', 0, 0],
+          ['b2', -1, 0],
+        ],
+        created: [],
+      }),
+      preview,
+    );
+    const ids = (infos: { id: string }[] | null) => infos?.map((info) => info.id);
+    // Main's own `::count` hides utils' shared `::count`, not its shared `geo::count`.
+    expect(ids(index.symbolsAt('b2', null))).toEqual([
+      'area_geo',
+      'area_main',
+      'count_geo',
+      'count_main',
+    ]);
+    // A local `count` hides every `count`, whatever its namespaces.
+    expect(ids(index.symbolsAt('b1', null))).toEqual(['area_geo', 'area_main', 'count_local']);
+    expect(ids(index.parkedScope('utils'))).toEqual(['area_geo', 'count_geo', 'count_utils']);
   });
 
   it('refuses an index for a preview that did not load', () => {

@@ -22,7 +22,9 @@ use std::path::PathBuf;
 
 use b2c_core_wasm::{PreviewOptions, Session};
 use b2c_model::IdSource as _;
-use common::{codes, example, examples, file, is_unsafe_to_show, names, parse, repo_root, update};
+use common::{
+    codes, example, examples, file, is_unsafe_to_show, names, parse, repo_root, two_namespaces, update,
+};
 use proptest::prelude::*;
 use proptest::sample::Index;
 use serde_json::{Value, json};
@@ -907,6 +909,72 @@ fn names_in_namespaces_are_recorded_and_bound_with_their_namespaces() {
         "{blocks}"
     );
     assert!(!unresolved(&pasted).iter().any(|u| u.contains("area")));
+}
+
+/// Names in different namespaces never clash (06 §6.14.7, w3-modules.md
+/// §2.1): a print of module utils reading and calling the `geo::count` and
+/// `geo::area` it shares, pasted into module main, which has its own
+/// `::count` and `::area`, keeps them, after a block and on the canvas; a
+/// print of main's own two stays bound to them. The other way round (main's
+/// own `geo::count` and `geo::area`, utils' shared `::count` and `::area`)
+/// the same. The analyser agrees once the blocks are in place. Into a copy
+/// of the project where the shared function has another ID, it binds by its
+/// qualified name, not to main's own function.
+#[test]
+fn a_paste_binds_a_shared_definition_of_another_namespace() {
+    for swap in [false, true] {
+        let project = two_namespaces(swap);
+        let (payload, _) = copy(&project, &["b_use_print"]);
+        for (at, n) in [(Some("b_print_own"), 30), (None, 31)] {
+            let pasted = paste_ok(&payload, &project, &target("mod_main", at, None), n);
+            assert_eq!(pasted["unresolved"], json!([]), "{swap}: {pasted}");
+            let blocks = pasted["blocks"].to_string();
+            assert!(
+                blocks.contains("\"u_count\"") && blocks.contains("\"u_area\""),
+                "{swap}: {blocks}"
+            );
+            assert!(
+                !blocks.contains("m_count") && !blocks.contains("m_area"),
+                "{swap}: {blocks}"
+            );
+            let result = update(&insert(&project, 0, at, None, &pasted["blocks"]), 4);
+            assert_eq!(result["buildable"], true, "{swap}: {:?}", errors(&result));
+        }
+        let (own, _) = copy(&project, &["b_print_own"]);
+        let pasted = paste_ok(
+            &own,
+            &project,
+            &target("mod_main", Some("b_print_shared"), None),
+            32,
+        );
+        assert_eq!(pasted["unresolved"], json!([]), "{swap}: {pasted}");
+        let blocks = pasted["blocks"].to_string();
+        assert!(
+            blocks.contains("\"m_count\"") && blocks.contains("\"m_area\""),
+            "{swap}: {blocks}"
+        );
+        assert!(
+            !blocks.contains("u_count") && !blocks.contains("u_area"),
+            "{swap}: {blocks}"
+        );
+
+        let renamed = project.replace("\"u_area\"", "\"t_area\"");
+        let pasted = paste_ok(
+            &payload,
+            &renamed,
+            &target("mod_main", Some("b_print_own"), None),
+            33,
+        );
+        assert!(
+            !unresolved(&pasted).iter().any(|u| u.contains("area")),
+            "{swap}: {pasted}"
+        );
+        let blocks = pasted["blocks"].to_string();
+        assert!(
+            blocks.contains("\"t_area\"") && !blocks.contains("m_area"),
+            "{swap}: {blocks}"
+        );
+    }
 }
 
 /// Removes the top-level block `id` from module `module`'s canvas.

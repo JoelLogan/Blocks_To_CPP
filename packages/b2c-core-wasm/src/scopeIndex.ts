@@ -8,9 +8,12 @@
  * A node of the trail is three numbers: its parent (-1 for none, always smaller than the node), its
  * name (an index into `names`, the C++ names that hide one another) and its symbol (an index into
  * the update's `symbols`, -1 for a hidden name or one the program does not list). Positions are a
- * node (-1: no local symbol) and a module index. After the trail and the module's own `functions`,
- * a position sees the functions other modules share (`shared`, w3-modules.md §2.1) whose names
- * neither has.
+ * node (-1: no local symbol) and a module index. The entries of `functions` and `shared` are named
+ * with their namespaces (`geo::count`; `count` at global scope). After the trail, a position sees
+ * the module's own `functions` whose own names (the part after the last `::`) the trail has not
+ * seen, then the definitions other modules share (`shared`, w3-modules.md §2.1) whose own names
+ * the trail has not seen and whose names, namespaces included, the module's `functions` do not
+ * have: names in different namespaces never clash (06 §6.14.7).
  */
 import type { SymbolInfo } from '@blocks2cpp/ipc-types';
 
@@ -27,14 +30,17 @@ export interface ScopeIndexData {
   readonly contentHash: string;
   /** The module IDs, by module index. */
   readonly modules: readonly string[];
-  /** The C++ names the trail and the function lists use, each once. */
+  /**
+   * The C++ names the trail and the definition lists use, each once: a trail node's own name, a
+   * definition's name with its namespaces (`geo::count`).
+   */
   readonly names: readonly string[];
   /** Three numbers per node: parent, name, symbol. */
   readonly trail: readonly number[];
-  /** Per module: the functions calls can use, as (name, symbol) pairs. */
+  /** Per module: the definitions it sees everywhere, as (name, symbol) pairs. */
   readonly functions: readonly (readonly number[])[];
   /**
-   * The functions the modules share, as (module, name, symbol) triples, in symbol order. The core
+   * The definitions the modules share, as (module, name, symbol) triples, in symbol order. The core
    * always writes it; an index without it (as a test may write one) shares nothing.
    */
   readonly shared?: readonly number[];
@@ -80,6 +86,12 @@ function arrayOf(value: unknown, what: string): readonly unknown[] {
   return Array.isArray(value) ? value : refuse(`${what} is not a list`);
 }
 
+/** The own name of a definition's name: its last part (`count` for `geo::count`). */
+function ownName(name: string): string {
+  const at = name.lastIndexOf('::');
+  return at < 0 ? name : name.slice(at + 2);
+}
+
 /** Whether a symbol is a member of a user type (a field or an enumerator), which no name hides. */
 function isMember(info: SymbolInfo): boolean {
   return info.kind === 'field' || info.kind === 'enumerator';
@@ -90,6 +102,8 @@ export class ScopeIndex {
   readonly #symbols: readonly SymbolInfo[];
   readonly #modules: readonly string[];
   readonly #trail: readonly number[];
+  /** For each name, the index of its own name in `names` (-1 when no name is it). */
+  readonly #ownNames: readonly number[];
   readonly #functions: readonly (readonly number[])[];
   readonly #shared: readonly number[];
   readonly #parked: readonly number[];
@@ -101,6 +115,8 @@ export class ScopeIndex {
     this.#symbols = symbols;
     this.#modules = data.modules;
     this.#trail = data.trail;
+    const indexes = new Map(data.names.map((name, at) => [name, at]));
+    this.#ownNames = data.names.map((name) => indexes.get(ownName(name)) ?? -1);
     this.#functions = data.functions;
     this.#shared = data.shared ?? [];
     this.#parked = data.parked;
@@ -313,22 +329,25 @@ export class ScopeIndex {
       // Parents always come first; the check keeps a lookup from looping.
       node = parent < node ? parent : -1;
     }
+    // A local hides a definition by its own name, whatever its namespaces.
+    const hidden = (name: number): boolean => names.has(this.#ownNames[name] ?? -1);
     const functions = this.#functions[module] ?? [];
     const own = new Set<number>();
     for (let at = 0; at + 1 < functions.length; at += 2) {
       const name = functions[at] ?? -1;
       const symbol = functions[at + 1] ?? -1;
       own.add(name);
-      if (!names.has(name) && symbol >= 0) {
+      if (!hidden(name) && symbol >= 0) {
         add(symbol);
       }
     }
-    // Other modules' shared functions, unless a local name or the module's own definition hides them.
+    // Other modules' shared definitions, unless a local name hides them or the module has its own
+    // definition of their name in the same namespaces.
     for (let at = 0; at + 2 < this.#shared.length; at += 3) {
       const owner = this.#shared[at] ?? -1;
       const name = this.#shared[at + 1] ?? -1;
       const symbol = this.#shared[at + 2] ?? -1;
-      if (owner !== module && !names.has(name) && !own.has(name) && symbol >= 0) {
+      if (owner !== module && !hidden(name) && !own.has(name) && symbol >= 0) {
         add(symbol);
       }
     }

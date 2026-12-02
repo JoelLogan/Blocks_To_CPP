@@ -100,6 +100,11 @@ fn module_wide(symbols: Vec<SymbolInfo>, module: &ModuleId) -> Vec<SymbolInfo> {
 ///   list ([`Analysis::scope_after`]): what is visible at the block plus the
 ///   variable the block itself creates, if the analyser accepted it.
 ///
+/// Each answer lists the definitions other modules share beside the
+/// module's own, an own one hiding a shared one only with the same name in
+/// the same namespaces: an own `::count` and another module's shared
+/// `geo::count` are both listed (06 §6.5, §6.14.7).
+///
 /// So a paste into or after a parked block has the parked scope too, and a
 /// paste into or after a block inside a disabled statement has that
 /// statement's scope. A block the scope query has no answer for (one nested

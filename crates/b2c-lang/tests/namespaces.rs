@@ -1027,3 +1027,209 @@ fn the_scope_query_lists_members_and_namespaces() {
         assert!(seen.iter().any(|sym| sym == wanted), "{wanted} in {seen:?}");
     }
 }
+
+/// The IDs `symbols_in_scope` lists at `block`, and the parked scope of
+/// module `mod_<module>`.
+fn listed(a: &b2c_lang::Analysis, block: &str, module: usize) -> (Vec<String>, Vec<String>) {
+    let ids = |infos: Vec<b2c_ir::SymbolInfo>| -> Vec<String> {
+        infos
+            .into_iter()
+            .map(|info| info.id.as_str().to_owned())
+            .collect()
+    };
+    (
+        ids(a.symbols_in_scope(&BlockId::new(block).unwrap(), None)),
+        ids(a.parked_scope(&ModuleId::new(&format!("mod_{module}")).unwrap())),
+    )
+}
+
+/// Names in different namespaces never clash (06 §6.14.7): module main's
+/// own global `::count` does not hide the `geo::count` module utils
+/// shares, nor does its own `geo::count` hide a shared `::count`. The
+/// scope query lists both, at a block and on the canvas, and the analyser
+/// accepts a reference to each (w3-modules.md §2.1).
+#[test]
+fn an_own_global_does_not_hide_a_shared_one_of_another_namespace() {
+    let reads = || {
+        main(vec![print(vec![
+            read_at("r_shared", "u_count"),
+            read_at("r_own", "m_count"),
+        ])])
+    };
+    // An own `::count` beside a shared `geo::count`.
+    let a = analyse(&doc_modules(vec![
+        ("main", vec![reads(), int_global("m_count", "count")]),
+        (
+            "utils",
+            vec![namespace(
+                "b_geo",
+                "geo",
+                "geo",
+                vec![shared(int_global("u_count", "count"))],
+            )],
+        ),
+    ]));
+    assert_clean(&a);
+    let (at, parked) = listed(&a, "r_shared", 0);
+    for found in [&at, &parked] {
+        for wanted in ["m_count", "u_count"] {
+            assert!(found.iter().any(|sym| sym == wanted), "{wanted} in {found:?}");
+        }
+    }
+    // An own `geo::count` beside a shared `::count`.
+    let a = analyse(&doc_modules(vec![
+        (
+            "main",
+            vec![
+                reads(),
+                namespace("b_geo", "geo", "geo", vec![int_global("m_count", "count")]),
+            ],
+        ),
+        ("utils", vec![shared(int_global("u_count", "count"))]),
+    ]));
+    assert_clean(&a);
+    let (at, parked) = listed(&a, "r_shared", 0);
+    for found in [&at, &parked] {
+        for wanted in ["m_count", "u_count"] {
+            assert!(found.iter().any(|sym| sym == wanted), "{wanted} in {found:?}");
+        }
+    }
+}
+
+/// The same with functions: an own `::area` and another module's shared
+/// `geo::area`, and an own `geo::area` and a shared `::area`, are both
+/// listed.
+#[test]
+fn an_own_function_does_not_hide_a_shared_one_of_another_namespace() {
+    let calls = || {
+        main(vec![print(vec![
+            call_at("c_shared", "u_area", vec![]),
+            call_at("c_own", "m_area", vec![]),
+        ])])
+    };
+    let a = analyse(&doc_modules(vec![
+        ("main", vec![calls(), giving("m_area", "area", common::num("2"))]),
+        (
+            "utils",
+            vec![namespace(
+                "b_geo",
+                "geo",
+                "geo",
+                vec![shared(giving("u_area", "area", common::num("1")))],
+            )],
+        ),
+    ]));
+    assert_clean(&a);
+    let (at, parked) = listed(&a, "c_shared", 0);
+    for found in [&at, &parked] {
+        for wanted in ["m_area", "u_area", "ns_geo"] {
+            assert!(found.iter().any(|sym| sym == wanted), "{wanted} in {found:?}");
+        }
+    }
+    let a = analyse(&doc_modules(vec![
+        (
+            "main",
+            vec![
+                calls(),
+                namespace(
+                    "b_geo",
+                    "geo",
+                    "geo",
+                    vec![giving("m_area", "area", common::num("2"))],
+                ),
+            ],
+        ),
+        ("utils", vec![shared(giving("u_area", "area", common::num("1")))]),
+    ]));
+    assert_clean(&a);
+    let (at, parked) = listed(&a, "c_shared", 0);
+    for found in [&at, &parked] {
+        for wanted in ["m_area", "u_area", "ns_geo"] {
+            assert!(found.iter().any(|sym| sym == wanted), "{wanted} in {found:?}");
+        }
+    }
+}
+
+/// A definition of the module with the same namespaces and name does hide
+/// another module's shared one (precedence, w3-modules.md §2.1; the
+/// analyser reports `B2C-E0213` there): an own `geo::area` hides a shared
+/// `geo::area`, and an own `::count` a shared `::count`, whatever the
+/// kind.
+#[test]
+fn an_own_definition_of_the_same_namespace_and_name_hides_a_shared_one() {
+    let a = analyse(&doc_modules(vec![
+        (
+            "main",
+            vec![
+                main(vec![print(vec![call_at("c_own", "m_area", vec![])])]),
+                namespace(
+                    "b_geo_main",
+                    "geo_main",
+                    "geo",
+                    vec![giving("m_area", "area", common::num("2"))],
+                ),
+                int_global("m_count", "count"),
+            ],
+        ),
+        (
+            "utils",
+            vec![
+                namespace(
+                    "b_geo",
+                    "geo",
+                    "geo",
+                    vec![shared(giving("u_area", "area", common::num("1")))],
+                ),
+                shared(int_global("u_count", "count")),
+            ],
+        ),
+    ]));
+    assert_codes(&a, &["B2C-E0213", "B2C-E0213"]);
+    let (at, parked) = listed(&a, "c_own", 0);
+    for found in [&at, &parked] {
+        for wanted in ["m_area", "m_count"] {
+            assert!(found.iter().any(|sym| sym == wanted), "{wanted} in {found:?}");
+        }
+        for hidden in ["u_area", "u_count"] {
+            assert!(!found.iter().any(|sym| sym == hidden), "{hidden} in {found:?}");
+        }
+    }
+}
+
+/// A local hides a module's own definition and another module's shared
+/// one by its own name, whatever their namespaces (06 §6.5: a namespace's
+/// members are listed by their own name).
+#[test]
+fn a_local_hides_own_and_shared_definitions_by_their_own_name() {
+    let a = analyse(&doc_modules(vec![
+        (
+            "main",
+            vec![
+                main(vec![
+                    json!({"id": "b_local", "type": "var.declare", "v": 1,
+                           "fields": {"TYPE": "int", "NAME": {"sym": "l_count", "name": "count"}},
+                           "inputs": {"VALUE": common::num("1")}}),
+                    print(vec![read_at("r_local", "l_count")]),
+                ]),
+                int_global("m_count", "count"),
+            ],
+        ),
+        (
+            "utils",
+            vec![namespace(
+                "b_geo",
+                "geo",
+                "geo",
+                vec![shared(int_global("u_count", "count"))],
+            )],
+        ),
+    ]));
+    assert_codes(&a, &["B2C-W0501"]);
+    let (at, parked) = listed(&a, "r_local", 0);
+    assert!(at.iter().any(|sym| sym == "l_count"), "{at:?}");
+    for hidden in ["m_count", "u_count"] {
+        assert!(!at.iter().any(|sym| sym == hidden), "{hidden} in {at:?}");
+    }
+    // The canvas sees the end of `main`'s body, where the local is too.
+    assert_eq!(at, parked);
+}

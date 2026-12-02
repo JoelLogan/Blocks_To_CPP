@@ -57,9 +57,10 @@ pub(super) struct Namespaces {
     pub(super) undeclared: BTreeSet<BlockId>,
 }
 
-/// The scope query's namespaces: each module's own top-level ones, and
-/// those the modules share, as `(module index, name, symbol)`.
-pub(super) type NamespaceEntries = (Vec<(usize, String, SymbolId)>, Vec<(usize, String, SymbolId)>);
+/// Entries of the scope query: each module's own, and those the modules
+/// share, as `(module index, key, symbol)`; the key is the name with its
+/// namespaces ([`Lowerer::scoped`]).
+pub(super) type ScopeEntries = (Vec<(usize, String, SymbolId)>, Vec<(usize, String, SymbolId)>);
 
 /// A namespace declared, for the name checks once all are known.
 struct Declared {
@@ -206,11 +207,59 @@ impl Lowerer<'_> {
         self.module_functions = keyed;
     }
 
+    /// The definitions the scope query lists everywhere in a module, as
+    /// `(module index, key, symbol)` ([`ScopeEntries`]): each module's own
+    /// functions, structs, enums, globals and top-level namespaces, and the
+    /// ones the modules share, which another module sees where it has no
+    /// definition of their key (w3-modules.md §2.1). The key is the name
+    /// with its namespaces (`geo::count`), as the lowering keys a module's
+    /// definitions, since names in different namespaces never clash (06
+    /// §6.14.7); a top-level namespace's key is its name.
+    pub(super) fn scope_entries(&self) -> ScopeEntries {
+        let key = |sym: &SymbolId, name: &str| -> String {
+            match self.decls.get(sym).and_then(|decl| decl.location.block.as_ref()) {
+                Some(block) => self.scoped(block, name),
+                None => name.to_owned(),
+            }
+        };
+        // The structs, enums and globals among these symbols, with their
+        // module and key.
+        let user_types = |syms: &mut dyn Iterator<Item = &SymbolId>| -> Vec<(usize, String, SymbolId)> {
+            syms.filter_map(|sym| {
+                let symbol = self.symbols.get(sym)?;
+                let module = self.decls.get(sym)?.module;
+                matches!(
+                    symbol.kind,
+                    SymbolKind::Struct { .. } | SymbolKind::Enum { .. } | SymbolKind::Global { .. }
+                )
+                .then(|| (module, key(sym, symbol.name.as_str()), sym.clone()))
+            })
+            .collect()
+        };
+        let (namespaces, shared_namespaces) = self.namespace_entries();
+        let mut own: Vec<(usize, String, SymbolId)> = self
+            .functions
+            .iter()
+            .map(|(sym, sig)| (sig.module, key(sym, &sig.name), sym.clone()))
+            .collect();
+        own.extend(user_types(&mut self.symbols.symbols.keys()));
+        own.extend(namespaces);
+        let mut shared: Vec<(usize, String, SymbolId)> = self
+            .functions
+            .iter()
+            .filter(|(_, sig)| sig.shared)
+            .map(|(sym, sig)| (sig.module, key(sym, &sig.name), sym.clone()))
+            .collect();
+        shared.extend(user_types(&mut self.shared_symbols.iter()));
+        shared.extend(shared_namespaces);
+        (own, shared)
+    }
+
     /// The top-level namespaces for the scope query, as `(module index,
     /// name, symbol)`: each module's own (one block per name, the first by
     /// ID), and, as shared, the first block of each that holds a shared
     /// definition at any depth.
-    pub(super) fn namespace_entries(&self) -> NamespaceEntries {
+    fn namespace_entries(&self) -> ScopeEntries {
         let mut own: BTreeMap<(usize, &str), &SymbolId> = BTreeMap::new();
         let mut shared = Vec::new();
         for (own_sym, standing) in &self.namespaces.standing {

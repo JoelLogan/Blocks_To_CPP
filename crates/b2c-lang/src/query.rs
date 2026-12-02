@@ -30,14 +30,20 @@
 //! Each of these walks is iterative and stops at [`MAX_BLOCK_DEPTH`], like the
 //! lowering, so a block nested too deeply anywhere gives no answer.
 //!
-//! In a project of several modules a module also sees the functions the
+//! In a project of several modules a module also sees the definitions the
 //! other modules share (w3-modules.md §2.1), after its own definitions: a
 //! name resolves first to the module's own definition, so another module's
-//! shared function is listed only when the module has no definition of its
-//! name, and, like the module's own functions, only where no local name
-//! hides it. The index keeps one program-wide list of shared functions with
-//! their module, so it still grows with the declarations, not with their
-//! product with the modules.
+//! shared definition is listed only when the module has no definition of
+//! its name in the same namespaces, and, like the module's own definitions,
+//! only where no local name hides it. Names in different namespaces never
+//! clash (06 §6.14.7): an own `::count` hides no shared `geo::count`, and
+//! an own `geo::count` no shared `::count`. So each definition is keyed by
+//! its name with its namespaces (`geo::count`, `count` at global scope, as
+//! the lowering keys a module's definitions), and a local, which C++ finds
+//! before any of them, hides it by its own name, the key's last part. The
+//! index keeps one program-wide list of shared definitions with their
+//! module, so it still grows with the declarations, not with their product
+//! with the modules.
 //!
 //! The answer also lists the fields of each struct and the enumerators of
 //! each enum it lists, with their owner (types.md §2.4): blocks refer to
@@ -120,12 +126,13 @@ pub(crate) struct ScopeIndex {
     /// Recorded positions, by block.
     blocks: BTreeMap<BlockId, BlockPoints>,
     /// The definitions of each module that are visible everywhere in it,
-    /// by module index: `(name, symbol)` in symbol order. Its functions,
-    /// structs, enums and globals.
+    /// by module index: `(key, symbol)` in symbol order, the key being the
+    /// name with its namespaces ([`own_name`]). Its functions, structs,
+    /// enums, globals and top-level namespaces.
     functions: Vec<Vec<(String, SymbolId)>>,
-    /// The functions the modules share (w3-modules.md §2.1): `(module index,
-    /// name, symbol)`, in symbol order. Each module sees those of the
-    /// others whose names it has no definition of.
+    /// The definitions the modules share (w3-modules.md §2.1): `(module
+    /// index, key, symbol)`, in symbol order. Each module sees those of the
+    /// others whose keys it has no definition of.
     shared: Vec<(usize, String, SymbolId)>,
     /// The user's name of every symbol in the table, when it differs from the
     /// C++ name there (an invalid name gets a placeholder in the table).
@@ -246,8 +253,9 @@ impl ScopeIndex {
     }
 
     /// Completes the index with the scope stack's trail, the definitions of
-    /// each module and the functions the modules share (each as `(module
-    /// index, name, symbol)`, in any order).
+    /// each module and the definitions the modules share (each as `(module
+    /// index, key, symbol)`, in any order; the key is the name with its
+    /// namespaces, `geo::count`, or the name alone at global scope).
     pub(crate) fn finish<'a>(
         &mut self,
         trail: Trail,
@@ -284,12 +292,14 @@ impl ScopeIndex {
     }
 
     /// The symbols visible at a position, innermost first, then the
-    /// definitions of its module, then the functions other modules share. A
-    /// name declared again in an inner list hides the outer symbol (C++
+    /// definitions of its module, then the definitions other modules share.
+    /// A name declared again in an inner list hides the outer symbol (C++
     /// would find the inner one, and the analyser reports a reference to the
-    /// outer one), a local name hides a definition with that name, and a
-    /// definition of the module hides another module's shared function with
-    /// its name (w3-modules.md §2.1).
+    /// outer one), a local name hides a definition with that name, whatever
+    /// its namespaces (a namespace's members are listed by their own name,
+    /// 06 §6.5), and a definition of the module hides another module's
+    /// shared definition with its name in the same namespaces only
+    /// (w3-modules.md §2.1, 06 §6.14.7).
     fn visible(&self, point: Point) -> Vec<&SymbolId> {
         let mut names: BTreeSet<&str> = BTreeSet::new();
         let mut found = Vec::new();
@@ -308,21 +318,27 @@ impl ScopeIndex {
             node = step.parent.filter(|parent| *parent < index);
         }
         let own = self.functions.get(point.module).map_or(&[][..], Vec::as_slice);
-        for (name, sym) in own {
-            if !names.contains(name.as_str()) {
+        for (key, sym) in own {
+            if !names.contains(own_name(key)) {
                 found.push(sym);
             }
         }
         if self.shared.iter().any(|(module, _, _)| *module != point.module) {
-            let own: BTreeSet<&str> = own.iter().map(|(name, _)| name.as_str()).collect();
-            for (module, name, sym) in &self.shared {
-                if *module != point.module && !names.contains(name.as_str()) && !own.contains(name.as_str()) {
+            let own: BTreeSet<&str> = own.iter().map(|(key, _)| key.as_str()).collect();
+            for (module, key, sym) in &self.shared {
+                if *module != point.module && !names.contains(own_name(key)) && !own.contains(key.as_str()) {
                     found.push(sym);
                 }
             }
         }
         found
     }
+}
+
+/// The own name of a definition's key in the scope index: its last part
+/// (`count` for `geo::count` and for `count`), the name a local hides it by.
+fn own_name(key: &str) -> &str {
+    key.rsplit_once("::").map_or(key, |(_, name)| name)
 }
 
 impl Analysis {
@@ -334,9 +350,11 @@ impl Analysis {
     ///   declared before it in the same and the enclosing statement lists, the
     ///   counter of each `for` loop it is inside, the parameters of the
     ///   function it is inside, and every definition of its module
-    ///   (definition order never matters), then each function another module
-    ///   shares that has the name of none of the module's definitions
-    ///   (w3-modules.md §2.1). Inside the starting value of a `create`
+    ///   (definition order never matters), then each definition another
+    ///   module shares that has the name of none of the module's definitions
+    ///   in the same namespaces (w3-modules.md §2.1): an own `::count` hides
+    ///   a shared `::count`, not a shared `geo::count` (06 §6.14.7). Inside
+    ///   the starting value of a `create`
     ///   block, or the start, end and step of a `for` loop, the variable
     ///   being created and any outer variable with its name are left out.
     /// * With the name of one of the block's statement inputs (`BODY`, `DO0`,
@@ -346,9 +364,10 @@ impl Analysis {
     /// For an attached block, exactly the symbols that the analyser accepts a
     /// reference to at that point are listed: a symbol that a newer
     /// declaration with the same name hides is left out, and so are
-    /// declarations in disabled blocks, functions other modules do not
-    /// share, those hidden by a definition of the module, and functions
-    /// hidden by a local name.
+    /// declarations in disabled blocks, definitions other modules do not
+    /// share, those hidden by a definition of the module with the same
+    /// namespaces and name, and definitions hidden by a local name (by
+    /// their own name, whatever their namespaces).
     ///
     /// With a struct or an enum, the answer lists its fields or enumerators
     /// too (`field` and `enumerator` records, with their `owner`): blocks
@@ -573,10 +592,11 @@ pub struct ScopeBlock<'a> {
 /// worker, docs/plans/m3-contracts/worker.md §4). A lookup over these parts
 /// that walks the trail as [`Analysis::scope_at`] does (each name counted
 /// once, a parent followed only when it is smaller than its node, then the
-/// module's functions whose names were not seen, then the
-/// [`Self::shared`] functions of the other modules whose names were not seen
-/// and are not among the module's functions, then each struct's and enum's
-/// [`Self::members`]) gives exactly its answers.
+/// module's [`Self::functions`] whose own names, the last part of their
+/// keys, were not seen, then the [`Self::shared`] definitions of the other
+/// modules whose own names were not seen and whose keys are not among the
+/// module's, then each struct's and enum's [`Self::members`]) gives exactly
+/// its answers.
 #[derive(Debug, Clone, Copy)]
 pub struct ScopeIndexParts<'a> {
     analysis: &'a Analysis,
@@ -613,16 +633,20 @@ impl<'a> ScopeIndexParts<'a> {
         self.analysis.program.modules.iter().map(|module| &module.id)
     }
 
-    /// The functions that calls in each module can use, by module index:
-    /// `(C++ name, symbol)`, in symbol order.
+    /// The definitions each module sees everywhere in it, by module index:
+    /// `(key, symbol)`, in symbol order. The key is the C++ name with its
+    /// namespaces (`geo::count`), or the name alone at global scope; a local
+    /// hides the definition by the key's last part.
     pub fn functions(self) -> impl Iterator<Item = &'a [(String, SymbolId)]> + 'a {
         self.analysis.index.functions.iter().map(Vec::as_slice)
     }
 
-    /// The functions the modules share (w3-modules.md §2.1), as `(module
-    /// index, C++ name, symbol)`, in symbol order: each module sees those of
-    /// the other modules whose names neither the walk of the trail nor the
-    /// module's [`Self::functions`] have.
+    /// The definitions the modules share (w3-modules.md §2.1), as `(module
+    /// index, key, symbol)`, in symbol order, keyed as [`Self::functions`]:
+    /// each module sees those of the other modules whose own names the walk
+    /// of the trail has not seen and whose keys the module's
+    /// [`Self::functions`] do not have (an own `::count` hides a shared
+    /// `::count`, not a shared `geo::count`, 06 §6.14.7).
     pub fn shared(self) -> impl Iterator<Item = (usize, &'a str, &'a SymbolId)> + 'a {
         self.analysis
             .index
@@ -853,6 +877,39 @@ mod tests {
             4,
             "a module the program does not have is left out"
         );
+    }
+
+    /// A definition of the module hides another module's shared one only
+    /// with the same namespaces and name; a local hides both by their own
+    /// name (06 §6.5, §6.14.7).
+    #[test]
+    fn shared_definitions_are_hidden_only_by_the_same_namespaces_and_name() {
+        let mut index = ScopeIndex::default();
+        let trail = vec![node(None, "count", Some("count_local"))];
+        let own = [
+            (0, "count", &sym("count_main")),
+            (0, "geo::area", &sym("area_main")),
+            (1, "geo::count", &sym("count_geo")),
+            (1, "area", &sym("area_utils")),
+            (1, "count", &sym("count_utils")),
+        ];
+        let shared = [
+            (1, "geo::count", &sym("count_geo")),
+            (1, "area", &sym("area_utils")),
+            (1, "count", &sym("count_utils")),
+        ];
+        index.finish(trail, 2, own, shared);
+        let at = |node, module| index.visible(Point { node, module });
+        // `main`'s own `::count` hides `utils`' shared `::count`, not its
+        // `geo::count`; its own `geo::area` does not hide `::area`.
+        assert_eq!(
+            ids(&at(None, 0)),
+            ["area_main", "count_main", "area_utils", "count_geo"]
+        );
+        // A local `count` hides every `count`, whatever its namespaces.
+        assert_eq!(ids(&at(Some(0), 0)), ["count_local", "area_main", "area_utils"]);
+        assert_eq!(own_name("geo::shapes::count"), "count");
+        assert_eq!(own_name("count"), "count");
     }
 
     #[test]

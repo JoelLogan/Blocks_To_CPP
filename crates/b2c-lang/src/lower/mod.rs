@@ -99,54 +99,14 @@ pub(crate) fn run(document: &Document, sigs: &SigTable, unchecked: &BTreeSet<Blo
     let parked = lowerer.lower_parked();
     lowerer.index.record_unlowered(document);
     let trail = lowerer.scopes.take_trail();
-    // A module's definitions are visible everywhere in it: its functions,
-    // structs, enums and globals.
-    let functions = lowerer
-        .functions
-        .iter()
-        .map(|(sym, sig)| (sig.module, sig.name.as_str(), sym));
-    let user_types = lowerer.symbols.symbols.iter().filter_map(|(sym, symbol)| {
-        let module = lowerer.decls.get(sym)?.module;
-        matches!(
-            symbol.kind,
-            SymbolKind::Struct { .. } | SymbolKind::Enum { .. } | SymbolKind::Global { .. }
-        )
-        .then(|| (module, symbol.name.as_str(), sym))
-    });
-    // Other modules see a module's shared functions where they have no
-    // definition of that name (w3-modules.md §2.1).
-    let shared_functions = lowerer
-        .functions
-        .iter()
-        .filter(|(_, sig)| sig.shared)
-        .map(|(sym, sig)| (sig.module, sig.name.as_str(), sym));
-    // And the structs, enums and globals they share.
-    let shared_definitions = lowerer.shared_symbols.iter().filter_map(|sym| {
-        let symbol = lowerer.symbols.get(sym)?;
-        let module = lowerer.decls.get(sym)?.module;
-        matches!(
-            symbol.kind,
-            SymbolKind::Struct { .. } | SymbolKind::Enum { .. } | SymbolKind::Global { .. }
-        )
-        .then(|| (module, symbol.name.as_str(), sym))
-    });
-    // The top-level namespaces: a module sees its own, and those of the
-    // others that share a member (the *use namespace* menu, 06 §6.14.3).
-    let (own_namespaces, shared_namespaces) = lowerer.namespace_entries();
-    let shared = shared_functions.chain(shared_definitions).chain(
-        shared_namespaces
-            .iter()
-            .map(|(m, name, sym)| (*m, name.as_str(), sym)),
-    );
+    // Each module's definitions, and those the modules share, keyed by
+    // their names with their namespaces.
+    let (own, shared) = lowerer.scope_entries();
     lowerer.index.finish(
         trail,
         document.modules.len(),
-        functions.chain(user_types).chain(
-            own_namespaces
-                .iter()
-                .map(|(m, name, sym)| (*m, name.as_str(), sym)),
-        ),
-        shared,
+        own.iter().map(|(m, key, sym)| (*m, key.as_str(), sym)),
+        shared.iter().map(|(m, key, sym)| (*m, key.as_str(), sym)),
     );
     // Each module's files, what they include and the order of their
     // declarations (ADR-0019, modules.md §4, w3-modules.md §1.7).

@@ -19,10 +19,18 @@
 //! hide one another); nodes are indexes into the trail (three numbers per
 //! node), -1 for none; modules are indexes into `modules`. A block's
 //! position at the block has module -1 when none was recorded there.
-//! `shared` lists the functions the modules share (three numbers each, in
-//! symbol order; docs/plans/m3-contracts/w3-modules.md §2.1): after the
-//! trail and its module's `functions`, a position sees those of the other
-//! modules whose names neither has.
+//! `shared` lists the definitions the modules share (three numbers each, in
+//! symbol order; docs/plans/m3-contracts/w3-modules.md §2.1).
+//!
+//! The name of an entry of `functions` and `shared` is the definition's
+//! name with its namespaces (`geo::count`; `count` at global scope), and a
+//! trail node's is its own name. After the trail, a position sees its
+//! module's `functions` whose own names (the part after the last `::`) the
+//! trail has not seen, then the `shared` definitions of the other modules
+//! whose own names the trail has not seen and whose names, namespaces
+//! included, the module's `functions` do not have: names in different
+//! namespaces never clash (06 §6.14.7), so an own `count` hides a shared
+//! `count` and no shared `geo::count`.
 
 use std::collections::HashMap;
 
