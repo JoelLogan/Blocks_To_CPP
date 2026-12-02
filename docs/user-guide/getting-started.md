@@ -274,11 +274,12 @@ module's header (`<module>.hpp`) and includes that header where it is used.
 
 **≡ → Project settings…** edits what is stored in the project: its name,
 the C++ standard, the build configurations, defines and run options. Under
-_Language_, **Textbook style** writes `using namespace std;` in every `.cpp`,
-so the code says `cout` instead of `std::cout`, as many textbooks do. A
+_Language_, **Textbook style** writes `using namespace std;` in every `.cpp`
+that uses the standard library (one that includes a standard header), so
+the code says `cout` instead of `std::cout`, as many textbooks do. A
 struct, enum or namespace named like a part of `std` (such as `list`) then
-shows a problem until you rename it; turning Textbook style off removes
-those problems. _Save changes_ applies the page as one change.
+shows a problem until you rename it, in a module whose `.cpp` has the line;
+turning Textbook style off removes those problems. _Save changes_ applies the page as one change.
 
 ## Keyboard
 

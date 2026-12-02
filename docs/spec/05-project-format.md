@@ -92,7 +92,7 @@ independent of the file's name; renaming
 that changes the content hash.
 
 `options.usingNamespaceStd` (*Textbook style*: `using namespace std;` in
-every generated `.cpp`, [06 §6.14](06-compiler-pipeline.md#614-standard-names-and-using-namespace))
+every generated `.cpp` that includes a standard header, [06 §6.14](06-compiler-pipeline.md#614-standard-names-and-using-namespace))
 is read and written since M3's wave W3 (before that it was an unknown key,
 `B2C-E0110`). A file that sets it has `formatVersion` 2 or higher (§5.7),
 like a file that holds a template type (§5.4), so an M2 app refuses it with

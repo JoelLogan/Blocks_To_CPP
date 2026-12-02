@@ -1041,7 +1041,8 @@ default; [ADR-0006](../adr/0006-using-namespace.md)):
 
 * **Textbook style**, a project setting (`options.usingNamespaceStd`,
   [05 §5.3](05-project-format.md#53-top-level-structure)), writes
-  `using namespace std;` in every generated `.cpp` file.
+  `using namespace std;` in every generated `.cpp` file that includes a
+  standard header (§6.14.3 rule 2).
 * The **`use namespace` block** ([03 §3.7.13](03-block-language.md#3713-organisation))
   does the same for one module (`use namespace [N] in this file`, at the
   module's top level) or from its position to the end of its statement list
@@ -1064,8 +1065,11 @@ call yet). The analyser records each reference's spelling (`Plain`,
 `Global` for `::n`, `Qualified` for `geo::n`, `GlobalQualified` for
 `::geo::n` when `geo` is contested, `Full` for a standard name in full) in `Program::spellings`, beside the SAST and keyed by the referring
 block and the symbol, with each `.cpp`'s directives and empty namespace
-declarations, and the generator prints them. Textbook style counts as
-nominating `std` in every file. A global or function that a local,
+declarations, and the generator prints them. Textbook style nominates
+`std` only in a `.cpp` where it writes its directive, one that includes a
+standard header (§6.14.3 rule 2): the analyser works out which files
+those are (`b2c_ir::standard_headers`) and records it with each file's
+directives, and the generator follows that record. A global or function that a local,
 parameter, loop variable, caught error or opened file hides is written
 `::name` or `geo::name`; `E0205` remains for a hidden local or parameter,
 and, since class scopes wait for M4, for a struct field's default value
@@ -1206,7 +1210,9 @@ because `::Point ::Point::mirror()` parses as one qualified name.
      Raw C++ declarations ([§6.7](#67-ordering-and-declarations)).
    * Textbook style writes the directive only in `.cpp` files that include a
      standard header (directly, through `b2c_support.hpp` or through a project
-     header, not counting the `<cstddef>` below). An explicit
+     header, not counting the `<cstddef>` below), and nominates `std` only
+     there: lookup, the spellings, `E0215` and `I0523` count it in those
+     files and in no other. An explicit
      `use namespace [std]` block (`in this file` or `here`) in a file with none
      adds `#include <cstddef>`, so the namespace is declared. The IDE init unit
      ([07 §7.6.3](07-toolchain-build-run.md#763-ide-init-unit)) never has one.
@@ -1624,9 +1630,14 @@ blocks (`crates/b2c-build/tests/textbook_style.rs`: a user `max` and a
 global `count` beside `std::max` and `std::count`; `size`, `left`, `next`,
 `distance` and `sort` as globals and functions; argument-dependent lookup
 into a user namespace; a global hidden in a namespace; *use namespace*
-before its namespace, in one module and in two), each built and run under
-C++17 and C++20 without a directive, with Textbook style and with a *use
-namespace std in this file* block. The part that opens each standard
+before its namespace, in one module and in two; a module whose `.cpp`
+includes no standard header beside one whose `.cpp` does), each built and
+run under C++17 and C++20 without a directive, with Textbook style and
+with a *use namespace std in this file* block. Those tests, the catalog
+cases and code generation's tests also check that the analyser's answer to
+which `.cpp` files include a standard header, which Textbook style's
+directive and nomination follow, is what the generated `#include` lines
+say. The part that opens each standard
 namespace with a statement block waits for *use namespace … here* (M4).
 
 * Golden files for every example with Textbook style off and on.

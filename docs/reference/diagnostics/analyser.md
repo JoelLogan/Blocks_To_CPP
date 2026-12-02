@@ -337,9 +337,12 @@ Codes by area:
   the project's C++ standard count. A type counts in each module that uses
   it (its own module among them); a namespace in each module that names it
   (opens it, uses one of its definitions from outside it, or names it in a
-  `use namespace` block). With *Textbook style* every file counts as using
-  `std`. A user namespace in use can clash the same way.
-* **Example:** a struct `list` with *Textbook style* on.
+  `use namespace` block). With *Textbook style* a file counts as using
+  `std` when it includes a standard header, which is where Textbook style
+  writes `using namespace std;`. A user namespace in use can clash the same
+  way.
+* **Example:** a struct `list` in a module that prints something, with
+  *Textbook style* on.
 * **Message:** "`list` is also the name of a type in the standard library
   (`std`), which 'use namespace' or Textbook style makes visible where this
   struct is used, so C++ would not know which one `list` means. Rename the
@@ -1364,9 +1367,12 @@ Codes by area:
 * **Meaning:** a `use namespace` block names a namespace that is already in
   use at that place, through another such block or *Textbook style*. Of two
   blocks for one namespace in a module, the one with the larger block ID
-  gets it; *Textbook style* counts in every file.
-* **Message:** "`std` is already in use in every file: Textbook style is on
-  in the project settings. This block changes nothing." / "`geo` is already
-  in use in this file through another 'use namespace' block. This block
-  changes nothing."
+  gets it; *Textbook style* counts in a file that includes a standard
+  header, where it writes `using namespace std;`. In a file with none, a
+  `use namespace std` block writes the line itself, with `#include
+  <cstddef>`.
+* **Message:** "`std` is already in use in this file: Textbook style is on
+  in the project settings, and this file includes a standard header. This
+  block changes nothing." / "`geo` is already in use in this file through
+  another 'use namespace' block. This block changes nothing."
 * **How to fix:** remove the block, or leave it: it changes nothing.

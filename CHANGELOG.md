@@ -1200,6 +1200,16 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   (`B2C-W0501`). A hidden local or input, which C++ cannot name, and a
   struct field's default value naming a global called like a field stay
   `B2C-E0205`. The menus still offer the local, not what it hides.
+- Textbook style nominates `std` only in a `.cpp` where it writes `using
+  namespace std;`, one that includes a standard header (itself, through
+  `b2c_support.hpp` or through a module's header), as the W3 contract has it
+  (06 §6.14.3): the analyser works out which files those are by the rules
+  code generation includes headers by, and code generation writes the
+  directive where the analysis recorded it. In a module that uses nothing of
+  the standard library, a function or global named like a part of `std`
+  (`max`, `count`) is written plainly, a struct named like one (`pair`) is no
+  longer `B2C-E0215`, and a _use namespace std_ block is no longer
+  `B2C-I0523`: it writes the directive itself, with `#include <cstddef>`.
 
 ### Removed
 
