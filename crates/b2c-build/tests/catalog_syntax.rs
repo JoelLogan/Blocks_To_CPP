@@ -506,7 +506,14 @@ fn generate_with(case: &Case, standard: CppStandard, textbook: bool) -> Result<G
         .map(|d| format!("{} {:?}: {}", d.code.0, d.primary, d.message))
         .collect();
     match frontend.generated {
-        Some(generated) if reported.is_empty() => Ok(generated),
+        Some(generated) if reported.is_empty() => {
+            // Textbook style's directive where a standard header is
+            // included, and the analysis's `std` there only.
+            common::textbook_directives(frontend.program.as_ref().unwrap(), &generated, textbook).map_err(
+                |problem| format!("{} (as a {} project): {problem}", case.name, spelling(standard)),
+            )?;
+            Ok(generated)
+        }
         _ => Err(format!(
             "{} (as a {} project{}): {reported:#?}",
             case.name,

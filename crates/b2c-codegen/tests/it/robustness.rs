@@ -166,6 +166,7 @@ fn very_deep_programs_are_cut_off_instead_of_overflowing_the_stack() {
         let project = generate(&program, &CodegenOptions::default());
         assert_style(&project);
         source_map::assert_well_formed(&project);
+        crate::assert_standard_headers(&program, &project);
         assert!(project.files[0].contents.contains("/* error */;"));
     });
 }
@@ -466,6 +467,7 @@ proptest! {
         let first = generate(&program, &options("Random"));
         assert_style(&first);
         source_map::assert_well_formed(&first);
+        crate::assert_standard_headers(&program, &first);
         prop_assert_eq!(generate(&program, &options("Random")), first);
     }
 }

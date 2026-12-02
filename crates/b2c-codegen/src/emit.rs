@@ -410,24 +410,12 @@ pub(crate) fn header_file(
 
 /// The standard headers a module's `.hpp` includes: those of the
 /// declaration parts of the items it declares (`header_order`).
-pub(crate) fn header_headers(module: &LoweredModule, header_order: &[usize]) -> BTreeSet<Header> {
+fn header_headers(module: &LoweredModule, header_order: &[usize]) -> BTreeSet<Header> {
     header_order
         .iter()
         .filter_map(|item| module.decl_parts.get(item))
         .flat_map(|part| part.includes.iter().copied())
         .collect()
-}
-
-/// Whether `b2c_support.hpp` with these helpers includes a standard
-/// header.
-pub(crate) fn support_has_standard_header(used: &BTreeSet<Helper>) -> bool {
-    helper_headers(used).next().is_some()
-}
-
-/// Whether a `.cpp` with this code includes a standard header itself (its
-/// helpers inline when `inline`).
-pub(crate) fn source_has_standard_header(module: &LoweredModule, inline: bool) -> bool {
-    !module.usage.includes.is_empty() || (inline && helper_headers(&module.usage.helpers).next().is_some())
 }
 
 /// Prints the shared support header with the given helpers.

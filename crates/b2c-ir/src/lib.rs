@@ -16,6 +16,8 @@
 //! * [`layout`]: which files each module gets.
 //! * [`scope_info`]: what the editor learns about a symbol from a scope query.
 //! * [`spelling`]: how references to namespace-scope entities are written.
+//! * [`standard_headers`]: which generated `.cpp` files include a standard
+//!   header, where Textbook style writes its directive.
 //! * [`source_map`]: generated files and the map back to blocks.
 //!
 //! It performs no I/O and compiles for `wasm32-unknown-unknown`.
@@ -30,6 +32,7 @@ pub mod scope_info;
 pub mod sig;
 pub mod source_map;
 pub mod spelling;
+pub mod standard_headers;
 pub mod std_names;
 pub mod text;
 pub mod types;

@@ -60,7 +60,9 @@ fn textbook_style(project: &Value) -> bool {
 }
 
 /// The generated files of `project`, or every diagnostic but a note and a
-/// warning of the codes `allowed`.
+/// warning of the codes `allowed`, or how Textbook style's directive
+/// disagrees with the standard headers the files include
+/// (`common::textbook_directives`).
 fn generate(project: &Value, allowed: &[&str]) -> Result<GeneratedProject, String> {
     let frontend = run_frontend(&serde_json::to_vec(project).unwrap(), &FrontendOptions::default());
     let reported: Vec<String> = frontend
@@ -71,7 +73,16 @@ fn generate(project: &Value, allowed: &[&str]) -> Result<GeneratedProject, Strin
         .map(|d| format!("{} {:?}: {}", d.code.0, d.primary, d.message))
         .collect();
     match frontend.generated {
-        Some(generated) if reported.is_empty() => Ok(generated),
+        Some(generated) if reported.is_empty() => {
+            // Textbook style's directive where a standard header is
+            // included, and the analysis's `std` there only.
+            common::textbook_directives(
+                frontend.program.as_ref().unwrap(),
+                &generated,
+                textbook_style(project),
+            )?;
+            Ok(generated)
+        }
         _ => Err(format!("{reported:#?}")),
     }
 }
@@ -614,6 +625,51 @@ fn cases() -> Vec<Case> {
             output: "15\n",
             spelled: vec![("shapes.cpp", "namespace geo {}"), ("shapes.cpp", "triple(k)")],
             nominated: vec![],
+            warnings: &[],
+        },
+        // 06 §6.14.3 rule 2: Textbook style writes its directive only in a
+        // `.cpp` that includes a standard header, and nominates `std` only
+        // there (w3-modules.md §1.4). `calc.cpp` includes none, so its own
+        // `max` and `count` stay plain in every variant (the block is in
+        // `main`), while `main.cpp` writes `cout` under a directive.
+        Case {
+            name: "a module without a standard header",
+            modules: vec![
+                (
+                    "main",
+                    json!([main_block(vec![print(
+                        "b_print",
+                        vec![call("s_bigger", &[json!([{"num": "3"}]), json!([{"num": "7"}])])]
+                    )])]),
+                ),
+                (
+                    "calc",
+                    json!([
+                        global("s_count", "count", 1),
+                        define(
+                            "s_max",
+                            "max",
+                            &[("s_a", "a"), ("s_b", "b")],
+                            tokens(
+                                json!([{"ref": "s_a"}, {"op": "*"}, {"num": "100"}, {"op": "+"}, {"ref": "s_b"}])
+                            ),
+                        ),
+                        shared(define(
+                            "s_bigger",
+                            "bigger",
+                            &[("s_x", "x"), ("s_y", "y")],
+                            tokens(json!([{"ref": "s_max"}, {"op": "("}, {"ref": "s_x"}, {"op": ","},
+                                          {"ref": "s_y"}, {"op": ")"}, {"op": "+"}, {"ref": "s_count"}])),
+                        )),
+                    ]),
+                ),
+            ],
+            output: "308\n",
+            spelled: vec![
+                ("calc.cpp", "return max(x, y) + count;"),
+                ("main.cpp", "bigger(3, 7)"),
+            ],
+            nominated: vec![("main.cpp", "cout << bigger(3, 7)")],
             warnings: &[],
         },
     ]

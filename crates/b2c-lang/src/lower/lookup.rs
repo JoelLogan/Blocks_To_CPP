@@ -5,9 +5,11 @@
 //!
 //! * **Directives.** A *use namespace … in this file* block nominates `std`
 //!   or a top-level user namespace for its module's `.cpp`; *Textbook
-//!   style* nominates `std` in every `.cpp` (code generation writes it only
-//!   where a standard header is included, 06 §6.14.3 rule 2; the analyser
-//!   counts it everywhere, which only ever adds a qualification). A block
+//!   style* nominates `std` in each `.cpp` that includes a standard header,
+//!   itself, through `b2c_support.hpp` or through a project header (06
+//!   §6.14.3 rule 2), which is where it writes its directive
+//!   (`b2c_ir::standard_headers`, recorded as `Directives::standard_header`
+//!   for code generation). A block
 //!   that another source already covers is `B2C-I0523`; a namespace that is
 //!   gone `B2C-E0201`, a nested one or something else `B2C-E0207`, one the
 //!   file cannot see `B2C-E0203`. Naming a namespace whose members only
@@ -56,6 +58,7 @@ use b2c_ir::ids::{BlockId, ModuleId, SymbolId};
 use b2c_ir::layout::Layout;
 use b2c_ir::sast::{CppStandard, Expr, ExprKind, Item, ItemKind, Module, SymbolKind};
 use b2c_ir::spelling::{DirectiveSource, Directives, Spelling, Spellings};
+use b2c_ir::standard_headers::StandardHeaders;
 use b2c_ir::std_names::{STD_NAMES, StdNameKind, std_name};
 use b2c_ir::types::Type;
 use b2c_model::{Block, FieldValue};
@@ -145,6 +148,14 @@ enum Reach {
     /// In a header, where no directive is. A `.cpp` may include it after
     /// any other module's header, so it may see every shared definition.
     Header,
+}
+
+/// *Textbook style* for [`Lowerer::directives`]: whether it is on, and
+/// which `.cpp` files include a standard header, where it writes its
+/// directive.
+struct Textbook<'h> {
+    on: bool,
+    headers: &'h StandardHeaders,
 }
 
 /// The namespaces a module's `.cpp` nominates.
@@ -549,10 +560,22 @@ impl Lowerer<'_> {
             self.spell_references(&model, modules, &[], &mut spellings);
             return (spellings, reports);
         }
+        // Which code needs a standard header does not depend on the headers
+        // a directive adds to a `.cpp`; which headers it includes does.
+        let headers = StandardHeaders::of(
+            modules,
+            &self.symbols,
+            layout,
+            self.document.project.language.standard,
+        );
         let mut directives: Vec<Directives> = Vec::with_capacity(modules.len());
         for m in 0..modules.len() {
             let blocks = uses.get(&m).cloned().unwrap_or_default();
-            directives.push(self.directives(&model, layout, m, blocks, textbook, &mut reports));
+            let textbook = Textbook {
+                on: textbook,
+                headers: &headers,
+            };
+            directives.push(self.directives(&model, layout, m, blocks, &textbook, &mut reports));
         }
         // A directive may have added a header.
         model.reach = reach(layout);
@@ -639,23 +662,32 @@ impl Lowerer<'_> {
         }
     }
 
-    /// The directives of module `m`'s `.cpp`: `B2C-I0523` for each block
-    /// another source covers, and the header a user namespace needs.
+    /// The directives of module `m`'s `.cpp`: the header a user namespace
+    /// needs, Textbook style's `using namespace std;` when the `.cpp` then
+    /// includes a standard header (06 §6.14.3 rule 2), and `B2C-I0523` for
+    /// each block another source covers.
     fn directives(
         &self,
         model: &Model<'_>,
         layout: &mut Layout,
         m: usize,
         mut blocks: Vec<UseBlock>,
-        textbook: bool,
+        textbook: &Textbook<'_>,
         reports: &mut Vec<Diagnostic>,
     ) -> Directives {
-        let mut found = Directives {
-            std: textbook.then_some(DirectiveSource::Setting),
-            ..Directives::default()
-        };
+        let mut found = Directives::default();
         blocks.sort_by(|a, b| a.block.cmp(&b.block));
+        // The first block for each user namespace writes its directive.
         let mut user: BTreeMap<SymbolId, BlockId> = BTreeMap::new();
+        for UseBlock { block, nominee } in &blocks {
+            if let Nominee::User(standing) = nominee {
+                user.entry(standing.clone()).or_insert_with(|| block.clone());
+            }
+        }
+        found.user = self.user_directives(model, layout, m, user, &mut found.declare_empty);
+        // A user namespace's header may bring a standard header.
+        found.standard_header = textbook.headers.source(layout, m);
+        found.std = (textbook.on && found.standard_header).then_some(DirectiveSource::Setting);
         for UseBlock { block, nominee } in blocks {
             let source = match &nominee {
                 Nominee::Std => {
@@ -665,18 +697,31 @@ impl Lowerer<'_> {
                     }
                     source
                 }
-                Nominee::User(standing) => {
-                    let source = user.get(standing).cloned().map(DirectiveSource::Block);
-                    if source.is_none() {
-                        user.insert(standing.clone(), block.clone());
-                    }
-                    source
-                }
+                Nominee::User(standing) => found
+                    .user
+                    .iter()
+                    .find(|(user, first)| user == standing && *first != block)
+                    .map(|(_, first)| DirectiveSource::Block(first.clone())),
             };
             if let Some(source) = source {
                 reports.push(self.in_use(m, &block, &nominee, &source));
             }
         }
+        found
+    }
+
+    /// The user namespaces nominated in module `m`'s `.cpp`, each with its
+    /// first block, sorted by name: a namespace whose members only another
+    /// module's header declares adds that header to `layout`, and one that
+    /// no included header declares joins `declare_empty`.
+    fn user_directives(
+        &self,
+        model: &Model<'_>,
+        layout: &mut Layout,
+        m: usize,
+        user: BTreeMap<SymbolId, BlockId>,
+        declare_empty: &mut Vec<SymbolId>,
+    ) -> Vec<(SymbolId, BlockId)> {
         let mut named: Vec<(String, SymbolId, BlockId)> = user
             .into_iter()
             .map(|(standing, block)| {
@@ -713,14 +758,13 @@ impl Lowerer<'_> {
                 declared = true;
             }
             if !declared {
-                found.declare_empty.push(standing.clone());
+                declare_empty.push(standing.clone());
             }
         }
-        found.user = named
+        named
             .into_iter()
             .map(|(_, standing, block)| (standing, block))
-            .collect();
-        found
+            .collect()
     }
 
     /// `B2C-I0523` on a block whose namespace `source` already nominates.
@@ -745,8 +789,8 @@ impl Lowerer<'_> {
                 DiagSource::Analyser,
                 location,
                 format!(
-                    "{name} is already in use in every file: Textbook style is on in the project settings. This \
-                     block changes nothing."
+                    "{name} is already in use in this file: Textbook style is on in the project settings, and \
+                     this file includes a standard header. This block changes nothing."
                 ),
             ),
             DirectiveSource::Block(_) => Diagnostic::info(

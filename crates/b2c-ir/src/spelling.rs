@@ -70,6 +70,12 @@ pub struct Spellings {
 pub struct Directives {
     /// Where `using namespace std;` comes from, if it is written.
     pub std: Option<DirectiveSource>,
+    /// Whether the `.cpp` includes a standard header, itself, through
+    /// `b2c_support.hpp` or through a project header (06 §6.14.3 rule 2,
+    /// [`crate::standard_headers`]): only then does Textbook style write
+    /// its directive ([`DirectiveSource::Setting`]), and without one a
+    /// block's `using namespace std;` comes with `#include <cstddef>`.
+    pub standard_header: bool,
     /// The top-level user namespaces nominated, by the symbol that stands
     /// for each (`Item::namespace`), sorted by name, each with the block
     /// whose directive is in effect.
@@ -83,9 +89,10 @@ pub struct Directives {
 /// What a directive comes from, for the source map.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DirectiveSource {
-    /// *Textbook style* (`options.usingNamespaceStd`): written only in a
-    /// `.cpp` that includes a standard header (directly, through
-    /// `b2c_support.hpp` or through a project header).
+    /// *Textbook style* (`options.usingNamespaceStd`). The analyser
+    /// records it only for a `.cpp` that includes a standard header
+    /// ([`Directives::standard_header`]), where Textbook style writes its
+    /// directive and so nominates `std`; elsewhere it writes nothing.
     Setting,
     /// A *use namespace … in this file* block: written in any case (with
     /// `#include <cstddef>` when the file has no standard header).

@@ -372,6 +372,83 @@ fn std_without_a_standard_header() {
     runs(&block, "");
 }
 
+/// The modules of a project where `main` prints `bigger(3, 7)`, so its
+/// `.cpp` includes `<iostream>`, and `calc` shares `bigger`, which calls
+/// its own `max` and reads its own global `count`, and includes no
+/// standard header; `calc_blocks` are added to `calc`'s top level.
+fn bigger_program(textbook: bool, calc_blocks: Vec<Value>) -> Value {
+    let main = json!([main_block(vec![print(
+        "b_print",
+        vec![tokens(
+            json!([{"ref": "t_bigger"}, {"op": "("}, {"num": "3"}, {"op": ","}, {"num": "7"}, {"op": ")"}])
+        )],
+    )])]);
+    let mut calc = vec![
+        define(
+            "t_max",
+            "max",
+            &[("p_a", "a", json!("int")), ("p_b", "b", json!("int"))],
+            tokens(json!([{"ref": "p_a"}, {"op": "*"}, {"num": "100"}, {"op": "+"}, {"ref": "p_b"}])),
+        ),
+        json!({"id": "gl_count", "type": "var.global", "v": 1,
+               "fields": {"KIND": "variable", "TYPE": "int", "NAME": {"sym": "t_count", "name": "count"}},
+               "inputs": {"VALUE": {"expr": [{"num": "1"}]}}}),
+        shared(define(
+            "t_bigger",
+            "bigger",
+            &[("p_x", "x", json!("int")), ("p_y", "y", json!("int"))],
+            tokens(
+                json!([{"ref": "t_max"}, {"op": "("}, {"ref": "p_x"}, {"op": ","}, {"ref": "p_y"},
+                          {"op": ")"}, {"op": "+"}, {"ref": "t_count"}]),
+            ),
+        )),
+    ];
+    calc.extend(calc_blocks);
+    project(
+        &[("mod_main", "main", main), ("mod_calc", "calc", json!(calc))],
+        textbook,
+    )
+}
+
+/// 06 §6.14.3 rule 2: Textbook style writes `using namespace std;` only in
+/// a `.cpp` that includes a standard header, and nominates `std` only
+/// there (w3-modules.md §1.4): `main.cpp` has the directive and writes
+/// `cout`; `calc.cpp` has neither a standard header nor a directive, so it
+/// calls `max(x, y)` and reads `count` plainly, exactly as without Textbook
+/// style. `calc.hpp`, which never has a directive, is the same either way.
+/// A *use namespace std* block in `calc` writes the directive there, with
+/// `<cstddef>`, and then `::max` and `::count`.
+#[test]
+fn textbook_style_only_where_a_standard_header_is_included() {
+    let off = generate(&analyse(&bigger_program(false, vec![]), &[]));
+    let on = generate(&analyse(&bigger_program(true, vec![]), &[]));
+    let main = text(&on, "main.cpp");
+    assert!(main.contains("using namespace std;"), "{main}");
+    assert!(main.contains("cout << bigger(3, 7) << '\\n';"), "{main}");
+    let calc = text(&on, "calc.cpp");
+    assert!(!calc.contains("using") && !calc.contains("#include <"), "{calc}");
+    assert!(calc.contains("return max(x, y) + count;"), "{calc}");
+    assert_eq!(calc, text(&off, "calc.cpp"));
+    assert_eq!(text(&on, "calc.hpp"), text(&off, "calc.hpp"));
+    runs(&on, "308\n");
+    let block = generate(&analyse(
+        &bigger_program(true, vec![uses("b_use_std", "::std")]),
+        &[],
+    ));
+    let calc = text(&block, "calc.cpp");
+    assert!(
+        calc.contains("#include <cstddef>") && calc.contains("using namespace std;"),
+        "{calc}"
+    );
+    assert!(calc.contains("return ::max(x, y) + ::count;"), "{calc}");
+    assert_eq!(
+        blocks_on(&block, "calc.cpp", "using namespace std;"),
+        ["b_use_std"]
+    );
+    assert_eq!(text(&block, "calc.hpp"), text(&off, "calc.hpp"));
+    runs(&block, "308\n");
+}
+
 /// One namespace in two modules is one C++ namespace (w3-modules.md
 /// §2.12): `main` shares `geo::area`, `shapes` shares `geo::perimeter` and
 /// keeps `geo::helper` in `namespace geo { namespace { … } }`. `main.cpp`

@@ -717,11 +717,148 @@ fn i0523_for_a_namespace_already_in_use() {
         "{flagged:?}"
     );
     assert!(a.diagnostics.iter().all(|d| d.severity == Severity::Info));
+    // Textbook style writes its directive only in a `.cpp` that includes a
+    // standard header (06 §6.14.3 rule 2): `main.cpp`, which prints
+    // nothing, has none, so the first `std` block is not redundant there.
     let mut document = doc(blocks());
+    document.project.options.using_namespace_std = true;
+    let a = analyze(&document);
+    assert_codes(&a, &["B2C-I0523", "B2C-I0523"]);
+    assert!(
+        a.diagnostics
+            .iter()
+            .all(|d| !d.message.contains("Textbook style"))
+    );
+    // A `main` that prints includes `<iostream>`: Textbook style's
+    // directive covers both blocks.
+    let mut printing = blocks();
+    printing[0] = main(vec![print(vec![common::num("1")])]);
+    let mut document = doc(printing);
     document.project.options.using_namespace_std = true;
     let a = analyze(&document);
     assert_codes(&a, &["B2C-I0523", "B2C-I0523", "B2C-I0523"]);
     assert!(a.diagnostics.iter().any(|d| d.message.contains("Textbook style")));
+}
+
+// --- Textbook style where its directive is written (06 §6.14.3 rule 2) -----
+
+/// Two modules: `main` prints `bigger(3, 7)`, so its `.cpp` includes
+/// `<iostream>`; `calc` shares `bigger`, which calls its own `max` and reads
+/// its own global `count`, and includes no standard header. `calc_blocks`
+/// are added to `calc`'s top level, `main_blocks` to `main`'s.
+fn two_modules(textbook: bool, main_blocks: Vec<Value>, calc_blocks: Vec<Value>) -> b2c_model::Document {
+    let mut main_module = vec![main(vec![print(vec![call_at(
+        "c_bigger",
+        "t_bigger",
+        vec![common::num("3"), common::num("7")],
+    )])])];
+    main_module.extend(main_blocks);
+    let mut calc = vec![
+        define(
+            "t_max",
+            "max",
+            "int",
+            &[("p_a", "a", json!("int")), ("p_b", "b", json!("int"))],
+            vec![common::ret(Some(read_at("r_a", "p_a")))],
+        ),
+        int_global("t_count", "count"),
+        shared(define(
+            "t_bigger",
+            "bigger",
+            "int",
+            &[("p_x", "x", json!("int")), ("p_y", "y", json!("int"))],
+            vec![common::ret(Some(common::arith(
+                "add",
+                call_at(
+                    "c_max",
+                    "t_max",
+                    vec![read_at("r_x", "p_x"), read_at("r_y", "p_y")],
+                ),
+                read_at("r_count", "t_count"),
+            )))],
+        )),
+    ];
+    calc.extend(calc_blocks);
+    let mut document = doc_modules(vec![("main", main_module), ("calc", calc)]);
+    document.project.options.using_namespace_std = textbook;
+    document
+}
+
+/// With Textbook style, `std` is nominated only in the `.cpp` that
+/// includes a standard header: `main.cpp` writes `cout` short, while in
+/// `calc.cpp`, which gets no directive, `max` and `count` are plain, as
+/// without Textbook style, and nothing is written short.
+#[test]
+fn textbook_style_nominates_std_only_where_its_directive_is_written() {
+    let a = analyze(&two_modules(true, vec![], vec![]));
+    assert_clean(&a);
+    let spellings = &a.program.spellings;
+    let main_module = ModuleId::new("mod_0").unwrap();
+    let calc = ModuleId::new("mod_1").unwrap();
+    assert_eq!(
+        spellings.directives.get(&main_module).and_then(|d| d.std.clone()),
+        Some(DirectiveSource::Setting)
+    );
+    assert!(spellings.short_standard[&main_module].contains("cout"));
+    assert!(
+        spellings.directives.get(&calc).is_none_or(|d| d.std.is_none()),
+        "{spellings:?}"
+    );
+    assert!(!spellings.short_standard.contains_key(&calc), "{spellings:?}");
+    assert_eq!(spelled(&a, "c_max", "t_max"), Spelling::Plain);
+    assert_eq!(spelled(&a, "r_count", "t_count"), Spelling::Plain);
+    // A *use namespace std* block in `calc` nominates `std` there: it is
+    // not redundant, since Textbook style writes nothing in `calc.cpp`.
+    let a = analyze(&two_modules(true, vec![], vec![uses("b_std_calc", "::std")]));
+    assert_clean(&a);
+    assert_eq!(
+        a.program.spellings.directives[&calc].std,
+        Some(DirectiveSource::Block(BlockId::new("b_std_calc").unwrap()))
+    );
+    assert_eq!(spelled(&a, "c_max", "t_max"), Spelling::Global);
+    assert_eq!(spelled(&a, "r_count", "t_count"), Spelling::Global);
+    // The same block in `main`, where Textbook style writes its directive,
+    // is `B2C-I0523`.
+    let a = analyze(&two_modules(true, vec![uses("b_std_main", "::std")], vec![]));
+    assert_codes(&a, &["B2C-I0523"]);
+    let problem = only(&a, "B2C-I0523");
+    assert_eq!(problem.primary.block.as_ref().unwrap().as_str(), "b_std_main");
+    assert!(problem.message.contains("Textbook style"), "{}", problem.message);
+    assert_eq!(spelled(&a, "c_max", "t_max"), Spelling::Plain);
+}
+
+/// `B2C-E0215` with Textbook style only in a module whose `.cpp` includes
+/// a standard header: a struct `pair` in `calc` is fine, in `main` it is
+/// not; and a single-module `main` that prints nothing may keep a struct
+/// `list`.
+#[test]
+fn e0215_only_where_textbook_style_writes_its_directive() {
+    // A struct with an `int` field and neither tick, which needs no
+    // standard header.
+    let plain = |id: &str, name: &str| {
+        json!({"id": id, "type": "type.struct", "v": 1,
+               "fields": {"NAME": {"sym": format!("sym_{name}"), "name": name},
+                          "COMPARABLE": false, "PRINTABLE": false},
+               "extra": {"fields": [{"sym": format!("sym_{name}_x"), "name": "x", "type": "int"}]}})
+    };
+    assert_clean(&analyze(&two_modules(
+        true,
+        vec![],
+        vec![plain("b_pair", "pair")],
+    )));
+    let a = analyze(&two_modules(true, vec![plain("b_pair", "pair")], vec![]));
+    assert_codes(&a, &["B2C-E0215"]);
+    assert_eq!(
+        only(&a, "B2C-E0215").primary.block.as_ref().unwrap().as_str(),
+        "b_pair"
+    );
+    let single = |body: Vec<Value>| {
+        let mut document = doc(vec![main(body), plain("b_list", "list")]);
+        document.project.options.using_namespace_std = true;
+        analyze(&document)
+    };
+    assert_clean(&single(vec![]));
+    assert_codes(&single(vec![print(vec![common::num("1")])]), &["B2C-E0215"]);
 }
 
 /// What *use namespace* may name: `B2C-E0201` for a namespace that is gone,

@@ -191,3 +191,112 @@ pub(crate) fn progress(events: &[BuildEvent]) -> Vec<(String, u32, u32)> {
 /// How long a build may take in these tests (CI machines are slow, and a
 /// changed compiler is probed again).
 pub(crate) const BUILD_TIMEOUT: Duration = Duration::from_mins(3);
+
+/// The standard headers the `.cpp` of each module of `generated` includes,
+/// itself, through `b2c_support.hpp` or through a project header, directly
+/// or not (06 §6.14.3 rule 2), as the `#include <…>` lines of those files
+/// name them; by module, in `program`'s layout order.
+pub(crate) fn standard_includes(
+    program: &b2c_ir::sast::Program,
+    generated: &b2c_ir::source_map::GeneratedProject,
+) -> Vec<std::collections::BTreeSet<String>> {
+    let file = |path: &str| generated.files.iter().find(|file| file.path == path);
+    program
+        .layout
+        .modules
+        .iter()
+        .map(|files| {
+            let mut headers = std::collections::BTreeSet::new();
+            let mut seen = std::collections::BTreeSet::new();
+            let mut queue = vec![format!("{}.cpp", files.stem.as_str())];
+            while let Some(path) = queue.pop() {
+                if !seen.insert(path.clone()) {
+                    continue;
+                }
+                let Some(found) = file(&path) else {
+                    continue;
+                };
+                for line in found.contents.lines() {
+                    if let Some(rest) = line.strip_prefix("#include <") {
+                        headers.insert(format!("<{rest}"));
+                    } else if let Some(rest) = line.strip_prefix("#include \"") {
+                        queue.push(rest.trim_end_matches('"').to_owned());
+                    }
+                }
+            }
+            headers
+        })
+        .collect()
+}
+
+/// Checks Textbook style's directive against the generated files (06
+/// §6.14.3 rule 2, w3-modules.md §1.4): the analyser's answer to which
+/// `.cpp` files include a standard header (`b2c_ir::standard_headers`) is
+/// what their `#include` lines say; with `textbook`, a `.cpp` holds
+/// Textbook style's `using namespace std;` exactly when it includes a
+/// standard header, not counting the `<cstddef>` a *use namespace std*
+/// block adds to a file with none; and the analysis nominates `std` from
+/// the setting (`DirectiveSource::Setting`) in exactly those files, so the
+/// spellings, `B2C-E0215` and `B2C-I0523` follow the directive code
+/// generation writes. A `.cpp` holds `using namespace std;` at all only
+/// when Textbook style or a block writes it.
+pub(crate) fn textbook_directives(
+    program: &b2c_ir::sast::Program,
+    generated: &b2c_ir::source_map::GeneratedProject,
+    textbook: bool,
+) -> Result<(), String> {
+    use b2c_ir::spelling::DirectiveSource;
+    let mut problems = Vec::new();
+    // The analyser's answer, which its spellings and code generation's
+    // directives follow (`b2c_ir::standard_headers`).
+    let headers = b2c_ir::standard_headers::StandardHeaders::of(
+        &program.modules,
+        &program.symbols,
+        &program.layout,
+        program.standard,
+    );
+    let all = standard_includes(program, generated);
+    for (m, (files, includes)) in program.layout.modules.iter().zip(all).enumerate() {
+        let path = format!("{}.cpp", files.stem.as_str());
+        let Some(cpp) = generated.files.iter().find(|file| file.path == path) else {
+            problems.push(format!("{path} is missing"));
+            continue;
+        };
+        let source = program
+            .spellings
+            .directives
+            .get(&files.module)
+            .and_then(|directives| directives.std.clone());
+        let block = matches!(source, Some(DirectiveSource::Block(_)));
+        // The `<cstddef>` a block adds to a file with no standard header does
+        // not count.
+        let standard = includes.iter().any(|header| !block || header != "<cstddef>");
+        let setting = source == Some(DirectiveSource::Setting);
+        if headers.source(&program.layout, m) != standard {
+            problems.push(format!(
+                "{path}: includes a standard header: {standard} ({includes:?}), yet `StandardHeaders` says {}",
+                !standard
+            ));
+        }
+        if setting != (textbook && standard) {
+            problems.push(format!(
+                "{path}: includes a standard header: {standard} ({includes:?}), Textbook style: {textbook}, \
+                 yet the analysis nominates `std` from the setting: {setting}"
+            ));
+        }
+        let written = cpp
+            .contents
+            .lines()
+            .any(|line| line.trim_start() == "using namespace std;");
+        if written != (setting || block) {
+            problems.push(format!(
+                "{path}: `using namespace std;` written: {written}, the analysis's source: {source:?}"
+            ));
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("\n"))
+    }
+}
