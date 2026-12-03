@@ -473,10 +473,30 @@ describe('the page', () => {
       if (core === null) {
         return;
       }
-      // A struct named like std::list: B2C-E0215 only while std is nominated.
+      // A struct named like std::list: B2C-E0215 only while std is nominated,
+      // which Textbook style does only in a .cpp that includes a standard
+      // header (06 §6.14.3 rule 2), so `main` prints something.
       const document = documentFixture();
       present(document.modules[0], 'the main module').workspace.blocks.push(
-        { id: 'b_main', type: 'program.main', v: 1, x: 40, y: 40 },
+        {
+          id: 'b_main',
+          type: 'program.main',
+          v: 1,
+          x: 40,
+          y: 40,
+          statements: {
+            BODY: [
+              {
+                id: 'b_print',
+                type: 'io.print',
+                v: 1,
+                extra: { itemCount: 1 },
+                fields: { NEWLINE: true, SEP: 'none', STREAM: 'out' },
+                inputs: { ITEM0: { expr: [{ str: 'hi' }] } },
+              },
+            ],
+          },
+        },
         {
           id: 'b_list',
           type: 'type.struct',
