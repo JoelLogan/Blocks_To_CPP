@@ -185,6 +185,14 @@ build needs.
   automatic pong replies) under jsdom, in Blockly's Node.js entry point and the test tooling;
   `ws` 8.23.0 (2026-11-12), which `happy-dom` already used, now serves jsdom too (by deduplicating
   the lockfile).
+- **`pin-project-lite` 0.2.17 and its yank** (2026-12-02): 0.2.15 to 0.2.18 were yanked because
+  their `pin_project!` accepts some invalid syntax that 0.2.19 rejects (`project_replace` with
+  `PinnedDrop`, a handwritten `Drop` beside a cfg-disabled `PinnedDrop`, `PinnedDrop` for another
+  type, unknown traits in `#[project(!Unpin)]`). Code valid under both expands the same way, and
+  the whole workspace checks with 0.2.19 (all targets and features), so none of the crates that use
+  it (`tracing`, `tokio`, `futures-util`, `hyper`, `tower`, …) writes that syntax. 0.2.19 was
+  published on 2026-12-02, so the 7-day rule holds it until 2026-12-09; until then `deny.toml`
+  ignores the yanked 0.2.17, and the update is a dated follow-up in `docs/plans/next-steps.md`.
 - **`pixelmatch` 8.0.0** (Dependabot's pull request #22) measures a pixel's colour difference as an
   OKLab HyAB distance instead of a YIQ one, on the same 0-to-1 scale, so the visual diff's threshold
   of 0.1 (`e2e/visual/compare.ts`) is now a perceptual distance. On all 47 committed baselines (31

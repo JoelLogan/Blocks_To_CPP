@@ -766,6 +766,11 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   `Cargo.lock`, for RUSTSEC-2026-0592 (`Url::origin()` overflows the stack on
   deeply nested `blob:` URLs). `url` comes in through Tauri, `reqwest` and
   `schemars`. The update keeps `cargo deny` and OSV-Scanner clean.
+- Dependencies on 2026-12-03: `pin-project-lite` 0.2.17 (through `tracing`,
+  `tokio` and others) was yanked with 0.2.15 to 0.2.18, whose macro accepts
+  some invalid syntax that 0.2.19 rejects. Every crate here checks with
+  0.2.19, so none writes that syntax; 0.2.19 is held by the 7-day release age
+  until 2026-12-09, and until then `deny.toml` ignores the yank.
 - Dependencies on 2026-12-02: `ws` 8.23.0 for GHSA-37g9-w4hg-h9qr (high;
   memory exhaustion through automatic pong replies), which jsdom (Blockly's
   Node.js entry point and the test tooling) still held at 8.22.0. Two lint-tool

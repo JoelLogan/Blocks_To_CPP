@@ -8,7 +8,19 @@ version = 2
 # Known-vulnerable or unmaintained crates fail the check; yanked versions too.
 yanked = "deny"
 unmaintained = "workspace"
-ignore = []
+ignore = [
+  # pin-project-lite 0.2.15 to 0.2.18 were yanked on 2026-12-02: their
+  # `pin_project!` accepts some invalid syntax (`project_replace` with
+  # `PinnedDrop`, a handwritten `Drop` beside a cfg-disabled `PinnedDrop`,
+  # `PinnedDrop` for another type, unknown traits in `#[project(!Unpin)]`),
+  # which 0.2.19 rejects. Code valid under both expands the same way. The
+  # whole workspace (all targets and features) checks with 0.2.19, so none of
+  # the crates using it (tracing, tokio, futures-util, hyper, tower, …) writes
+  # that syntax (checked 2026-12-03). 0.2.19 (2026-12-02) is held by the 7-day
+  # release age until 2026-12-09: update then and remove this entry (dated
+  # follow-up in docs/plans/next-steps.md).
+  { crate = "pin-project-lite@0.2.17", reason = "Yanked as a precaution; the workspace compiles with 0.2.19, so no dependent uses the syntax it now rejects. 0.2.19 is held by the 7-day release age until 2026-12-09." },
+]
 
 [licenses]
 version = 2
