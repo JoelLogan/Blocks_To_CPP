@@ -658,6 +658,13 @@ agent and a review):
      shared name through), W3-17 and MOD-1 (the standard-namespace block
      and _use header of module_, back from M4), W5P-3 (the clipboard
      arguments and their benchmarks).
+   - **R8b, the toolbox's shared names** (found by R8; owner decision of
+     2026-12-06): _Your functions_ and _new … with_ (`listedFunctionGroups`
+     and `listedStructGroups` in `editor/toolbox/contents.ts`) still hide
+     another module's shared function or struct behind an own one of the
+     same plain name, whatever their namespaces, which 06 §6.14.7 rules
+     out. They are to be built from the scope query's answer, which R8
+     corrected, with no change to `SymbolInfo` or the IPC types.
 
 4. **A saving pass on the WebAssembly core** (owner decision of
    2026-11-24, with the budget raised to 2,100,000 bytes): measure what
@@ -675,6 +682,6 @@ agent and a review):
 7. **W6, the close-out** (§3.4).
 
 **For the owner:** W4A-4 (the title bar) and W4A-5 (the _View_ menu) from
-w4-appearance-expert.md, and the scope query's shadowing of another
-module's shared definition (§3.9). The friendly g++ rules were recorded
+w4-appearance-expert.md. The scope query's shadowing of another module's
+shared definition (§3.9) is reworked (R8, `d58197f`); the toolbox's is R8b. The friendly g++ rules were recorded
 against GCC 13 only; GCC 11 and 14 are installed here, GCC 15 is not.
