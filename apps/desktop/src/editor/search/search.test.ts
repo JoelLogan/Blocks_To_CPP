@@ -117,6 +117,14 @@ describe('searching', () => {
     expect(first('for')).toBe('control.for_range');
   });
 
+  it('finds both use namespace blocks by using, namespace and std (03 §3.7.13)', () => {
+    for (const query of ['using', 'namespace', 'std']) {
+      const types = searchBlocks(searchEntries(context()), query).map((entry) => entry.item.type);
+      expect(types, query).toContain('program.use_namespace');
+      expect(types, query).toContain('program.use_namespace_here');
+    }
+  });
+
   it('finds nothing for an empty query or a word nothing has', () => {
     expect(searchBlocks(searchEntries(context()), '   ')).toEqual([]);
     expect(searchBlocks(searchEntries(context()), 'qqqqzz')).toEqual([]);

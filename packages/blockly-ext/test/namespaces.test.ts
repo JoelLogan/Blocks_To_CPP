@@ -3,7 +3,9 @@
  * definitions that are namespace members keep the hat look at the top level and show notches in a
  * mouth (the D2 spike's result, §7.1); a mouth takes definitions and refuses statements; nothing
  * stacks under a top-level definition; a definition snaps in and out; a drag deeper than 14
- * namespaces is refused, while a file that holds one still loads. And *use namespace*'s field.
+ * namespaces is refused, while a file that holds one still loads. And *use namespace*'s field, which
+ * *use namespace … here* shares (R9a, w3-modules.md §1.4): `std`, its sub-namespaces of the
+ * project's standard and the canvas's top-level namespaces.
  */
 import * as Blockly from 'blockly/core';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -18,6 +20,8 @@ import {
   namespaceDepthAt,
   namespaceHeight,
   readB2cField,
+  setOptionFilter,
+  STANDARD_NAMESPACES,
   STD_NAMESPACE_VALUE,
   writeB2cField,
 } from '../src';
@@ -208,6 +212,20 @@ describe('nesting', () => {
   });
 });
 
+/** `std` and its sub-namespaces, as the menu lists them (06 §6.14.3 rule 6). */
+const STANDARD = [
+  ['std', '::std'],
+  ['std::chrono', '::std::chrono'],
+  ['std::this_thread', '::std::this_thread'],
+  ['std::filesystem', '::std::filesystem'],
+  ['std::numbers', '::std::numbers'],
+  ['std::ranges', '::std::ranges'],
+  ['std::views', '::std::views'],
+];
+
+/** The sub-namespaces that need C++20 (w3-modules.md §1.4). */
+const CPP20 = ['::std::numbers', '::std::ranges', '::std::views'];
+
 describe('use namespace', () => {
   function named(block: Blockly.Block, sym: string, name: string): void {
     const field = block.getField('NAME');
@@ -239,11 +257,7 @@ describe('use namespace', () => {
     expect(field.getText()).toBe('std');
     const [geoBlock] = [geo, geoAgain].sort((a, b) => (a.id < b.id ? -1 : 1));
     const geoSym = geoBlock === geo ? 'sym_b' : 'sym_a';
-    expect(field.getOptions(false)).toEqual([
-      ['std', '::std'],
-      ['geo', geoSym],
-      ['shapes', 'sym_c'],
-    ]);
+    expect(field.getOptions(false)).toEqual([...STANDARD, ['geo', geoSym], ['shapes', 'sym_c']]);
     expect(writeB2cField(field, 'sym_c')).toBe(true);
     expect(field.getText()).toBe('shapes');
   });
@@ -274,9 +288,9 @@ describe('use namespace', () => {
     return block;
   }
 
-  /** A *use namespace* block naming `value`, and its field. */
-  function useOf(value: string): B2cNamespaceField {
-    const field = rendered('program.use_namespace').getField('NS');
+  /** A *use namespace* block (or one of `type`) naming `value`, and its field. */
+  function useOf(value: string, type = 'program.use_namespace'): B2cNamespaceField {
+    const field = rendered(type).getField('NS');
     if (!(field instanceof B2cNamespaceField)) {
       throw new Error('NS is not a namespace field');
     }
@@ -289,10 +303,7 @@ describe('use namespace', () => {
     const field = useOf('sym_m');
     // A pasted block of the name with a lower ID does not list the name twice.
     namespaceBlock('blk_a', 'sym_a', 'geo');
-    expect(field.getOptions(false)).toEqual([
-      ['std', '::std'],
-      ['geo', 'sym_m'],
-    ]);
+    expect(field.getOptions(false)).toEqual([...STANDARD, ['geo', 'sym_m']]);
     expect(field.getText()).toBe('geo');
   });
 
@@ -302,6 +313,8 @@ describe('use namespace', () => {
     namespaceBlock('blk_z', 'sym_z', 'shapes');
     const field = useOf('sym_a');
     const other = useOf('sym_z');
+    // *use namespace … here* follows as well.
+    const here = useOf('sym_a', 'program.use_namespace_here');
     await flushEvents();
     Blockly.Events.setGroup(true);
     first.dispose(false);
@@ -312,11 +325,13 @@ describe('use namespace', () => {
     expect(readB2cField(field)).toBe('sym_m');
     expect(field.getText()).toBe('geo');
     expect(readB2cField(other)).toBe('sym_z');
+    expect(readB2cField(here)).toBe('sym_m');
     // One undo step brings the block back, and the block's value with it.
     workspace.undo(false);
     await flushEvents();
     expect(workspace.getBlockById('blk_a')).not.toBeNull();
     expect(readB2cField(field)).toBe('sym_a');
+    expect(readB2cField(here)).toBe('sym_a');
     // With no other block of the name, the value stays as it is.
     namespaceBlock('blk_y', 'sym_y', 'flat');
     const flat = useOf('sym_y');
@@ -324,5 +339,50 @@ describe('use namespace', () => {
     workspace.getBlockById('blk_y')?.dispose(false);
     await flushEvents();
     expect(readB2cField(flat)).toBe('sym_y');
+  });
+
+  it('lists std and its sub-namespaces in the order of the closed list', () => {
+    expect(STANDARD_NAMESPACES).toEqual(STANDARD);
+  });
+
+  it('lists only the standard namespaces the editor offers, and always the current value', () => {
+    setOptionFilter((_block, field, value) => !(field === 'NS' && CPP20.includes(value)));
+    try {
+      for (const type of ['program.use_namespace', 'program.use_namespace_here']) {
+        const field = useOf(STD_NAMESPACE_VALUE, type);
+        expect(field.getOptions(false), type).toEqual(
+          STANDARD.filter(([, value]) => !CPP20.includes(value ?? '')),
+        );
+        // A value the menu would not offer stays on the block and in its menu.
+        expect(writeB2cField(field, '::std::ranges')).toBe(true);
+        expect(field.getText()).toBe('std::ranges');
+        expect(field.getOptions(false)).toContainEqual(['std::ranges', '::std::ranges']);
+        expect(field.getOptions(false)).not.toContainEqual(['std::views', '::std::views']);
+      }
+    } finally {
+      setOptionFilter(null);
+    }
+  });
+});
+
+describe('use namespace … here', () => {
+  it('is a statement with use namespace’s field, std by default, that goes into a body', () => {
+    const here = rendered('program.use_namespace_here');
+    const field = here.getField('NS');
+    expect(field).toBeInstanceOf(B2cNamespaceField);
+    expect(field === null ? null : readB2cField(field)).toBe(STD_NAMESPACE_VALUE);
+    expect(field?.getText()).toBe('std');
+    const main = rendered('program.main');
+    const body = main.getInput('BODY')?.connection;
+    if (body === null || body === undefined) {
+      throw new Error('main has no body');
+    }
+    expect(fits(body, previous(here))).toBe(true);
+    body.connect(previous(here));
+    expect(fits(next(here), previous(rendered('io.print')))).toBe(true);
+    // Not a namespace member: a namespace's mouth refuses it.
+    expect(
+      fits(mouth(rendered('program.namespace')), previous(rendered('program.use_namespace_here'))),
+    ).toBe(false);
   });
 });

@@ -1,28 +1,48 @@
 /**
- * `b2c_namespace`: the namespace a *use namespace* block nominates (docs/plans/m3-contracts/
- * w3-modules.md §2.9, §2.12). It stores text: a standard namespace as `::` and its name (`::std`),
- * which no symbol ID can be, or a user namespace's symbol ID. Codegen prints only the name the
- * analyser resolved, never the stored text.
+ * `b2c_namespace`: the namespace a *use namespace* block nominates, for the whole file or, on
+ * *use namespace … here*, from its place to the end of its statement list (docs/plans/m3-contracts/
+ * w3-modules.md §1.4, §2.9, §2.12). It stores text: a standard namespace as `::` and its name
+ * (`::std`, `::std::chrono`), which no symbol ID can be, or a user namespace's symbol ID. Codegen
+ * prints only the name the analyser resolved, never the stored text.
  *
- * The menu offers `std` and the top-level namespaces of the module's canvas, each by name once
- * (one namespace may be several *namespace* blocks; the one with the lowest block ID stands for it,
- * as the analyser picks the first, unless the field's value names another of them, which the
- * analyser takes as the same namespace). When the block a value names is deleted while another
- * top-level block of its name stays on the canvas, the value follows the namespace to that block,
- * in the deletion's undo step ({@link followNamespaces}). A value the menu does not list, such as
- * a namespace another module declares or one that is gone, is kept and shown by the namespace's
- * current name, or as it is; the analyser reports a namespace that is gone or not top-level
- * (`B2C-E0201`, `B2C-E0207`).
+ * The menu offers `std` and its sub-namespaces ({@link STANDARD_NAMESPACES}) that the editor's mode
+ * offers (the option filter: `std::numbers`, `std::ranges` and `std::views` need C++20), then the
+ * top-level namespaces of the module's canvas, each by name once (one namespace may be several
+ * *namespace* blocks; the one with the lowest block ID stands for it, as the analyser picks the
+ * first, unless the field's value names another of them, which the analyser takes as the same
+ * namespace). When the block a value names is deleted while another top-level block of its name
+ * stays on the canvas, the value follows the namespace to that block, in the deletion's undo step
+ * ({@link followNamespaces}). A value the menu does not list, such as a namespace another module
+ * declares, one that is gone or a sub-namespace the project's standard lacks, is kept and shown by
+ * the namespace's current name, or as it is; the analyser reports a namespace that is gone or not
+ * top-level (`B2C-E0201`, `B2C-E0207`) and a sub-namespace newer than the standard (`B2C-E0703`).
  * Package N2 widens the menu to the other modules' namespaces through the scope query.
  */
 import * as Blockly from 'blockly/core';
 
 import { nameOf } from '../services';
+import { optionOffered } from './option-filter';
 import { B2cOptionsFieldBase, type OptionPair } from './options-base';
 import { B2cSymbolDeclField } from './symbol-decl';
 
 /** The stored value of the standard namespace `std`. */
 export const STD_NAMESPACE_VALUE = '::std';
+
+/**
+ * `std` and the closed list of its sub-namespaces a directive may nominate, in the list's order
+ * (06 §6.14.3 rule 6; `b2c-ir`'s `StdNamespace`), as `[label, stored value]` pairs.
+ */
+export const STANDARD_NAMESPACES: readonly OptionPair[] = Object.freeze(
+  [
+    'std',
+    'std::chrono',
+    'std::this_thread',
+    'std::filesystem',
+    'std::numbers',
+    'std::ranges',
+    'std::views',
+  ].map((name): OptionPair => [name, `::${name}`]),
+);
 
 /** The block type of a namespace, whose `NAME` field declares it. */
 const NAMESPACE_BLOCK = 'program.namespace';
@@ -32,8 +52,11 @@ function standardLabel(value: string): string | null {
   return value.startsWith('::') ? value.slice(2) : null;
 }
 
-/** The block type of *use namespace*, whose `NS` field is a {@link B2cNamespaceField}. */
-const USE_NAMESPACE_BLOCK = 'program.use_namespace';
+/** The block types of *use namespace*, whose `NS` field is a {@link B2cNamespaceField}. */
+const USE_NAMESPACE_BLOCKS: ReadonlySet<string> = new Set([
+  'program.use_namespace',
+  'program.use_namespace_here',
+]);
 
 /**
  * The top-level namespaces on a workspace as `[name, symbol ID]` pairs, sorted by name, each name
@@ -110,7 +133,7 @@ export function followNamespaces(workspace: Blockly.Workspace): void {
     Blockly.Events.setGroup(event.group === '' ? group : event.group);
     try {
       for (const block of workspace.getAllBlocks(false)) {
-        const field = block.type === USE_NAMESPACE_BLOCK ? block.getField('NS') : null;
+        const field = USE_NAMESPACE_BLOCKS.has(block.type) ? block.getField('NS') : null;
         if (field instanceof B2cNamespaceField && field.getValue() === gone.sym) {
           field.setValue(stays);
         }
@@ -124,7 +147,7 @@ export function followNamespaces(workspace: Blockly.Workspace): void {
 /** The namespace a *use namespace* block names. */
 export class B2cNamespaceField extends B2cOptionsFieldBase {
   constructor(value: string | null = STD_NAMESPACE_VALUE, menuLabel = 'Namespaces') {
-    super([['std', STD_NAMESPACE_VALUE]], value, menuLabel);
+    super([...STANDARD_NAMESPACES], value, menuLabel);
   }
 
   /** Attaches the field to its block, whose workspace then follows its namespaces. */
@@ -133,11 +156,25 @@ export class B2cNamespaceField extends B2cOptionsFieldBase {
     followNamespaces(block.workspace);
   }
 
-  /** `std`, the canvas's top-level namespaces, and the current value when it is neither. */
+  /**
+   * The standard namespaces the editor's mode offers, the canvas's top-level namespaces, and the
+   * current value when it is none of them.
+   */
   override getOptions(useCache?: boolean): Blockly.MenuOption[] {
-    const options: Blockly.MenuOption[] = [...super.getOptions(useCache)];
-    const workspace = this.getSourceBlock()?.workspace;
+    const block = this.getSourceBlock();
+    const workspace = block?.workspace;
     const current = this.getValue();
+    const name = this.name;
+    const options: Blockly.MenuOption[] = super
+      .getOptions(useCache)
+      .filter(
+        (option) =>
+          block === null ||
+          name === undefined ||
+          typeof option[1] !== 'string' ||
+          option[1] === current ||
+          optionOffered(block, name, option[1]),
+      );
     if (workspace !== undefined) {
       options.push(
         ...topLevelNamespaces(workspace, current ?? undefined).map(

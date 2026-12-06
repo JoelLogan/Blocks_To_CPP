@@ -701,6 +701,7 @@ describe('the Program category', () => {
       'program.use_header',
       'program.namespace',
       'program.use_namespace',
+      'program.use_namespace_here',
       'program.check',
     ]);
     expect(labelsOf(items)).toEqual([]);
@@ -713,6 +714,7 @@ describe('the Program category', () => {
       'program.use_header',
       'program.namespace',
       'program.use_namespace',
+      'program.use_namespace_here',
       'program.check',
     ]);
     expect(labelsOf(here)).toEqual([...PROGRAM_HERE_NOTE]);
@@ -733,6 +735,7 @@ describe('the Program category', () => {
       'program.use_header',
       'program.namespace',
       'program.use_namespace',
+      'program.use_namespace_here',
       'program.check',
     ]);
     expect(labelsOf(elsewhere)).toEqual(['Your program starts in', 'the module “game”.']);
@@ -1589,12 +1592,14 @@ describe('the gated toolbox (w4-editor-tools.md §2.1)', () => {
       'program.exit',
       'program.namespace',
       'program.use_namespace',
+      'program.use_namespace_here',
     ]);
     expect(typesOf(items(advanced))).toEqual([
       'program.exit',
       'program.use_header',
       'program.namespace',
       'program.use_namespace',
+      'program.use_namespace_here',
       'program.check',
     ]);
     expect(typesOf(staticCategoryContents('control', basic))).not.toContain('control.fallthrough');

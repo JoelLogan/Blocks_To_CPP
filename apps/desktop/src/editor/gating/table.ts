@@ -5,7 +5,8 @@
  * Blocks and their fields' values carry their requirements in the catalog (`advanced` and
  * `requires`, docs/plans/m3-contracts/w4-editor-tools.md §6.1), which the generated `BLOCK_DEFS`
  * hold: this table reads them, and keeps by hand only what the catalog does not describe, the
- * toolbox categories and the types. A hand row may name a block or a category that does not exist
+ * toolbox categories, the types and the standard namespaces a namespace field offers (its closed
+ * list, blockly-ext's `STANDARD_NAMESPACES`). A hand row may name a block or a category that does not exist
  * yet; it is listed in {@link AWAITED} with the work that brings it, so that a row left behind by a
  * renamed block shows up in the tests.
  */
@@ -29,6 +30,7 @@ export function requirementKey(kind: RequirementKind, ...parts: string[]): strin
 }
 
 const ADVANCED: Requirement = Object.freeze({ advanced: true });
+const CPP20: Requirement = Object.freeze({ standard: 'c++20' });
 
 /** The rows the catalog does not describe, as [kind, key parts, requirement]. */
 const HAND_ROWS: readonly (readonly [RequirementKind, readonly string[], Requirement])[] = [
@@ -37,6 +39,13 @@ const HAND_ROWS: readonly (readonly [RequirementKind, readonly string[], Require
   ['category', ['concurrency'], ADVANCED],
   ['category', ['generics'], ADVANCED],
   ['category', ['raw'], ADVANCED],
+  // The standard sub-namespaces of C++20 in both *use namespace* menus (w3-modules.md §1.4, 03
+  // §3.7.13): with no fallback, a block that holds one in a C++17 project is `B2C-E0703`.
+  ...['program.use_namespace', 'program.use_namespace_here'].flatMap((block) =>
+    ['::std::numbers', '::std::ranges', '::std::views'].map(
+      (value) => ['option', [block, 'NS', value], CPP20] as const,
+    ),
+  ),
 ];
 
 /** The catalog's `advanced` flag and `requires` table, merged into one requirement. */
@@ -171,12 +180,14 @@ export const BASIC_BLOCKS: ReadonlySet<string> = new Set([
   'math.number',
   'math.random_int',
   'math.random_real',
-  // Program. W3's namespaces are basic (w4-editor-tools.md §11 row 8, w3-modules.md §7.1): the
-  // textbook's `using namespace std;` is a beginner's line.
+  // Program. W3's namespaces are basic (w4-editor-tools.md §11 row 8, w3-modules.md §7.1, 03
+  // §3.7.13 for both *use namespace* blocks): the textbook's `using namespace std;` is a
+  // beginner's line.
   'program.exit',
   'program.main',
   'program.namespace',
   'program.use_namespace',
+  'program.use_namespace_here',
   // Text.
   'text.as_text',
   'text.case',

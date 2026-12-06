@@ -227,7 +227,8 @@ function fieldKindText(field: FieldDefJson, block: BlockDefJson): (name: string)
     case 'header':
       return (name) => `${name}: a standard header${defaultText(field)}.`;
     case 'namespace':
-      return (name) => `${name}: \`std\` or a namespace of the program${defaultText(field)}.`;
+      return (name) =>
+        `${name}: \`std\`, one of its sub-namespaces such as \`std::chrono\`, or a namespace of the program${defaultText(field)}.`;
   }
 }
 

@@ -70,6 +70,7 @@ export const SYNONYMS: Readonly<Record<string, readonly string[]>> = {
   'program.namespace': ['namespace', 'group', 'scope'],
   'program.use_header': ['include', 'header', '#include', 'import'],
   'program.use_namespace': ['using', 'namespace', 'std'],
+  'program.use_namespace_here': ['using', 'namespace', 'std'],
   'text.as_text': ['to_string', 'string', 'text', 'convert'],
   'text.case': ['tolower', 'toupper', 'lowercase', 'uppercase', 'case'],
   'text.char': ['char', 'character', 'letter'],

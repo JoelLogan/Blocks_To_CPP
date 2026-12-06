@@ -1,4 +1,4 @@
-import { BLOCK_DEFS, catalogBlock, TOOLBOX } from '@blocks2cpp/blockly-ext';
+import { BLOCK_DEFS, catalogBlock, STANDARD_NAMESPACES, TOOLBOX } from '@blocks2cpp/blockly-ext';
 import type { ToolchainCapabilities } from '@blocks2cpp/ipc-types';
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -155,9 +155,14 @@ describe('the requirements table', () => {
     }
     if (option?.[1] !== undefined) {
       const field = catalogBlock(option[1])?.fields.find((f) => f.name === option[2]);
-      // A checkbox's values are `true` and `false`.
+      // A checkbox's values are `true` and `false`; a namespace field's standard ones are those
+      // of its closed list, which the catalog does not list.
       const values =
-        field?.kind === 'checkbox' ? ['true', 'false'] : field?.options.map(([, v]) => v);
+        field?.kind === 'checkbox'
+          ? ['true', 'false']
+          : field?.kind === 'namespace'
+            ? STANDARD_NAMESPACES.map(([, v]) => v)
+            : field?.options.map(([, v]) => v);
       return values?.includes(option[3] ?? '') === true;
     }
     if (category?.[1] !== undefined) {
@@ -295,13 +300,37 @@ describe('the requirements table', () => {
     expect(REQUIREMENTS.get('option:var.change.OP=xor')).toEqual({ advanced: true });
     expect(REQUIREMENTS.get('option:var.declare.STATIC=true')).toEqual({ advanced: true });
     expect(REQUIREMENTS.get('option:coll.item.CHECKED=false')).toEqual({ advanced: true });
-    // By hand: only categories, types and the rows still waiting for their block.
+    // By hand: only categories, types, the standard namespaces of a namespace field and the rows
+    // still waiting for their block.
     for (const key of REQUIREMENTS.keys()) {
       if (!CATALOG_ROW_KEYS.has(key)) {
-        const hand = key.startsWith('category:') || key.startsWith('type:') || AWAITED.has(key);
+        const hand =
+          key.startsWith('category:') ||
+          key.startsWith('type:') ||
+          /^option:program\.use_namespace(_here)?\.NS=::std/.test(key) ||
+          AWAITED.has(key);
         expect(hand, `${key} belongs in the catalog`).toBe(true);
       }
     }
+  });
+
+  it("offers in both use namespace menus the standard sub-namespaces of the project's standard", () => {
+    // w3-modules.md §1.4, 03 §3.7.13: std::numbers, std::ranges and std::views from C++20, the
+    // others always; a block that holds one keeps it, and the analyser reports B2C-E0703.
+    const old = mode({ standard: 'c++17' });
+    for (const block of ['program.use_namespace', 'program.use_namespace_here']) {
+      expect(blockGate(block, mode()).allowed, block).toBe(true);
+      for (const [, value] of STANDARD_NAMESPACES) {
+        const newer = ['::std::numbers', '::std::ranges', '::std::views'].includes(value);
+        expect(optionGate(block, 'NS', value, old), `${block} ${value}`).toEqual(
+          newer ? { allowed: false, reason: 'standard', needs: 'c++20' } : { allowed: true },
+        );
+        expect(optionGate(block, 'NS', value, mode()).allowed, `${block} ${value}`).toBe(true);
+      }
+      // A user namespace's symbol ID has no row.
+      expect(optionGate(block, 'NS', 'sym_geo', old).allowed).toBe(true);
+    }
+    expect(BASIC_BLOCKS.has('program.use_namespace_here')).toBe(true);
   });
 
   it('builds its keys', () => {

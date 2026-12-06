@@ -12,7 +12,8 @@ Toolbox icon: ▶. Back to [all categories](README.md).
 | `program.exit` (statement) | `stop program with exit code %CODE` | `return %CODE / std::exit(%CODE)` | Ends the program. Exit code 0 means success. | — | `CODE`: a whole number; default `0`. |
 | `program.use_header` (definition) | `use header %HEADER` | `#include %HEADER` | Includes a header of the C++ standard library, such as \<cmath\>, in the module's code, wherever the block is. The blocks add the headers they need themselves; this is for a header they don't name. | `HEADER`: a standard header, default `<cmath>`. | — |
 | `program.namespace` (definition) | `namespace %NAME %DEFINITIONS` | `namespace %NAME { %DEFINITIONS }` | Groups definitions under one name, so that they are called geo::area in other code and their names cannot clash with others. Put functions, structs, enums, global variables and other namespaces inside it. | `NAME`: the name of the new namespace. | `DEFINITIONS`: definitions. |
-| `program.use_namespace` (definition) | `use namespace %NS in this file` | `using namespace %NS;` | Lets the code of this module name what a namespace holds without writing the namespace's name in front, as textbooks write cout for std::cout. It never changes another module's code. | `NS`: `std` or a namespace of the program, default `::std`. | — |
+| `program.use_namespace` (definition) | `use namespace %NS in this file` | `using namespace %NS;` | Lets the code of this module name what a namespace holds without writing the namespace's name in front, as textbooks write cout for std::cout. It never changes another module's code. | `NS`: `std`, one of its sub-namespaces such as `std::chrono`, or a namespace of the program, default `::std`. | — |
+| `program.use_namespace_here` (statement) | `use namespace %NS here` | `using namespace %NS;` | Lets the blocks after this one, to the end of the blocks it is in, name what a namespace holds without writing the namespace's name in front, as textbooks write cout for std::cout. The blocks before it and other functions keep the full names. | `NS`: `std`, one of its sub-namespaces such as `std::chrono`, or a namespace of the program, default `::std`. | — |
 | `program.check` (statement) | `check at compile time %COND message %MESSAGE` | `static_assert(%COND, %MESSAGE);` | Checks a condition when the program is built, not when it runs: if it is false, the program doesn't build and the message says why. The condition may use only numbers, characters, true/false values and constants with fixed values. | `MESSAGE`: text, default `check failed`. | `COND`: a condition; default `true`. |
 
 ## In the toolbox
@@ -22,4 +23,5 @@ Toolbox icon: ▶. Back to [all categories](README.md).
 3. `program.use_header`
 4. `program.namespace`
 5. `program.use_namespace`
-6. `program.check`
+6. `program.use_namespace_here`
+7. `program.check`
