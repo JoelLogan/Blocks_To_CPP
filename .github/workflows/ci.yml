@@ -212,8 +212,9 @@ jobs:
       # The standard-name table (crates/b2c-ir/src/std_names.rs,
       # docs/plans/m3-contracts/w3-modules.md §2.12) is made from the local
       # g++ 11 to 14; GCC 15 is only here. The step prints what GCC 15 declares
-      # in std, as a list for `tools/gen-std-names.py --merge`, and fails when
-      # the table lacks one of those names.
+      # in std and in the standard sub-namespaces a directive may nominate, as
+      # a list for `tools/gen-std-names.py --merge`, and fails when the table
+      # lacks one of those names.
       - name: Check the standard-name table against GCC 15
         if: matrix.gcc == '15'
         run: python3 tools/gen-std-names.py --check --print --compiler g++

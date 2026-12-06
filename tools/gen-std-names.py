@@ -3,7 +3,10 @@
 
 The table (docs/spec/06-compiler-pipeline.md §6.14.8,
 docs/plans/m3-contracts/w3-modules.md §2.12) lists every name that the
-namespace `std` declares, over every GCC it was made from, C++17 to C++26,
+namespace `std` declares, and every name that each standard sub-namespace a
+*use namespace* block may nominate declares (`std::chrono`,
+`std::this_thread`, `std::filesystem`, `std::numbers`, `std::ranges`,
+`std::views`; 06 §6.14.1), over every GCC it was made from, C++17 to C++26,
 strict and GNU modes and every standard header (`<bits/stdc++.h>`), with the
 kind of each name (namespace, type, class template, object, function) and the
 first standard that has it. Code generation shortens a standard name, or
@@ -16,8 +19,11 @@ of the preprocessed headers is tried as `using std::NAME;`, and each name
 that follows `namespace` as `namespace a = std::NAME;`; a probe that the
 compiler refuses, or crashes on, counts as "no". Hidden friends cannot be
 probed, so every identifier that a `friend` declaration of the headers names
-before `(` is listed as a function too (a superset, which can only add a
-harmless `::`).
+before `(` is listed as a function of `std` too (a superset, which can only
+add a harmless `::`). A sub-namespace's names are probed the same way
+(`using std::chrono::NAME;`), in each standard and mode that has the
+namespace; no hidden friend is listed for it, since a directive never makes
+a hidden friend visible.
 Names that no user may choose (with `__`, or not starting with a letter) are
 left out.
 
@@ -29,8 +35,9 @@ Usage, from the repository root:
       there is none, plus the lists given (see --print).
   python3 tools/gen-std-names.py --check [--compiler G++]... [--print]
       Probes the compilers (by default g++) and fails, naming them, when the
-      table lacks a name they declare. With --print, also prints what they
-      declare as a list for --merge: the CI job with the newest GCC prints
+      table lacks a name they declare in std or a sub-namespace. With
+      --print, also prints what they declare as a list for --merge (a
+      sub-namespace's names as `chrono::NAME`): the CI job with the newest GCC prints
       the list the table is regenerated with (only GCC 11 to 14 are local).
 
 The output is deterministic for given compilers and lists; review the diff
@@ -60,6 +67,9 @@ STANDARDS = [
 # The kinds, from the most type-like: a name that is a type in one standard
 # or mode and something else in another is recorded as the first that fits.
 KINDS = ["namespace", "type", "class_template", "object", "function"]
+# The standard sub-namespaces a directive may nominate (06 §6.14.1), as
+# written after `std::`, in the list's order.
+SUB_NAMESPACES = ["chrono", "this_thread", "filesystem", "numbers", "ranges", "views"]
 USER_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 KEYWORDS = {
     "alignas", "alignof", "and", "and_eq", "asm", "auto", "bitand", "bitor", "bool", "break", "case",
@@ -162,8 +172,29 @@ def accepted(gxx, flags, names, preamble, template, file_name):
     return found
 
 
+def probe_namespace(gxx, flags, ns, candidates, spaces, with_kinds):
+    """What the namespace `ns` (written `std::` or `std::chrono::`) declares,
+    from the identifiers `candidates` and the names that follow `namespace`
+    in the headers, `spaces`: {name: kind}."""
+    declared = accepted(gxx, flags, candidates, "", "namespace b2c_p_{i} {{ using " + ns + "{name}; }}", "names.cpp")
+    namespaces = accepted(gxx, flags, spaces, "", "namespace b2c_a_{i} = " + ns + "{name};", "spaces.cpp")
+    table = {name: "namespace" for name in namespaces}
+    rest = sorted(declared - namespaces)
+    if with_kinds:
+        for kind, preamble, template in KIND_PROBES:
+            open_names = [name for name in rest if name not in table]
+            line = template.replace("std::{name}", ns + "{name}")
+            for name in accepted(gxx, flags, open_names, preamble, line, f"{kind}.cpp"):
+                table[name] = kind
+    for name in rest:
+        table.setdefault(name, "function")
+    return table
+
+
 def probe(gxx, year, spelling, gnu, with_kinds):
-    """What `std` declares under one standard and mode: {name: kind}."""
+    """What `std` and each sub-namespace that the standard and mode have
+    declare under one standard and mode: {namespace: {name: kind}}, with ""
+    for `std`."""
     flags = [f"-std={spelling.replace('c++', 'gnu++')}" if gnu else f"-std={spelling}"]
     pre = run([gxx, *flags, "-E", "-P", "-x", "c++", "-"], PROBE_HEADER)
     if pre.returncode != 0:
@@ -172,30 +203,38 @@ def probe(gxx, year, spelling, gnu, with_kinds):
     words = {w for w in re.findall(r"\b[A-Za-z][A-Za-z0-9_]*\b", text) if "__" not in w}
     words -= KEYWORDS
     candidates = sorted(words)
-    declared = accepted(gxx, flags, candidates, "", "namespace b2c_p_{i} {{ using std::{name}; }}", "names.cpp")
-    namespaces = sorted({n for n in re.findall(r"\bnamespace\s+([A-Za-z][A-Za-z0-9_]*)\b", text) if "__" not in n})
-    namespaces = accepted(gxx, flags, namespaces, "", "namespace b2c_a_{i} = std::{name};", "spaces.cpp")
+    spaces = sorted({n for n in re.findall(r"\bnamespace\s+([A-Za-z][A-Za-z0-9_]*)\b", text) if "__" not in n})
+    table = probe_namespace(gxx, flags, "std::", candidates, spaces, with_kinds)
     friends = {
         n
         for n in re.findall(r"\bfriend\b[^;{}]*?\b([A-Za-z][A-Za-z0-9_]*)\s*\(", text)
         if USER_NAME.match(n) and "__" not in n and n not in KEYWORDS
     }
-    table = {name: "namespace" for name in namespaces}
-    rest = sorted(declared - namespaces)
-    if with_kinds:
-        for kind, preamble, template in KIND_PROBES:
-            open_names = [name for name in rest if name not in table]
-            for name in accepted(gxx, flags, open_names, preamble, template, f"{kind}.cpp"):
-                table[name] = kind
-    for name in rest:
-        table.setdefault(name, "function")
     for name in friends:
         table.setdefault(name, "function")
-    return year, table
+    tables = {"": table}
+    present = accepted(gxx, flags, SUB_NAMESPACES, "", "namespace b2c_s_{i} = std::{name};", "subs.cpp")
+    for sub in SUB_NAMESPACES:
+        if sub in present:
+            tables[sub] = probe_namespace(gxx, flags, f"std::{sub}::", candidates, spaces, with_kinds)
+    return year, tables
+
+
+def qualified(ns, name):
+    """A name as the merged table and a list write it: `name` for `std`,
+    `chrono::name` for a sub-namespace's."""
+    return f"{ns}::{name}" if ns else name
+
+
+def split(key):
+    """The namespace ("" for `std`) and the name of a merged table's key."""
+    ns, _, name = key.rpartition("::")
+    return ns, name
 
 
 def probe_compilers(compilers, with_kinds):
-    """{name: (kind, first year)} over every compiler, standard and mode."""
+    """{name: (kind, first year)} over every compiler, standard and mode, a
+    sub-namespace's names as `chrono::name`."""
     jobs = []
     for gxx in compilers:
         for year, spelling in standards_of(gxx):
@@ -205,8 +244,9 @@ def probe_compilers(compilers, with_kinds):
     merged = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         results = pool.map(lambda job: probe(*job, with_kinds), jobs)
-        for year, table in results:
-            merge_into(merged, table, year)
+        for year, tables in results:
+            for ns, table in tables.items():
+                merge_into(merged, {qualified(ns, name): kind for name, kind in table.items()}, year)
     return merged
 
 
@@ -231,7 +271,9 @@ def read_list(path):
         if not line.strip():
             continue
         name, kind, year = line.split()
-        if not USER_NAME.match(name) or kind not in KINDS or int(year) not in dict(STANDARDS):
+        ns, plain = split(name)
+        known = ns == "" or ns in SUB_NAMESPACES
+        if not known or not USER_NAME.match(plain) or kind not in KINDS or int(year) not in dict(STANDARDS):
             raise SystemExit(f"{path}: not a line of a name list: {line!r}")
         table[name] = (kind, int(year))
     if source is None:
@@ -245,10 +287,25 @@ def write_list(sources, table):
     return "\n".join(lines) + "\n"
 
 
+def const_name(ns):
+    """The Rust constant that lists a namespace's names."""
+    return "STD_NAMES" if ns == "" else f"STD_{ns.upper()}_NAMES"
+
+
 def read_table():
-    """The checked-in table's names."""
-    text = OUT.read_text()
-    return set(re.findall(r'^    n\("([A-Za-z0-9_]+)",', text, re.MULTILINE))
+    """The checked-in table's names, a sub-namespace's as `chrono::name`."""
+    names = set()
+    ns = None
+    for line in OUT.read_text().splitlines():
+        start = re.match(r"^pub const (STD_\w*NAMES): &\[StdName\]", line)
+        if start:
+            consts = {const_name(sub): sub for sub in ["", *SUB_NAMESPACES]}
+            ns = consts.get(start.group(1))
+            continue
+        entry = re.match(r'^    n\("([A-Za-z0-9_]+)",', line)
+        if entry and ns is not None:
+            names.add(qualified(ns, entry.group(1)))
+    return names
 
 
 def rust_kind(kind):
@@ -257,9 +314,22 @@ def rust_kind(kind):
 
 def write_table(sources, table):
     majors = sorted({int(re.match(r"GCC (\d+)", s).group(1)) for s in sources})
-    body = "\n".join(
-        f'    n("{name}", StdNameKind::{rust_kind(kind)}, {year}),' for name, (kind, year) in sorted(table.items())
+    def body(ns):
+        return "\n".join(
+            f'    n("{name}", StdNameKind::{rust_kind(kind)}, {year}),'
+            for name, (kind, year) in sorted((split(key)[1], entry) for key, entry in table.items() if split(key)[0] == ns)
+        )
+
+    subs = "\n".join(
+        f"""
+/// Every name of `std::{sub}`, sorted by name (byte order) for binary search.
+#[rustfmt::skip]
+pub const {const_name(sub)}: &[StdName] = &[
+{body(sub)}
+];"""
+        for sub in SUB_NAMESPACES
     )
+    sub_rows = "\n".join(f'    ("{sub}", {const_name(sub)}),' for sub in SUB_NAMESPACES)
     source_lines = "\n".join(f"// - {source}" for source in sources)
     gcc_lines = "\n".join(f'    "{source}",' for source in sources)
     text = f"""// @generated by tools/gen-std-names.py — do not edit by hand.
@@ -267,9 +337,11 @@ def write_table(sources, table):
 {source_lines}
 
 //! The standard-name table (06 §6.14.8, w3-modules.md §2.12): every name the
-//! namespace `std` declares in the GCC versions it was made from
-//! ([`STD_NAMES_GCC`]), C++17 to C++26, strict and GNU modes, every standard
-//! header, with its kind and the first standard that has it. A toolchain
+//! namespace `std` declares, and every name each standard sub-namespace a
+//! directive may nominate declares (06 §6.14.1, [`STD_SUB_NAMES`]), in the
+//! GCC versions it was made from ([`STD_NAMES_GCC`]), C++17 to C++26, strict
+//! and GNU modes, every standard header, with its kind and the first standard
+//! that has it. A toolchain
 //! newer than [`NEWEST_GCC_MAJOR`] counts as an incomplete table (06
 //! §6.14.8, w3-modules.md §1.8).
 
@@ -330,11 +402,28 @@ const fn n(name: &'static str, kind: StdNameKind, since: u8) -> StdName {{
     StdName {{ name, kind, since }}
 }}
 
+/// The entry for `name` in the standard sub-namespace `namespace`, written
+/// after `std::` (`"chrono"`), if it declares it in any standard.
+pub fn std_sub_name(namespace: &str, name: &str) -> Option<&'static StdName> {{
+    let (_, names) = STD_SUB_NAMES.iter().find(|(sub, _)| *sub == namespace)?;
+    names
+        .binary_search_by(|entry| entry.name.cmp(name))
+        .ok()
+        .and_then(|index| names.get(index))
+}}
+
 /// Every name of `std`, sorted by name (byte order) for binary search.
 #[rustfmt::skip]
 pub const STD_NAMES: &[StdName] = &[
-{body}
+{body("")}
 ];
+
+/// The standard sub-namespaces a directive may nominate, as written after
+/// `std::`, in the list's order (06 §6.14.1), each with its names.
+pub const STD_SUB_NAMES: &[(&str, &[StdName])] = &[
+{sub_rows}
+];
+{subs}
 """
     OUT.write_text(text)
 
@@ -374,13 +463,13 @@ def main():
         missing = sorted(set(probed) - read_table())
         if missing:
             print(
-                f"{OUT} lacks {len(missing)} name(s) that {', '.join(sources)} declare(s) in std: "
+                f"{OUT} lacks {len(missing)} name(s) that {', '.join(sources)} declare(s) in std or its sub-namespaces: "
                 + " ".join(missing)
                 + "\nRegenerate it with tools/gen-std-names.py (with --merge for a GCC that is not local).",
                 file=sys.stderr,
             )
             sys.exit(1)
-        print(f"{OUT} has every name {', '.join(sources)} declare(s) in std ({len(probed)}).", file=sys.stderr)
+        print(f"{OUT} has every name {', '.join(sources)} declare(s) in std and its sub-namespaces ({len(probed)}).", file=sys.stderr)
         return
     compilers = args.compiler or default_compilers()
     table = probe_compilers(compilers, with_kinds=True)

@@ -18,6 +18,8 @@
 //! * [`spelling`]: how references to namespace-scope entities are written.
 //! * [`standard_headers`]: which generated `.cpp` files include a standard
 //!   header, where Textbook style writes its directive.
+//! * [`std_names`] and [`std_namespaces`]: the names the standard library
+//!   declares, and the standard namespaces a directive may nominate.
 //! * [`source_map`]: generated files and the map back to blocks.
 //!
 //! It performs no I/O and compiles for `wasm32-unknown-unknown`.
@@ -34,6 +36,7 @@ pub mod source_map;
 pub mod spelling;
 pub mod standard_headers;
 pub mod std_names;
+pub mod std_namespaces;
 pub mod text;
 pub mod types;
 
