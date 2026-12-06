@@ -3,13 +3,15 @@
 use b2c_ir::ids::SymbolId;
 use b2c_ir::sast::{
     AskMode, Block, CompoundOp, Expr, ExprKind, IfBranch, OutputStream, PrintSeparator, RangeDirection, Stmt,
-    StmtKind, VarDecl,
+    StmtKind, UsedNamespace, VarDecl,
 };
 use b2c_ir::types::Type;
 
 use super::scan::{self, MAX_DEPTH};
 use super::{Lowerer, int_literal, is_scalar, name_expr};
-use crate::cast::{AssignOp, BinOp, CExpr, CStmt, CStmtKind, CType, ForDecl, ForStep, IncOp, Init};
+use crate::cast::{
+    AssignOp, BinOp, CExpr, CNamespace, CStmt, CStmtKind, CType, CUsing, ForDecl, ForStep, IncOp, Init,
+};
 use crate::helpers::Helper;
 
 /// Whether an expression is the integer literal 1.
@@ -138,7 +140,43 @@ impl Lowerer<'_> {
             | StmtKind::WriteFile { .. }
             | StmtKind::StaticCheck { .. } => self.file_stmt(kind),
             StmtKind::Flip { .. } => self.global_stmt(kind),
+            StmtKind::UsingNamespace { namespace } => self.using_namespace(namespace),
         }
+    }
+
+    /// `using namespace N;` of a *use namespace … here* block, as the
+    /// analyser decided (`Spellings::regions`, 06 §6.14.3 rules 3 and 5):
+    /// nothing for one another source covers. A standard sub-namespace adds
+    /// its header either way (rule 6).
+    fn using_namespace(&mut self, namespace: &UsedNamespace) -> CStmtKind {
+        if let UsedNamespace::Standard(ns) = namespace
+            && let Some(header) = ns.header()
+        {
+            self.part_headers().insert(header);
+        }
+        let region = self
+            .at
+            .as_ref()
+            .and_then(|block| self.spellings.regions.get(block));
+        let Some(region) = region.filter(|region| region.written) else {
+            return CStmtKind::UsingNamespace(None);
+        };
+        let namespace = match namespace {
+            UsedNamespace::Standard(ns) => CNamespace::Standard(ns.path()),
+            UsedNamespace::User(id) => match self.symbols.get(id) {
+                Some(symbol) => CNamespace::User {
+                    global: region.global,
+                    name: symbol.name.clone(),
+                },
+                None => return CStmtKind::Error,
+            },
+        };
+        let short = region
+            .short
+            .as_ref()
+            .map(super::names::without_generated)
+            .unwrap_or_default();
+        CStmtKind::UsingNamespace(Some(CUsing { namespace, short }))
     }
 
     /// `int score = 0;`, `const auto x = …;` or `int x{};`.

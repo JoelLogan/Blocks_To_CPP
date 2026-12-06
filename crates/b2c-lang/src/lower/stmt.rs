@@ -152,6 +152,7 @@ impl Lowerer<'_> {
                 return self.file_statement(block);
             }
             "var.flip" => return self.global_statement(block),
+            "program.use_namespace_here" => return self.use_namespace_here(block),
             _ => return None,
         })
     }

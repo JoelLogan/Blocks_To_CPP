@@ -339,7 +339,7 @@ impl Flow<'_> {
                 false
             }
             StmtKind::Rethrow => false,
-            StmtKind::FallThrough | StmtKind::StaticCheck { .. } => true,
+            StmtKind::FallThrough | StmtKind::StaticCheck { .. } | StmtKind::UsingNamespace { .. } => true,
             StmtKind::FileLines {
                 path, body, failed, ..
             } => {
@@ -578,7 +578,8 @@ impl Flow<'_> {
                 | StmtKind::Break
                 | StmtKind::Continue
                 | StmtKind::Rethrow
-                | StmtKind::FallThrough => {}
+                | StmtKind::FallThrough
+                | StmtKind::UsingNamespace { .. } => {}
             }
         }
     }

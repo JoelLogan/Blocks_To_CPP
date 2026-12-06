@@ -152,7 +152,7 @@ pub(super) fn compile_and_run(
 }
 
 /// [`compile_and_run`] with the `-std=` option `flag`.
-fn compile_and_run_as(
+pub(super) fn compile_and_run_as(
     flag: &str,
     project: &GeneratedProject,
     compilers: &[std::path::PathBuf],

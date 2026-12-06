@@ -18,8 +18,9 @@
 //!   (block and function scopes); and
 //!   *use namespace* naming a namespace that is declared further down. Each
 //!   is built and run under C++17 and C++20 without a directive, with
-//!   Textbook style and with a *use namespace std in this file* block, and
-//!   prints the same output every time.
+//!   Textbook style, with a *use namespace std in this file* block and with
+//!   a *use namespace std here* block at the top of each function body of
+//!   that module (R9a), and prints the same output every time.
 //!
 //! Without g++ these tests do nothing, unless `B2C_REQUIRE_GXX` is set.
 
@@ -183,6 +184,10 @@ enum Directive {
     None,
     TextbookStyle,
     Block,
+    /// A *use namespace std here* block at the top of each function body
+    /// of the first module, where `Block` puts its block (R9a, W3's
+    /// package S).
+    Region,
 }
 
 /// One program of blocks and what it prints.
@@ -229,8 +234,53 @@ impl Case {
             },
             "modules": modules,
         });
-        with_textbook_style(&project, matches!(directive, Directive::TextbookStyle))
+        let project = with_textbook_style(&project, matches!(directive, Directive::TextbookStyle));
+        if matches!(directive, Directive::Region) {
+            open_std_in_each_body(&project)
+        } else {
+            project
+        }
     }
+}
+
+/// `project` with a *use namespace std here* block at the top of each
+/// function body of its first module.
+fn open_std_in_each_body(project: &Value) -> Value {
+    fn walk(value: &mut Value, made: &mut usize) {
+        match value {
+            Value::Object(map) => {
+                let function = matches!(
+                    map.get("type").and_then(Value::as_str),
+                    Some("program.main" | "func.define")
+                );
+                for child in map.values_mut() {
+                    walk(child, made);
+                }
+                if function {
+                    *made += 1;
+                    let block = json!({"id": format!("b_std_here_{made}"), "type": "program.use_namespace_here",
+                                       "v": 1, "fields": {"NS": "::std"}});
+                    let statements = map.entry("statements").or_insert_with(|| json!({}));
+                    let body = statements
+                        .as_object_mut()
+                        .unwrap()
+                        .entry("BODY")
+                        .or_insert_with(|| json!([]));
+                    body.as_array_mut().unwrap().insert(0, block);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    walk(item, made);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut project = project.clone();
+    let mut made = 0;
+    walk(&mut project["modules"][0], &mut made);
+    project
 }
 
 /// A value input of expression tokens.
@@ -687,7 +737,12 @@ fn the_lookup_cases_print_the_same_with_and_without_a_directive() {
         std::fs::write(run_data.path().join("exit_code.txt"), "0\n").unwrap();
         let data = RunData::read(run_data.path()).unwrap();
         for standard in ["c++17", "c++20"] {
-            for directive in [Directive::None, Directive::TextbookStyle, Directive::Block] {
+            for directive in [
+                Directive::None,
+                Directive::TextbookStyle,
+                Directive::Block,
+                Directive::Region,
+            ] {
                 let what = format!("{} ({standard}, {directive:?})", case.name);
                 let project = case.project(standard, directive);
                 let generated = match generate(&project, case.warnings) {

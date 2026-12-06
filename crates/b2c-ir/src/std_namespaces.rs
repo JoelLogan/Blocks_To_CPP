@@ -13,8 +13,9 @@
 use serde::Serialize;
 
 use crate::headers::Header;
+use crate::reserved_names::GLOBAL_NAMES;
 use crate::sast::CppStandard;
-use crate::std_names::{StdNameKind, std_name, std_sub_name};
+use crate::std_names::{STD_NAMES, STD_SUB_NAMES, StdName, StdNameKind, std_name, std_sub_name};
 
 /// A standard namespace a directive may nominate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -112,6 +113,29 @@ impl StdNamespace {
         };
         entry.filter(|entry| entry.since <= year).map(|entry| entry.kind)
     }
+
+    /// Every name it declares in a standard of the year `year`, sorted.
+    pub fn names(self, year: u8) -> impl Iterator<Item = &'static str> {
+        let table: &'static [StdName] = match self.sub() {
+            None => STD_NAMES,
+            Some(sub) => STD_SUB_NAMES
+                .iter()
+                .find(|(name, _)| *name == sub)
+                .map_or(&[], |(_, names)| names),
+        };
+        table
+            .iter()
+            .filter(move |entry| entry.since <= year)
+            .map(|entry| entry.name)
+    }
+}
+
+/// Whether the standard headers declare `name` in the global namespace too
+/// (`remove`, `abs`): a sub-namespace's name like that is never written
+/// short, since C's function of the name would join overload resolution
+/// (06 §6.14.5 rule 2).
+pub fn declared_globally(name: &str) -> bool {
+    GLOBAL_NAMES.binary_search(&name).is_ok()
 }
 
 #[cfg(test)]
@@ -158,5 +182,10 @@ mod tests {
         assert!(StdNamespace::Numbers.declares("pi", 17).is_none());
         assert!(StdNamespace::Ranges.declares("sort", 20).is_some());
         assert!(StdNamespace::Views.declares("iota", 20).is_some());
+        assert!(StdNamespace::Chrono.names(17).any(|name| name == "seconds"));
+        assert!(StdNamespace::Std.names(17).any(|name| name == "cout"));
+        assert_eq!(StdNamespace::Numbers.names(17).count(), 0);
+        assert!(declared_globally("remove") && declared_globally("abs"));
+        assert!(!declared_globally("seconds"));
     }
 }

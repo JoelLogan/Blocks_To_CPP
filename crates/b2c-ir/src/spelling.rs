@@ -18,12 +18,19 @@
 //! entities and [`Spelling::Full`] for standard names, which is exactly what
 //! code generation printed before namespaces existed, so an empty table
 //! changes no output.
+//!
+//! A *use namespace … here* block opens a region from its place to the end
+//! of its statement list (06 §6.14.1): the references inside it are spelled
+//! with its namespace nominated too, and [`Spellings::regions`] says whether
+//! its directive is written and which standard names are written short in
+//! it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
 use crate::ids::{BlockId, ModuleId, SymbolId};
+use crate::std_namespaces::StdNamespace;
 
 /// How one reference is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize)]
@@ -58,9 +65,52 @@ pub struct Spellings {
     /// For each module, the standard names its `.cpp` writes short
     /// (`cout` for `std::cout`), under a directive (06 §6.14.5).
     pub short_standard: BTreeMap<ModuleId, BTreeSet<String>>,
+    /// For each module whose file directives nominate standard
+    /// sub-namespaces, the names of each that its `.cpp` writes without
+    /// their namespace (`seconds` for `std::chrono::seconds`) after the
+    /// directives (06 §6.14.5).
+    pub short_sub: BTreeMap<ModuleId, BTreeMap<StdNamespace, BTreeSet<String>>>,
     /// The directives of each module's `.cpp` (06 §6.14.3); a module
     /// without directives is not listed.
     pub directives: BTreeMap<ModuleId, Directives>,
+    /// The *use namespace … here* blocks, by block: whether each writes its
+    /// directive and how standard names are written in its region (06
+    /// §6.14.3 rules 3 and 5, §6.14.5).
+    pub regions: BTreeMap<BlockId, Region>,
+}
+
+/// What a *use namespace … here* block writes (06 §6.14.3 rule 3).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Region {
+    /// Whether it writes `using namespace N;` at its place: false when
+    /// another source already nominates the namespace there, or the block
+    /// is inside it (`B2C-I0523`, rule 5).
+    pub written: bool,
+    /// For a user namespace whose name an enclosing user namespace also
+    /// declares as a namespace: the directive names it from the global
+    /// namespace (`using namespace ::geo;`).
+    pub global: bool,
+    /// The standard names written short from its place to the end of its
+    /// statement list, for every standard namespace nominated there; `None`
+    /// when it writes nothing, so the names are written as before it.
+    pub short: Option<ShortNames>,
+}
+
+/// The standard names a region writes short (06 §6.14.5).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ShortNames {
+    /// The names of `std` written without `std::` (`cout`).
+    pub std: BTreeSet<String>,
+    /// For each nominated standard sub-namespace, its names written without
+    /// it (`seconds` for `std::chrono::seconds`).
+    pub sub: BTreeMap<StdNamespace, BTreeSet<String>>,
+}
+
+impl ShortNames {
+    /// Whether no name is written short.
+    pub fn is_empty(&self) -> bool {
+        self.std.is_empty() && self.sub.values().all(BTreeSet::is_empty)
+    }
 }
 
 /// The `using namespace` directives of one module's `.cpp`, which code
@@ -80,9 +130,24 @@ pub struct Directives {
     /// for each (`Item::namespace`), sorted by name, each with the block
     /// whose directive is in effect.
     pub user: Vec<(SymbolId, BlockId)>,
-    /// The user namespaces in `user` that no header the `.cpp` includes
-    /// declares: each is first declared empty (`namespace geo {}`), sorted
-    /// by name.
+    /// The standard sub-namespaces nominated for the whole file by *use
+    /// namespace … in this file* blocks, in the list's order (06 §6.14.3
+    /// rule 2), each with the block whose directive is in effect. Each adds
+    /// its header (rule 6), which counts as a standard header the `.cpp`
+    /// includes ([`Directives::standard_header`]).
+    pub sub: Vec<(StdNamespace, BlockId)>,
+    /// The user namespaces that only *use namespace … here* blocks name, by
+    /// the symbol that stands for each, sorted by name, each with the one
+    /// of those blocks with the smallest ID that writes its directive: they
+    /// are declared as `user`'s are (rule 2).
+    pub here: Vec<(SymbolId, BlockId)>,
+    /// Whether a *use namespace std here* block writes `using namespace
+    /// std;` in a function of the `.cpp`; with no standard header, the file
+    /// then includes `<cstddef>`, as for a file block (rule 2).
+    pub std_here: bool,
+    /// The user namespaces in `user` and `here` that no header the `.cpp`
+    /// includes declares: each is first declared empty (`namespace geo
+    /// {}`), sorted by name.
     pub declare_empty: Vec<SymbolId>,
 }
 
@@ -100,9 +165,16 @@ pub enum DirectiveSource {
 }
 
 impl Directives {
-    /// Whether the `.cpp` has no directive.
+    /// Whether the `.cpp` has no file directive.
     pub fn is_empty(&self) -> bool {
-        self.std.is_none() && self.user.is_empty()
+        self.std.is_none() && self.user.is_empty() && self.sub.is_empty()
+    }
+
+    /// Whether the `.cpp` writes nothing for the directives, at file scope
+    /// or in a function: no file directive, no namespace declared empty and
+    /// no `<cstddef>` for a statement directive.
+    pub fn writes_nothing(&self) -> bool {
+        self.is_empty() && self.declare_empty.is_empty() && !self.std_here
     }
 }
 
@@ -135,7 +207,13 @@ impl Spellings {
     pub fn is_empty(&self) -> bool {
         self.references.is_empty()
             && self.short_standard.values().all(BTreeSet::is_empty)
-            && self.directives.values().all(Directives::is_empty)
+            && self
+                .short_sub
+                .values()
+                .flat_map(BTreeMap::values)
+                .all(BTreeSet::is_empty)
+            && self.directives.values().all(Directives::writes_nothing)
+            && self.regions.values().all(|region| !region.written)
     }
 }
 

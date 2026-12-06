@@ -75,7 +75,8 @@ fn walk_stmt(stmt: &Stmt, visitor: &mut impl Visitor, depth: usize) -> bool {
         | StmtKind::Continue
         | StmtKind::Rethrow
         | StmtKind::FallThrough
-        | StmtKind::Flip { .. } => true,
+        | StmtKind::Flip { .. }
+        | StmtKind::UsingNamespace { .. } => true,
         StmtKind::Return { value } => walk_opt(value.as_ref(), visitor, next),
         StmtKind::Exit { code, .. } => walk_opt(code.as_ref(), visitor, next),
         StmtKind::Eval { expr } => walk_expr(expr, visitor, next),

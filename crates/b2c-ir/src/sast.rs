@@ -508,6 +508,26 @@ pub enum StmtKind {
         /// The message shown when it fails.
         message: StrLit,
     },
+    /// `using namespace N;` (*use namespace … here*, w3-modules.md §1.4,
+    /// 06 §6.14.3 rule 3): from here to the end of the statement list, a
+    /// region that nominates the namespace. Whether the line is written
+    /// (`B2C-I0523` when another source already covers it) and how names are
+    /// spelled in the region are in `Program::spellings`.
+    UsingNamespace {
+        /// The namespace it nominates.
+        namespace: UsedNamespace,
+    },
+}
+
+/// The namespace a *use namespace* block nominates (06 §6.14.3 rule 6).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UsedNamespace {
+    /// `std` or one of its sub-namespaces of the closed list.
+    Standard(crate::std_namespaces::StdNamespace),
+    /// A top-level user namespace, by the symbol that stands for it
+    /// (`Item::namespace`).
+    User(SymbolId),
 }
 
 /// One `case` of a [`StmtKind::Switch`].

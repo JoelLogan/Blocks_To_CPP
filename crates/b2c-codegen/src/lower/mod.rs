@@ -29,6 +29,8 @@ mod globals;
 pub(crate) mod names;
 #[cfg(test)]
 mod namespace_tests;
+#[cfg(test)]
+mod region_tests;
 mod scan;
 mod stmt;
 #[cfg(test)]

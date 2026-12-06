@@ -322,6 +322,8 @@ pub(crate) const AFTER_M2: &[&str] = &[
     // W3's package N1: the namespace blocks (w3-modules.md §5.1).
     "program.namespace",
     "program.use_namespace",
+    // R9a, the namespace part of W3's package S (w3-modules.md §5.2).
+    "program.use_namespace_here",
 ];
 
 /// Whether `block_type` came after M2 ([`AFTER_M2`]).

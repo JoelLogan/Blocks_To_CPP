@@ -3111,6 +3111,14 @@
                   "statements": {
                     "BODY": [
                       {
+                        "id": "b_use_here",
+                        "type": "program.use_namespace_here",
+                        "v": 1,
+                        "fields": {
+                          "NS": "::std::this_thread"
+                        }
+                      },
+                      {
                         "id": "b141",
                         "type": "control.wait",
                         "v": 1,

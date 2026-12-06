@@ -22,13 +22,15 @@ use std::collections::BTreeSet;
 use b2c_ir::headers::Header;
 use b2c_ir::sast::Origin;
 use b2c_ir::source_map::MappedRange;
+use b2c_ir::spelling::ShortNames;
+use b2c_ir::std_namespaces::StdNamespace;
 use b2c_ir::text::{Comment, FileStem, Ident};
 
 use crate::CodegenOptions;
 use crate::cast::{
     BinOp, BindingStyle, CBlock, CCase, CCatch, CEnum, CExpr, CExprKind, CFunction, CGenerated, CGlobal,
-    CName, CParam, CStmt, CStmtKind, CStruct, CType, CTypeDef, Callee, ForStep, Generated, GeneratedParam,
-    Init, ParamStyle, Qualifier, RangeBinding,
+    CName, CNamespace, CParam, CStmt, CStmtKind, CStruct, CType, CTypeDef, Callee, ForStep, Generated,
+    GeneratedParam, Init, ParamStyle, Qualifier, RangeBinding,
 };
 use crate::helpers::{self, Helper};
 use crate::lower::{CDecl, LoweredModule, Placed, Region};
@@ -176,14 +178,18 @@ pub(crate) struct Directives {
     /// The block that writes `using namespace std;` (none for Textbook
     /// style).
     pub(crate) std_origin: Option<Origin>,
+    /// `using namespace std::chrono;` for each standard sub-namespace, in
+    /// the list's order, with its block; each adds its header.
+    pub(crate) sub: Vec<(StdNamespace, Origin)>,
     /// `using namespace geo;` for each user namespace, sorted by name, with
     /// its block.
     pub(crate) user: Vec<(Ident, Origin)>,
     /// Whether `#include <cstddef>` is added so that `std` is declared: a
-    /// block nominates it in a file with no standard header.
+    /// block, in the file or in a function, nominates it in a file with no
+    /// standard header.
     pub(crate) cstddef: bool,
-    /// The standard names written without `std::` after the directives.
-    pub(crate) short_standard: BTreeSet<String>,
+    /// The standard names written short after the directives.
+    pub(crate) short: ShortNames,
 }
 
 #[cfg(test)]
@@ -242,6 +248,7 @@ pub(crate) fn source_file(
     if plan.directives.cstddef {
         headers.extend(Header::standard("<cstddef>"));
     }
+    headers.extend(plan.directives.sub.iter().filter_map(|(ns, _)| ns.header()));
     includes(&mut p, &headers);
     project_includes(&mut p, &plan.source_includes, !inline && !helpers_used.is_empty());
     if inline && !helpers_used.is_empty() {
@@ -509,7 +516,7 @@ impl Emitter {
                 self.p.newline();
             }
         }
-        if !lines.std && lines.user.is_empty() {
+        if !lines.std && lines.sub.is_empty() && lines.user.is_empty() {
             return;
         }
         if multi_module {
@@ -527,6 +534,12 @@ impl Emitter {
             }
             self.p.newline();
         }
+        for (ns, origin) in &lines.sub {
+            let start = self.p.position();
+            self.using_standard(*ns);
+            self.p.map(start, origin);
+            self.p.newline();
+        }
         for (name, origin) in &lines.user {
             let start = self.p.position();
             self.p.fixed("using namespace ");
@@ -535,9 +548,16 @@ impl Emitter {
             self.p.map(start, origin);
             self.p.newline();
         }
-        if lines.std {
-            self.p.write_standard_short(lines.short_standard.clone());
+        if lines.std || !lines.sub.is_empty() {
+            self.p.write_standard_short(lines.short.clone());
         }
+    }
+
+    /// `using namespace std::chrono;`, the namespace in full.
+    fn using_standard(&mut self, ns: StdNamespace) {
+        self.p.fixed_in_full("using namespace ");
+        self.p.fixed_in_full(ns.path());
+        self.p.fixed_in_full(";");
     }
 
     /// The length in bytes of an expression printed on one line here.
@@ -1017,14 +1037,34 @@ impl Emitter {
         self.p.newline();
     }
 
-    /// `{`, the statements one level deeper, `}`.
+    /// `{`, the statements one level deeper, `}`. A statement directive's
+    /// short names end with the block (06 §6.14.1), and a statement that
+    /// writes no code leaves only its comment.
     fn block(&mut self, block: &CBlock) {
         self.p.fixed("{");
         self.p.newline();
         self.p.indent();
+        let directive = block
+            .stmts
+            .iter()
+            .any(|stmt| matches!(stmt.kind, CStmtKind::UsingNamespace(Some(_))));
+        let outer = directive.then(|| self.p.standard_short().clone());
         for stmt in &block.stmts {
+            if stmt.kind.writes_nothing() {
+                if let Some(comment) = &stmt.comment {
+                    let start = self.p.position();
+                    self.p.comment(comment);
+                    if let Some(origin) = &stmt.origin {
+                        self.p.map(start, origin);
+                    }
+                }
+                continue;
+            }
             self.stmt(stmt);
             self.p.newline();
+        }
+        if let Some(outer) = outer {
+            self.p.write_standard_short(outer);
         }
         self.p.dedent();
         self.p.fixed("}");
@@ -1178,6 +1218,27 @@ impl Emitter {
             }
             CStmtKind::Block(block) => self.block(block),
             CStmtKind::Error => self.p.fixed("/* error */;"),
+            CStmtKind::UsingNamespace(directive) => {
+                if let Some(directive) = directive {
+                    match &directive.namespace {
+                        CNamespace::Standard(path) => {
+                            self.p.fixed_in_full("using namespace ");
+                            self.p.fixed_in_full(path);
+                            self.p.fixed_in_full(";");
+                        }
+                        CNamespace::User { global, name } => {
+                            self.p.fixed(if *global {
+                                "using namespace ::"
+                            } else {
+                                "using namespace "
+                            });
+                            self.p.ident(name);
+                            self.p.fixed(";");
+                        }
+                    }
+                    self.p.write_standard_short(directive.short.clone());
+                }
+            }
         }
     }
 

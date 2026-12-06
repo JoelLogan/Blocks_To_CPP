@@ -3274,6 +3274,32 @@
       "extra": []
     },
     {
+      "id": "program.use_namespace_here",
+      "version": 1,
+      "category": "program",
+      "shape": "statement",
+      "output": null,
+      "label": {
+        "friendly": "use namespace %NS here",
+        "cpp": "using namespace %NS;"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Lets the blocks after this one, to the end of the blocks it is in, name what a namespace holds without writing the namespace's name in front, as textbooks write cout for std::cout. The blocks before it and other functions keep the full names.",
+      "field": [
+        {
+          "name": "NS",
+          "kind": "namespace",
+          "options": [],
+          "types": [],
+          "default": "::std"
+        }
+      ],
+      "input": [],
+      "statement": [],
+      "extra": []
+    },
+    {
       "id": "text.as_text",
       "version": 1,
       "category": "text",
@@ -4808,6 +4834,11 @@
           },
           {
             "block": "program.use_namespace",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "program.use_namespace_here",
             "label": null,
             "preset": null
           },

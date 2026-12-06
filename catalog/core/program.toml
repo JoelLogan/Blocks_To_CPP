@@ -99,6 +99,27 @@ name = "NS"
 kind = "namespace"
 default = "::std"
 
+# R9a, the namespace part of W3's package S (catalog 1.3.0,
+# docs/plans/m3-contracts/w3-modules.md §1.4, §5.2 S): *use namespace …
+# here* is a statement that nominates a namespace from its place to the end
+# of its statement list, a region (06 §6.14.1, §6.14.3 rule 3). Its field
+# stores a namespace as *use namespace … in this file*'s does: "::std", a
+# standard sub-namespace such as "::std::chrono", or a top-level user
+# namespace's symbol ID.
+[[block]]
+id = "program.use_namespace_here"
+version = 1
+category = "program"
+shape = "statement"
+label = { friendly = "use namespace %NS here", cpp = "using namespace %NS;" }
+lowering = "builtin"
+help = "Lets the blocks after this one, to the end of the blocks it is in, name what a namespace holds without writing the namespace's name in front, as textbooks write cout for std::cout. The blocks before it and other functions keep the full names."
+
+[[block.field]]
+name = "NS"
+kind = "namespace"
+default = "::std"
+
 [[block]]
 id = "program.check"
 version = 1

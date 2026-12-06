@@ -125,7 +125,8 @@ fn nodes(program: &Program) -> (Vec<&Stmt>, Vec<&Expr>) {
                 | StmtKind::Continue
                 | StmtKind::Rethrow
                 | StmtKind::FallThrough
-                | StmtKind::Flip { .. } => {}
+                | StmtKind::Flip { .. }
+                | StmtKind::UsingNamespace { .. } => {}
                 // W2's statements (w2.md §2.13).
                 StmtKind::Switch {
                     value,

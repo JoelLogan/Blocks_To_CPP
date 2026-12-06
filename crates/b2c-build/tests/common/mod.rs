@@ -231,15 +231,17 @@ pub(crate) fn standard_includes(
 
 /// Checks Textbook style's directive against the generated files (06
 /// §6.14.3 rule 2, w3-modules.md §1.4): the analyser's answer to which
-/// `.cpp` files include a standard header (`b2c_ir::standard_headers`) is
-/// what their `#include` lines say; with `textbook`, a `.cpp` holds
+/// `.cpp` files include a standard header (`b2c_ir::standard_headers`, and
+/// the header of a standard sub-namespace a file block names) is what
+/// their `#include` lines say; with `textbook`, a `.cpp` holds
 /// Textbook style's `using namespace std;` exactly when it includes a
 /// standard header, not counting the `<cstddef>` a *use namespace std*
 /// block adds to a file with none; and the analysis nominates `std` from
 /// the setting (`DirectiveSource::Setting`) in exactly those files, so the
 /// spellings, `B2C-E0215` and `B2C-I0523` follow the directive code
 /// generation writes. A `.cpp` holds `using namespace std;` at all only
-/// when Textbook style or a block writes it.
+/// when Textbook style or a block writes it, in the file or (*use namespace
+/// std here*) in a function.
 pub(crate) fn textbook_directives(
     program: &b2c_ir::sast::Program,
     generated: &b2c_ir::source_map::GeneratedProject,
@@ -262,17 +264,18 @@ pub(crate) fn textbook_directives(
             problems.push(format!("{path} is missing"));
             continue;
         };
-        let source = program
-            .spellings
-            .directives
-            .get(&files.module)
-            .and_then(|directives| directives.std.clone());
-        let block = matches!(source, Some(DirectiveSource::Block(_)));
+        let directives = program.spellings.directives.get(&files.module);
+        let source = directives.and_then(|directives| directives.std.clone());
+        // A *use namespace std here* block writes the line in a function.
+        let here = directives.is_some_and(|directives| directives.std_here);
+        let block = matches!(source, Some(DirectiveSource::Block(_))) || here;
         // The `<cstddef>` a block adds to a file with no standard header does
-        // not count.
+        // not count; the header of a standard sub-namespace a file block
+        // names does, which the analyser adds to what the Semantic AST needs.
         let standard = includes.iter().any(|header| !block || header != "<cstddef>");
+        let sub = directives.is_some_and(|directives| !directives.sub.is_empty());
         let setting = source == Some(DirectiveSource::Setting);
-        if headers.source(&program.layout, m) != standard {
+        if (headers.source(&program.layout, m) || sub) != standard {
             problems.push(format!(
                 "{path}: includes a standard header: {standard} ({includes:?}), yet `StandardHeaders` says {}",
                 !standard
@@ -299,4 +302,77 @@ pub(crate) fn textbook_directives(
     } else {
         Err(problems.join("\n"))
     }
+}
+
+/// The value of each standard namespace a *use namespace* block may name
+/// in a project for `standard` (`c++17`, `c++20`, …): `std` and its
+/// sub-namespaces, from C++20 with `std::numbers`, `std::ranges` and
+/// `std::views` (06 §6.14.1, §6.14.3 rule 6).
+pub(crate) fn nominable_namespaces(standard: &str) -> Vec<&'static str> {
+    let mut values = vec![
+        "::std",
+        "::std::chrono",
+        "::std::this_thread",
+        "::std::filesystem",
+    ];
+    if standard != "c++17" {
+        values.extend(["::std::numbers", "::std::ranges", "::std::views"]);
+    }
+    values
+}
+
+/// `project` with each standard namespace `standard` has opened by a *use
+/// namespace … here* block at the top of each function body, `main`'s
+/// among them, at any depth of namespaces (06 §6.14.13, the differential
+/// test of R9a, W3's package S).
+pub(crate) fn open_every_namespace(project: &serde_json::Value, standard: &str) -> serde_json::Value {
+    fn walk(value: &mut serde_json::Value, values: &[&str], made: &mut usize) {
+        match value {
+            serde_json::Value::Object(map) => {
+                let function = matches!(
+                    map.get("type").and_then(serde_json::Value::as_str),
+                    Some("program.main" | "func.define")
+                );
+                for child in map.values_mut() {
+                    walk(child, values, made);
+                }
+                if function {
+                    let statements = map.entry("statements").or_insert_with(|| serde_json::json!({}));
+                    let body = statements
+                        .as_object_mut()
+                        .unwrap()
+                        .entry("BODY")
+                        .or_insert_with(|| serde_json::json!([]));
+                    let opened: Vec<serde_json::Value> = values
+                        .iter()
+                        .map(|value| {
+                            *made += 1;
+                            serde_json::json!({
+                                "id": format!("b_region_{made}"),
+                                "type": "program.use_namespace_here",
+                                "v": 1,
+                                "fields": {"NS": value},
+                            })
+                        })
+                        .collect();
+                    let list = body.as_array_mut().unwrap();
+                    list.splice(0..0, opened);
+                }
+            }
+            serde_json::Value::Array(items) => {
+                for item in items {
+                    walk(item, values, made);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut project = project.clone();
+    let mut made = 0;
+    walk(
+        &mut project["modules"],
+        &nominable_namespaces(standard),
+        &mut made,
+    );
+    project
 }

@@ -249,6 +249,7 @@ pub(crate) fn is_statement_type(block_type: &str) -> bool {
             | "func.return"
             | "program.exit"
             | "program.check"
+            | "program.use_namespace_here"
             | "coll.add"
             | "coll.set_item"
             | "coll.for_each"

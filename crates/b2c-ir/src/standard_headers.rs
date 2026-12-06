@@ -24,6 +24,11 @@
 //! function's body), since a header prints only the declarations of the
 //! items its module shares. The tests of `b2c-codegen` and `b2c-build`
 //! check the answer against the files code generation writes.
+//!
+//! A *use namespace* block that names a standard sub-namespace
+//! (`std::chrono`, `std::filesystem`, …) adds that namespace's header,
+//! whether or not its directive is written (06 §6.14.3 rule 6), and that
+//! header counts as a standard header the `.cpp` includes.
 
 use std::collections::BTreeSet;
 
@@ -31,7 +36,7 @@ use crate::ids::{ModuleId, SymbolId};
 use crate::layout::Layout;
 use crate::sast::{
     AskMode, Block, CollectionChange, CppStandard, Expr, ExprKind, Item, ItemKind, Module, Stmt, StmtKind,
-    Symbol, SymbolKind, SymbolTable, TextOp,
+    Symbol, SymbolKind, SymbolTable, TextOp, UsedNamespace,
 };
 use crate::types::{LibType, Type};
 
@@ -303,7 +308,8 @@ impl Visitor<'_> {
             | StmtKind::Continue
             | StmtKind::Rethrow
             | StmtKind::FallThrough
-            | StmtKind::Flip { .. } => {}
+            | StmtKind::Flip { .. }
+            | StmtKind::UsingNamespace { .. } => {}
         }
     }
 }
@@ -572,6 +578,14 @@ impl Walk<'_> {
             | StmtKind::OpenFile { file, .. }
             | StmtKind::WriteFile { file, .. } => self.variable(file).is_some(),
             StmtKind::StaticCheck { cond, .. } => self.expr(cond, d),
+            // A standard sub-namespace adds its header, whether or not its
+            // directive is written (06 §6.14.3 rule 6); `std` adds none (a
+            // file with no standard header gets `<cstddef>`, which does not
+            // count), and a user namespace none either.
+            StmtKind::UsingNamespace { namespace } => match namespace {
+                UsedNamespace::Standard(ns) => ns.header().is_some(),
+                UsedNamespace::User(_) => false,
+            },
         }
     }
 

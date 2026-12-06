@@ -92,8 +92,9 @@ pub(crate) fn generate_checked(program: &Program, options: &CodegenOptions) -> G
 /// Checks `b2c_ir::standard_headers` against the generated files: the
 /// `.cpp` of a module includes a standard header, itself, through
 /// `b2c_support.hpp` or through a project header, directly or not (06
-/// §6.14.3 rule 2), exactly when it says so, not counting the `<cstddef>`
-/// a *use namespace std* block adds to a file with none. The analyser
+/// §6.14.3 rule 2), exactly when it says so or a file block names a
+/// standard sub-namespace, not counting the `<cstddef>` a *use namespace
+/// std* block adds to a file with none. The analyser
 /// counts `std` as nominated by Textbook style, and code generation writes
 /// its directive, by that answer, so a disagreement between the two would
 /// show here.
@@ -135,12 +136,15 @@ pub(crate) fn assert_standard_headers(program: &Program, project: &GeneratedProj
             }
         }
         let directives = program.spellings.directives.get(&files.module);
-        let block = directives.is_some_and(|found| matches!(found.std, Some(DirectiveSource::Block(_))));
+        let block = directives
+            .is_some_and(|found| matches!(found.std, Some(DirectiveSource::Block(_))) || found.std_here);
         // The `<cstddef>` a block adds to a file with no standard header does
-        // not count.
+        // not count; the header of a standard sub-namespace a file block
+        // names does, which the analyser adds to what the Semantic AST needs.
         let standard = includes.iter().any(|header| !block || header != "<cstddef>");
+        let sub = directives.is_some_and(|found| !found.sub.is_empty());
         assert_eq!(
-            headers.source(layout, m),
+            headers.source(layout, m) || sub,
             standard,
             "{}.cpp includes {includes:?}",
             files.stem.as_str()

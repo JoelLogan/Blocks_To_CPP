@@ -77,7 +77,7 @@ use b2c_ir::ids::{ModuleId, SymbolId};
 use b2c_ir::layout::Layout;
 use b2c_ir::sast::{ItemKind, Origin, Program, SymbolKind};
 use b2c_ir::source_map::{FileKind, FileMap, GeneratedFile, GeneratedProject, SourceMap};
-use b2c_ir::spelling::DirectiveSource;
+use b2c_ir::spelling::{DirectiveSource, ShortNames};
 use b2c_ir::text::{FileStem, Ident};
 
 /// The source-map format version this crate writes.
@@ -234,8 +234,9 @@ pub fn generate_with_report(program: &Program, options: &CodegenOptions) -> Gene
 /// Textbook style's `using namespace std;` only for a file that includes a
 /// standard header, where it counts `std` as nominated
 /// (`Directives::standard_header`, 06 §6.14.3 rule 2), so code generation
-/// writes it exactly where the analysis spelled names for it; a block's
-/// comes with `<cstddef>` when the file includes none.
+/// writes it exactly where the analysis spelled names for it; a block's,
+/// in the file or in a function, comes with `<cstddef>` when the file
+/// includes none.
 fn directives(program: &Program, module: &ModuleId) -> emit::Directives {
     let Some(found) = program.spellings.directives.get(module) else {
         return emit::Directives::default();
@@ -259,21 +260,24 @@ fn directives(program: &Program, module: &ModuleId) -> emit::Directives {
             let block = found
                 .user
                 .iter()
+                .chain(&found.here)
                 .find(|(user, _)| user == id)
                 .map(|(_, block)| origin(block));
             Some((name(id)?, block))
         })
         .collect();
+    let block_std = matches!(found.std, Some(DirectiveSource::Block(_))) || found.std_here;
     emit::Directives {
         declare_empty,
-        cstddef: !found.standard_header && matches!(found.std, Some(DirectiveSource::Block(_))),
-        short_standard: if std {
-            lower::names::short_standard(program, module)
+        cstddef: !found.standard_header && block_std,
+        short: if std || !found.sub.is_empty() {
+            lower::names::short_names(program, module)
         } else {
-            BTreeSet::new()
+            ShortNames::default()
         },
         std,
         std_origin,
+        sub: found.sub.iter().map(|(ns, block)| (*ns, origin(block))).collect(),
         user,
     }
 }

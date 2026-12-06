@@ -181,13 +181,17 @@ pub(crate) const NAMESPACE_IN_USE: &str = "B2C-I0523";
 
 // --- Generating C++ (E07xx), reported by the analyser ----------------------
 //
-// None. `B2C-E0703`, a block that needs a newer standard than the project's
-// and has no older form (none of the core catalog's: *format … with* has
-// one, 03 §3.7.4), is the catalog stage's (`b2c-catalog`, from the
-// catalog's `requires`, w4-editor-tools.md §6.1); a C++20 standard
-// sub-namespace (`std::ranges`, `std::views`, `std::numbers`, 06 §6.14.3)
-// will be reported the same way when *use namespace* offers them (M4). It is
-// documented in `generator.md` beside `B2C-E0701` and `B2C-E0702`.
+// Documented in `generator.md` beside `B2C-E0701` and `B2C-E0702`. A block
+// that needs a newer standard than the project's and has no older form is
+// the catalog stage's `B2C-E0703` (`b2c-catalog`, from the catalog's
+// `requires`, w4-editor-tools.md §6.1; none of the core catalog's: *format
+// … with* has one, 03 §3.7.4); the analyser reports it for a namespace
+// field's value, which the catalog cannot see.
+
+/// A *use namespace* block naming a standard sub-namespace newer than the
+/// project's standard: `std::numbers`, `std::ranges` or `std::views` in
+/// C++17 (06 §6.14.3 rule 6).
+pub(crate) const NEWER_STANDARD: &str = "B2C-E0703";
 
 #[cfg(test)]
 pub(crate) const ALL: &[&str] = &[
@@ -261,6 +265,7 @@ pub(crate) const ALL: &[&str] = &[
     COMMENT_DROPPED,
     BAD_STEP,
     NAMESPACE_IN_USE,
+    NEWER_STANDARD,
 ];
 
 #[cfg(test)]
@@ -272,7 +277,7 @@ mod tests {
     const REFERENCE: &str = include_str!("../../../docs/reference/diagnostics/analyser.md");
     /// The reference of the codes of generating C++ (`B2C-E07xx`), which the
     /// analyser reports too when it can tell before generating
-    /// (`B2C-E0703`, from the catalog stage). Read when the test runs, so that the WebAssembly
+    /// (`B2C-E0703`). Read when the test runs, so that the WebAssembly
     /// core's build inputs need not list it.
     fn generator_reference() -> String {
         let path = concat!(

@@ -15,6 +15,7 @@ use std::collections::BTreeSet;
 
 use b2c_ir::headers::Header;
 use b2c_ir::sast::{Origin, SymbolKind, SymbolTable};
+use b2c_ir::spelling::ShortNames;
 use b2c_ir::text::{CharLit, Comment, Ident, NumLit, StrLit};
 use b2c_ir::types::{LibType, Type};
 
@@ -978,6 +979,42 @@ pub(crate) enum CStmtKind {
     Block(CBlock),
     /// `/* error */;`: a statement that could not be generated.
     Error,
+    /// `using namespace N;` of a *use namespace … here* block (06 §6.14.3
+    /// rule 3), `None` for one that writes nothing (`B2C-I0523`).
+    UsingNamespace(Option<CUsing>),
+}
+
+impl CStmtKind {
+    /// Whether the statement writes no code: a *use namespace … here*
+    /// block that another source covers.
+    pub(crate) fn writes_nothing(&self) -> bool {
+        matches!(self, CStmtKind::UsingNamespace(None))
+    }
+}
+
+/// A statement directive: the namespace it names and the standard names
+/// written short from it to the end of its statement list (06 §6.14.5).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct CUsing {
+    /// The namespace, as the directive writes it.
+    pub(crate) namespace: CNamespace,
+    /// The standard names its region writes short.
+    pub(crate) short: ShortNames,
+}
+
+/// The namespace a directive names.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum CNamespace {
+    /// A standard namespace, written in full (`std::chrono`).
+    Standard(&'static str),
+    /// A top-level user namespace, from the global namespace (`::geo`)
+    /// when an enclosing namespace has one of its name.
+    User {
+        /// Whether `::` comes first.
+        global: bool,
+        /// Its name.
+        name: Ident,
+    },
 }
 
 /// What a range-`for` binds each item to: `const auto& x`, or the structured

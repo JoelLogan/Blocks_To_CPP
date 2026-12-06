@@ -79,7 +79,8 @@ pub(crate) fn parts(stmt: &Stmt) -> (Vec<&Expr>, Vec<&Block>) {
         | StmtKind::Continue
         | StmtKind::Rethrow
         | StmtKind::FallThrough
-        | StmtKind::Flip { .. } => (Vec::new(), Vec::new()),
+        | StmtKind::Flip { .. }
+        | StmtKind::UsingNamespace { .. } => (Vec::new(), Vec::new()),
         StmtKind::Return { value } => (value.iter().collect(), Vec::new()),
         StmtKind::Exit { code, .. } => (code.iter().collect(), Vec::new()),
         StmtKind::Eval { expr } => (vec![expr], Vec::new()),

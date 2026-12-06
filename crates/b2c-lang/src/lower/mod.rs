@@ -331,6 +331,9 @@ struct Lowerer<'d> {
     /// scopes of the lookup model (06 §6.14.2), which writes them `::name`
     /// or `geo::name` (`lookup.rs`).
     hidden: BTreeSet<(BlockId, SymbolId)>,
+    /// Whether a *use namespace … here* block was lowered, which opens a
+    /// region for the lookup model (`lookup.rs`).
+    statement_directives: bool,
 }
 
 /// A field part.
@@ -493,6 +496,7 @@ impl<'d> Lowerer<'d> {
             namespaces: namespaces::Namespaces::default(),
             use_blocks: BTreeMap::new(),
             hidden: BTreeSet::new(),
+            statement_directives: false,
         }
     }
 

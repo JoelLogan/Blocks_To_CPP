@@ -3,8 +3,9 @@
 //! the `using namespace` directives of each module's `.cpp`, and the
 //! problems they cause.
 //!
-//! * **Directives.** A *use namespace … in this file* block nominates `std`
-//!   or a top-level user namespace for its module's `.cpp`; *Textbook
+//! * **Directives.** A *use namespace … in this file* block nominates `std`,
+//!   a standard sub-namespace (`std::chrono`, which adds its header) or a
+//!   top-level user namespace for its module's `.cpp`; *Textbook
 //!   style* nominates `std` in each `.cpp` that includes a standard header,
 //!   itself, through `b2c_support.hpp` or through a project header (06
 //!   §6.14.3 rule 2), which is where it writes its directive
@@ -12,8 +13,16 @@
 //!   for code generation). A block
 //!   that another source already covers is `B2C-I0523`; a namespace that is
 //!   gone `B2C-E0201`, a nested one or something else `B2C-E0207`, one the
-//!   file cannot see `B2C-E0203`. Naming a namespace whose members only
-//!   another module's header declares adds that header.
+//!   file cannot see `B2C-E0203`, a C++20 sub-namespace in C++17
+//!   `B2C-E0703`. Naming a namespace whose members only another module's
+//!   header declares adds that header.
+//! * **Regions.** A *use namespace … here* block nominates its namespace
+//!   from its place to the end of its statement list (06 §6.14.1, §6.14.3
+//!   rule 3): the references there are spelled with it nominated too, and
+//!   the standard names it covers written short there. It is redundant
+//!   (`B2C-I0523`, writes nothing) inside its own namespace, or where
+//!   Textbook style, a file block or an earlier, outer statement block
+//!   already nominates the namespace, counted in that order (rule 5).
 //! * **Lookup.** At a reference, C++ looks in the enclosing user namespaces
 //!   from the innermost out, then in the global namespace together with
 //!   the module's anonymous namespace and the nominated namespaces, and
@@ -42,24 +51,31 @@
 //!   cannot qualify, stays `B2C-E0205` (`resolve.rs`). M3 has no classes,
 //!   library packs or Raw C++, so their rules wait for M4: a struct field's
 //!   default value naming a global called like a field stays `B2C-E0205`.
-//! * **Standard names** are written short in a `.cpp` that nominates `std`
-//!   only when no declaration of the program is spelled like them (06
-//!   §6.14.5): `Spellings::short_standard`.
+//! * **Standard names** are written short where a directive nominates
+//!   their namespace only when no declaration of the program is spelled
+//!   like them, no other namespace nominated there declares them and, for a
+//!   sub-namespace's name, the standard headers do not declare it in the
+//!   global namespace too (06 §6.14.5): `Spellings::short_standard`,
+//!   `short_sub` and each region's `short`.
 //! * **`B2C-E0215`**: a struct or enum referred to in a module whose
 //!   nominated namespaces declare a type or namespace of its name, and a
 //!   top-level user namespace named like a namespace or type that a
 //!   namespace nominated where it is named declares; only the names of the
-//!   project's standard count.
+//!   project's standard count. A region counts for what is referred to in
+//!   it.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use b2c_ir::diag::{DiagSource, Diagnostic, Location};
 use b2c_ir::ids::{BlockId, ModuleId, SymbolId};
 use b2c_ir::layout::Layout;
-use b2c_ir::sast::{CppStandard, Expr, ExprKind, Item, ItemKind, Module, SymbolKind};
-use b2c_ir::spelling::{DirectiveSource, Directives, Spelling, Spellings};
+use b2c_ir::sast::{
+    self, CppStandard, Expr, ExprKind, Item, ItemKind, Module, StmtKind, SymbolKind, UsedNamespace,
+};
+use b2c_ir::spelling::{DirectiveSource, Directives, Region, ShortNames, Spelling, Spellings};
 use b2c_ir::standard_headers::StandardHeaders;
-use b2c_ir::std_names::{STD_NAMES, StdNameKind, std_name};
+use b2c_ir::std_names::StdNameKind;
+use b2c_ir::std_namespaces::{StdNamespace, declared_globally};
 use b2c_ir::types::Type;
 use b2c_model::{Block, FieldValue};
 
@@ -69,20 +85,13 @@ use crate::layout::{body_stmts, stmt_symbols, user_types};
 use crate::messages::quoted;
 use crate::order::item_symbol;
 
-/// What a *use namespace … in this file* block names.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Nominee {
-    /// `std`.
-    Std,
-    /// A top-level user namespace, by the symbol that stands for it.
-    User(SymbolId),
-}
-
-/// A checked *use namespace … in this file* block.
+/// A checked *use namespace … in this file* block and what it names: a
+/// standard namespace, or a top-level user namespace by the symbol that
+/// stands for it.
 #[derive(Debug, Clone)]
 pub(super) struct UseBlock {
     block: BlockId,
-    nominee: Nominee,
+    nominee: UsedNamespace,
 }
 
 /// What a definition is, for lookup.
@@ -158,11 +167,243 @@ struct Textbook<'h> {
     headers: &'h StandardHeaders,
 }
 
-/// The namespaces a module's `.cpp` nominates.
-#[derive(Debug, Default)]
+/// What already nominates the namespace of a redundant *use namespace*
+/// block (06 §6.14.3 rule 5).
+#[derive(Debug, Clone)]
+enum InUse {
+    /// Textbook style, in a `.cpp` that includes a standard header.
+    Setting,
+    /// The file block with the smallest ID.
+    FileBlock(BlockId),
+    /// The outermost earlier statement block whose region holds the block.
+    StatementBlock(BlockId),
+    /// The function it is in is inside the namespace.
+    Inside,
+}
+
+impl From<DirectiveSource> for InUse {
+    fn from(source: DirectiveSource) -> Self {
+        match source {
+            DirectiveSource::Setting => Self::Setting,
+            DirectiveSource::Block(block) => Self::FileBlock(block),
+        }
+    }
+}
+
+/// The places where lookup happens, as contexts of nominated namespaces:
+/// first each module's file context (index = module), then each region's.
+struct Places<'p> {
+    /// The namespaces nominated in each context.
+    contexts: Vec<Nominated<'p>>,
+    /// The module of each context.
+    module: Vec<usize>,
+    /// The number of modules, whose file contexts come first.
+    files: usize,
+    /// The context of each block in a region; any other block is in its
+    /// module's file context.
+    at: BTreeMap<&'p BlockId, usize>,
+    /// The context each *use namespace … here* block that writes its
+    /// directive opens.
+    opens: BTreeMap<&'p BlockId, usize>,
+}
+
+impl<'p> Places<'p> {
+    /// The file contexts, one for each module.
+    fn files(files: Vec<Nominated<'p>>) -> Self {
+        Places {
+            module: (0..files.len()).collect(),
+            files: files.len(),
+            contexts: files,
+            at: BTreeMap::new(),
+            opens: BTreeMap::new(),
+        }
+    }
+
+    /// The context of `block`, in module `m`.
+    fn of(&self, block: &BlockId, m: usize) -> usize {
+        self.at.get(block).copied().unwrap_or(m)
+    }
+
+    /// Whether `context` is a module's file context.
+    fn is_file(&self, context: usize) -> bool {
+        context < self.files
+    }
+}
+
+/// The walk of one module's bodies for its *use namespace … here* blocks
+/// (06 §6.14.1, §6.14.3 rules 3 and 5): which write their directive, the
+/// context of each block in a region, and `B2C-I0523` for the others.
+struct RegionWalk<'a, 'p> {
+    lowerer: &'p Lowerer<'p>,
+    model: &'a Model<'p>,
+    m: usize,
+    /// The user namespaces of the function walked, outermost first.
+    ctx: Vec<&'p SymbolId>,
+    /// The module's file directives.
+    file: &'a Directives,
+    /// The statement blocks that write their directive whose regions hold
+    /// the place walked, outermost first.
+    active: Vec<(&'p UsedNamespace, &'p BlockId)>,
+    places: &'a mut Places<'p>,
+    regions: &'a mut BTreeMap<BlockId, Region>,
+    reports: &'a mut Vec<Diagnostic>,
+    /// Whether a *use namespace std here* block writes its directive.
+    std_here: bool,
+}
+
+impl<'p> RegionWalk<'_, 'p> {
+    /// Walks every body of `module`.
+    fn module(&mut self, module: &'p Module) {
+        for item in &module.items {
+            let body = match &item.kind {
+                ItemKind::Main(def) => &def.body,
+                ItemKind::Function(def) => &def.body,
+                _ => continue,
+            };
+            self.ctx = self.lowerer.symbols.namespace_path(item.namespace.as_ref());
+            self.active.clear();
+            self.list(body, self.m);
+        }
+    }
+
+    /// Walks a statement list whose first statement is in `context`.
+    fn list(&mut self, list: &'p sast::Block, mut context: usize) {
+        let depth = self.active.len();
+        for stmt in &list.stmts {
+            self.place(&stmt.origin.block, context);
+            if let StmtKind::UsingNamespace { namespace } = &stmt.kind {
+                context = self.directive(&stmt.origin.block, namespace, context);
+                continue;
+            }
+            let (exprs, lists) = crate::nesting::parts(stmt);
+            let mut stack = exprs;
+            while let Some(expr) = stack.pop() {
+                self.place(&expr.origin.block, context);
+                stack.extend(crate::flow::children(expr));
+            }
+            for inner in lists {
+                self.list(inner, context);
+            }
+        }
+        self.active.truncate(depth);
+    }
+
+    /// Records that `block` is in `context`.
+    fn place(&mut self, block: &'p BlockId, context: usize) {
+        if context != self.m {
+            self.places.at.insert(block, context);
+        }
+    }
+
+    /// A *use namespace … here* block in `context`: the context after it.
+    fn directive(&mut self, block: &'p BlockId, nominee: &'p UsedNamespace, context: usize) -> usize {
+        if let Some(source) = self.source(nominee) {
+            self.reports
+                .push(self.lowerer.in_use(self.m, block, nominee, &source, true));
+            self.regions.insert(block.clone(), Region::default());
+            return context;
+        }
+        let symbols = &self.lowerer.symbols;
+        let standing = match nominee {
+            UsedNamespace::User(standing) => symbols.symbols.get_key_value(standing).map(|(key, _)| key),
+            UsedNamespace::Standard(_) => None,
+        };
+        // Only namespaces count for the name of a using-directive.
+        let global = standing
+            .and_then(|standing| symbols.get(standing))
+            .is_some_and(|symbol| {
+                self.ctx.iter().any(|scope| {
+                    self.model
+                        .children
+                        .contains_key(&(Some(*scope), symbol.name.as_str()))
+                })
+            });
+        self.std_here |= *nominee == UsedNamespace::Standard(StdNamespace::Std);
+        let next = self.places.contexts.len();
+        let nominated = self.places.contexts[context].with(nominee, standing);
+        self.places.contexts.push(nominated);
+        self.places.module.push(self.m);
+        self.places.opens.insert(block, next);
+        self.active.push((nominee, block));
+        self.regions.insert(
+            block.clone(),
+            Region {
+                written: true,
+                global,
+                short: None,
+            },
+        );
+        next
+    }
+
+    /// What already nominates `nominee` at the place walked, counted in
+    /// the order of 06 §6.14.3 rule 5.
+    fn source(&self, nominee: &UsedNamespace) -> Option<InUse> {
+        let file = self.file;
+        let from_file = match nominee {
+            UsedNamespace::User(standing) if self.ctx.contains(&standing) => return Some(InUse::Inside),
+            UsedNamespace::Standard(StdNamespace::Std) => file.std.clone().map(InUse::from),
+            UsedNamespace::Standard(ns) => file
+                .sub
+                .iter()
+                .find(|(sub, _)| sub == ns)
+                .map(|(_, block)| InUse::FileBlock(block.clone())),
+            UsedNamespace::User(standing) => file
+                .user
+                .iter()
+                .find(|(user, _)| user == standing)
+                .map(|(_, block)| InUse::FileBlock(block.clone())),
+        };
+        from_file.or_else(|| {
+            self.active
+                .iter()
+                .find(|(active, _)| *active == nominee)
+                .map(|(_, block)| InUse::StatementBlock((*block).clone()))
+        })
+    }
+}
+
+/// The namespaces nominated at a place: those a module's `.cpp`
+/// nominates, with, in a region, those of the statement blocks in effect.
+#[derive(Debug, Default, Clone)]
 struct Nominated<'p> {
     std: bool,
+    /// The standard sub-namespaces, in the list's order.
+    subs: Vec<StdNamespace>,
     user: Vec<&'p SymbolId>,
+}
+
+impl<'p> Nominated<'p> {
+    /// The standard namespaces nominated, `std` first.
+    fn standard(&self) -> impl Iterator<Item = StdNamespace> + '_ {
+        self.std
+            .then_some(StdNamespace::Std)
+            .into_iter()
+            .chain(self.subs.iter().copied())
+    }
+
+    /// These and `nominee`, which `standing` stands for when it is a user
+    /// namespace.
+    fn with(&self, nominee: &UsedNamespace, standing: Option<&'p SymbolId>) -> Self {
+        let mut out = self.clone();
+        match nominee {
+            UsedNamespace::Standard(StdNamespace::Std) => out.std = true,
+            UsedNamespace::Standard(sub) => {
+                if !out.subs.contains(sub) {
+                    out.subs.push(*sub);
+                    out.subs.sort();
+                }
+            }
+            UsedNamespace::User(_) => {
+                if let Some(standing) = standing
+                    && !out.user.contains(&standing)
+                {
+                    out.user.push(standing);
+                }
+            }
+        }
+        out
+    }
 }
 
 /// The program as lookup sees it.
@@ -200,11 +441,12 @@ impl<'p> Model<'p> {
             .collect()
     }
 
-    /// Whether `std` declares `name` in the project's standard.
-    fn std_has(&self, name: &str) -> Option<StdNameKind> {
-        std_name(name)
-            .filter(|entry| entry.since <= self.year)
-            .map(|entry| entry.kind)
+    /// The first standard namespace of `nominated` that declares `name` in
+    /// the project's standard, with what it declares.
+    fn standard_has(&self, nominated: &Nominated<'_>, name: &str) -> Option<(StdNamespace, StdNameKind)> {
+        nominated
+            .standard()
+            .find_map(|ns| ns.declares(name, self.year).map(|kind| (ns, kind)))
     }
 
     /// Whether plain lookup of `target`'s name at a place in namespace
@@ -226,7 +468,7 @@ impl<'p> Model<'p> {
             let mut found = self.visible(reach, scope, name);
             let mut other = self.children.contains_key(&(scope, name));
             if scope.is_none() {
-                other |= nominated.std && self.std_has(name).is_some();
+                other |= self.standard_has(nominated, name).is_some();
                 for user in &nominated.user {
                     found.extend(self.visible(reach, Some(*user), name));
                     other |= self.children.contains_key(&(Some(*user), name));
@@ -244,7 +486,7 @@ impl<'p> Model<'p> {
     /// other than `target` (06 §6.14.2: a user function whose name is a
     /// nominated name is always qualified).
     fn nominated_name(&self, reach: Reach, nominated: &Nominated<'p>, target: &Def<'p>) -> bool {
-        (nominated.std && self.std_has(target.name).is_some())
+        self.standard_has(nominated, target.name).is_some()
             || nominated.user.iter().any(|user| {
                 self.children.contains_key(&(Some(*user), target.name))
                     || self
@@ -304,6 +546,16 @@ impl<'p> Model<'p> {
                     .filter_map(|sym| self.defs.get(sym))
                     .any(|def| def.kind == DefKind::Function)
         })
+    }
+}
+
+/// A standard's name, for messages.
+fn standard_name(standard: CppStandard) -> &'static str {
+    match standard {
+        CppStandard::Cpp17 => "C++17",
+        CppStandard::Cpp20 => "C++20",
+        CppStandard::Cpp23 => "C++23",
+        CppStandard::Cpp26 => "C++26",
     }
 }
 
@@ -420,21 +672,8 @@ impl Lowerer<'_> {
     /// Checks a *use namespace … in this file* block and records it for its
     /// module (w3-modules.md §1.4, 06 §6.14.3 rule 6).
     pub(super) fn use_namespace(&mut self, block: &Block) {
-        let location = self.loc(&block.id, field("NS"));
-        let value = match block.fields.get("NS") {
-            Some(FieldValue::Text(value)) if !value.is_empty() => value.as_str(),
-            _ => {
-                self.incomplete(location, "This block needs a namespace to use.");
-                return;
-            }
-        };
-        let nominee = if value == "::std" {
-            Nominee::Std
-        } else {
-            match self.user_nominee(value, &location) {
-                Some(standing) => Nominee::User(standing),
-                None => return,
-            }
+        let Some(nominee) = self.nominee(block, "in a file") else {
+            return;
         };
         self.use_blocks
             .entry(self.module_index)
@@ -445,10 +684,53 @@ impl Lowerer<'_> {
             });
     }
 
+    /// Checks a *use namespace … here* block (w3-modules.md §1.4, 06
+    /// §6.14.3 rules 3 and 6): the statement that opens a region. Whether
+    /// it writes its directive is decided with the module's file directives
+    /// ([`Self::spell`]).
+    pub(super) fn use_namespace_here(&mut self, block: &Block) -> Option<StmtKind> {
+        let namespace = self.nominee(block, "here")?;
+        self.statement_directives = true;
+        Some(StmtKind::UsingNamespace { namespace })
+    }
+
+    /// What a *use namespace* block's field names (06 §6.14.3 rule 6): a
+    /// standard namespace of the closed list (`B2C-E0703` for one newer
+    /// than the project's standard) or a top-level user namespace, by the
+    /// symbol that stands for it; `None` after reporting why it cannot be
+    /// used. `place` says where the block uses it (`in a file`, `here`).
+    fn nominee(&mut self, block: &Block, place: &str) -> Option<UsedNamespace> {
+        let location = self.loc(&block.id, field("NS"));
+        let value = match block.fields.get("NS") {
+            Some(FieldValue::Text(value)) if !value.is_empty() => value.as_str(),
+            _ => {
+                self.incomplete(location, "This block needs a namespace to use.");
+                return None;
+            }
+        };
+        if let Some(ns) = StdNamespace::from_value(value) {
+            let standard = self.document.project.language.standard;
+            if ns.since() > standard {
+                let message = format!(
+                    "{} needs {needed} or newer, and this project is for {project}. Choose {needed} or newer \
+                     in the project settings, or another namespace.",
+                    quoted(ns.path()),
+                    needed = standard_name(ns.since()),
+                    project = standard_name(standard),
+                );
+                self.diags.error(codes::NEWER_STANDARD, location, message);
+                return None;
+            }
+            return Some(UsedNamespace::Standard(ns));
+        }
+        self.user_nominee(value, &location, place)
+            .map(UsedNamespace::User)
+    }
+
     /// The top-level user namespace a *use namespace* block's value names,
     /// by the symbol that stands for it, or `None` after reporting why it
-    /// cannot be used here.
-    fn user_nominee(&mut self, value: &str, location: &Location) -> Option<SymbolId> {
+    /// cannot be used `place`.
+    fn user_nominee(&mut self, value: &str, location: &Location, place: &str) -> Option<SymbolId> {
         let gone =
             "This block uses a namespace that no longer exists. Choose another one, or remove the block.";
         let Ok(sym) = SymbolId::new(value) else {
@@ -470,7 +752,7 @@ impl Lowerer<'_> {
                     .unwrap_or_default();
                 let message = format!(
                     "{} is inside the namespace {outer}, and only a namespace that is not inside another one can \
-                     be used in a file. Use {outer} instead.",
+                     be used {place}. Use {outer} instead.",
                     quoted(symbol.name.as_str())
                 );
                 self.error_with_decl(
@@ -554,10 +836,11 @@ impl Lowerer<'_> {
         let mut reports = Vec::new();
         let mut model = self.model(modules, layout);
         let textbook = self.document.project.options.using_namespace_std;
-        if self.namespaces.blocks.is_empty() && uses.is_empty() && !textbook {
+        if self.namespaces.blocks.is_empty() && uses.is_empty() && !textbook && !self.statement_directives {
             // The global namespace is the only scope: only argument-dependent
             // lookup may qualify a call.
-            self.spell_references(&model, modules, &[], &mut spellings);
+            let places = Places::files(vec![Nominated::default(); modules.len()]);
+            self.spell_references(&model, modules, &places, &mut spellings);
             return (spellings, reports);
         }
         // Which code needs a standard header does not depend on the headers
@@ -569,38 +852,64 @@ impl Lowerer<'_> {
             self.document.project.language.standard,
         );
         let mut directives: Vec<Directives> = Vec::with_capacity(modules.len());
-        for m in 0..modules.len() {
+        for (m, module) in modules.iter().enumerate() {
             let blocks = uses.get(&m).cloned().unwrap_or_default();
             let textbook = Textbook {
                 on: textbook,
                 headers: &headers,
             };
-            directives.push(self.directives(&model, layout, m, blocks, &textbook, &mut reports));
+            directives.push(self.directives(&model, layout, (m, module), blocks, &textbook, &mut reports));
         }
         // A directive may have added a header.
         model.reach = reach(layout);
-        let mut nominated = Vec::with_capacity(modules.len());
-        for (module, found) in modules.iter().zip(directives) {
-            let namespaces: Vec<&SymbolId> = found
-                .user
-                .iter()
-                .filter_map(|(sym, _)| self.symbols.symbols.get_key_value(sym).map(|(key, _)| key))
-                .collect();
-            nominated.push(Nominated {
+        let files = directives
+            .iter()
+            .map(|found| Nominated {
                 std: found.std.is_some(),
-                user: namespaces,
-            });
-            if !found.is_empty() {
+                subs: found.sub.iter().map(|(ns, _)| *ns).collect(),
+                user: found
+                    .user
+                    .iter()
+                    .filter_map(|(sym, _)| self.symbols.symbols.get_key_value(sym).map(|(key, _)| key))
+                    .collect(),
+            })
+            .collect();
+        let mut places = Places::files(files);
+        for (m, (module, found)) in modules.iter().zip(&mut directives).enumerate() {
+            let mut walk = RegionWalk {
+                lowerer: self,
+                model: &model,
+                m,
+                ctx: Vec::new(),
+                file: found,
+                active: Vec::new(),
+                places: &mut places,
+                regions: &mut spellings.regions,
+                reports: &mut reports,
+                std_here: false,
+            };
+            walk.module(module);
+            found.std_here = walk.std_here;
+        }
+        for (module, found) in modules.iter().zip(directives) {
+            if !found.writes_nothing() || !found.here.is_empty() {
                 spellings.directives.insert(module.id.clone(), found);
             }
         }
-        let referred = self.spell_references(&model, modules, &nominated, &mut spellings);
-        self.nominated_type_names(&model, &nominated, &referred, &mut reports);
-        for (module, nominated) in modules.iter().zip(&nominated) {
+        let referred = self.spell_references(&model, modules, &places, &mut spellings);
+        self.nominated_type_names(&model, &places, &referred, &mut reports);
+        for (module, nominated) in modules.iter().zip(&places.contexts) {
+            let short = self.short_names(model.year, nominated);
             if nominated.std {
-                spellings
-                    .short_standard
-                    .insert(module.id.clone(), self.short_standard(model.year));
+                spellings.short_standard.insert(module.id.clone(), short.std);
+            }
+            if !nominated.subs.is_empty() {
+                spellings.short_sub.insert(module.id.clone(), short.sub);
+            }
+        }
+        for (block, context) in &places.opens {
+            if let Some(region) = spellings.regions.get_mut(*block) {
+                region.short = Some(self.short_names(model.year, &places.contexts[*context]));
             }
         }
         (spellings, reports)
@@ -665,49 +974,114 @@ impl Lowerer<'_> {
     /// The directives of module `m`'s `.cpp`: the header a user namespace
     /// needs, Textbook style's `using namespace std;` when the `.cpp` then
     /// includes a standard header (06 §6.14.3 rule 2), and `B2C-I0523` for
-    /// each block another source covers.
+    /// each file block another source covers. The user namespaces that only
+    /// its *use namespace … here* blocks name are declared as the file
+    /// blocks' are (`Directives::here`).
     fn directives(
         &self,
         model: &Model<'_>,
         layout: &mut Layout,
-        m: usize,
+        (m, module): (usize, &Module),
         mut blocks: Vec<UseBlock>,
         textbook: &Textbook<'_>,
         reports: &mut Vec<Diagnostic>,
     ) -> Directives {
         let mut found = Directives::default();
         blocks.sort_by(|a, b| a.block.cmp(&b.block));
-        // The first block for each user namespace writes its directive.
+        // The first block for each user namespace and each standard
+        // sub-namespace writes its directive.
         let mut user: BTreeMap<SymbolId, BlockId> = BTreeMap::new();
+        let mut sub: BTreeMap<StdNamespace, BlockId> = BTreeMap::new();
         for UseBlock { block, nominee } in &blocks {
-            if let Nominee::User(standing) = nominee {
-                user.entry(standing.clone()).or_insert_with(|| block.clone());
+            match nominee {
+                UsedNamespace::User(standing) => {
+                    user.entry(standing.clone()).or_insert_with(|| block.clone());
+                }
+                UsedNamespace::Standard(StdNamespace::Std) => {}
+                UsedNamespace::Standard(ns) => {
+                    sub.entry(*ns).or_insert_with(|| block.clone());
+                }
             }
         }
-        found.user = self.user_directives(model, layout, m, user, &mut found.declare_empty);
-        // A user namespace's header may bring a standard header.
-        found.standard_header = textbook.headers.source(layout, m);
+        // `StdNamespace` sorts in the list's order.
+        found.sub = sub.into_iter().collect();
+        let mut named = self.statement_users(module, &user);
+        let from_statements: BTreeSet<SymbolId> = named.keys().cloned().collect();
+        named.extend(user);
+        for (standing, block) in self.user_directives(model, layout, m, named, &mut found.declare_empty) {
+            if from_statements.contains(&standing) {
+                found.here.push((standing, block));
+            } else {
+                found.user.push((standing, block));
+            }
+        }
+        // A user namespace's header may bring a standard header, and a
+        // sub-namespace adds its own.
+        found.standard_header = textbook.headers.source(layout, m) || !found.sub.is_empty();
         found.std = (textbook.on && found.standard_header).then_some(DirectiveSource::Setting);
         for UseBlock { block, nominee } in blocks {
             let source = match &nominee {
-                Nominee::Std => {
+                UsedNamespace::Standard(StdNamespace::Std) => {
                     let source = found.std.clone();
                     if source.is_none() {
                         found.std = Some(DirectiveSource::Block(block.clone()));
                     }
-                    source
+                    source.map(InUse::from)
                 }
-                Nominee::User(standing) => found
+                UsedNamespace::Standard(ns) => found
+                    .sub
+                    .iter()
+                    .find(|(sub, first)| sub == ns && *first != block)
+                    .map(|(_, first)| InUse::FileBlock(first.clone())),
+                UsedNamespace::User(standing) => found
                     .user
                     .iter()
                     .find(|(user, first)| user == standing && *first != block)
-                    .map(|(_, first)| DirectiveSource::Block(first.clone())),
+                    .map(|(_, first)| InUse::FileBlock(first.clone())),
             };
             if let Some(source) = source {
-                reports.push(self.in_use(m, &block, &nominee, &source));
+                reports.push(self.in_use(m, &block, &nominee, &source, false));
             }
         }
         found
+    }
+
+    /// The top-level user namespaces that *use namespace … here* blocks of
+    /// `module` name and that no file block (`file`) names, each with the
+    /// block with the smallest ID that writes its directive: not in a
+    /// function inside the namespace (06 §6.14.3 rule 5).
+    fn statement_users(
+        &self,
+        module: &Module,
+        file: &BTreeMap<SymbolId, BlockId>,
+    ) -> BTreeMap<SymbolId, BlockId> {
+        let mut out: BTreeMap<SymbolId, BlockId> = BTreeMap::new();
+        for item in &module.items {
+            let body = match &item.kind {
+                ItemKind::Main(def) => &def.body,
+                ItemKind::Function(def) => &def.body,
+                _ => continue,
+            };
+            let ctx = self.symbols.namespace_path(item.namespace.as_ref());
+            for stmt in body_stmts(body) {
+                if let StmtKind::UsingNamespace {
+                    namespace: UsedNamespace::User(standing),
+                } = &stmt.kind
+                    && !file.contains_key(standing)
+                    && !ctx.contains(&standing)
+                {
+                    let block = &stmt.origin.block;
+                    out.entry(standing.clone())
+                        .and_modify(|first| {
+                            if block < first {
+                                block.clone_into(first);
+                            }
+                        })
+                        .or_insert_with(|| block.clone());
+                }
+            }
+        }
+        out
     }
 
     /// The user namespaces nominated in module `m`'s `.cpp`, each with its
@@ -767,67 +1141,85 @@ impl Lowerer<'_> {
             .collect()
     }
 
-    /// `B2C-I0523` on a block whose namespace `source` already nominates.
-    fn in_use(&self, m: usize, block: &BlockId, nominee: &Nominee, source: &DirectiveSource) -> Diagnostic {
-        let name = match nominee {
-            Nominee::Std => String::from("`std`"),
-            Nominee::User(standing) => self
-                .symbols
-                .get(standing)
-                .map(|symbol| quoted(symbol.name.as_str()))
-                .unwrap_or_default(),
-        };
+    /// `B2C-I0523` on a block whose namespace `source` already nominates,
+    /// a statement block (`here`) or a file block.
+    fn in_use(
+        &self,
+        m: usize,
+        block: &BlockId,
+        nominee: &UsedNamespace,
+        source: &InUse,
+        here: bool,
+    ) -> Diagnostic {
+        let name = self.nominee_name(nominee);
         let module = self.document.modules[m].id.clone();
         let location = Location {
             module: Some(module.clone()),
             block: Some(block.clone()),
             part: field("NS"),
         };
-        let mut diagnostic = match source {
-            DirectiveSource::Setting => Diagnostic::info(
-                codes::NAMESPACE_IN_USE,
-                DiagSource::Analyser,
-                location,
-                format!(
-                    "{name} is already in use in this file: Textbook style is on in the project settings, and \
-                     this file includes a standard header. This block changes nothing."
-                ),
+        let message = match source {
+            InUse::Setting => format!(
+                "{name} is already in use in this file: Textbook style is on in the project settings, and this \
+                 file includes a standard header. This block changes nothing."
             ),
-            DirectiveSource::Block(_) => Diagnostic::info(
-                codes::NAMESPACE_IN_USE,
-                DiagSource::Analyser,
-                location,
-                format!(
-                    "{name} is already in use in this file through another 'use namespace' block. This block \
-                     changes nothing."
-                ),
+            InUse::FileBlock(_) if here => format!(
+                "{name} is already in use in this file through a 'use namespace … in this file' block. This \
+                 block changes nothing."
+            ),
+            InUse::FileBlock(_) => format!(
+                "{name} is already in use in this file through another 'use namespace' block. This block \
+                 changes nothing."
+            ),
+            InUse::StatementBlock(_) => format!(
+                "{name} is already in use here through another 'use namespace' block. This block changes \
+                 nothing."
+            ),
+            InUse::Inside => format!(
+                "This block is inside the namespace {name}, whose names are already in use here. This block \
+                 changes nothing."
             ),
         };
-        if let DirectiveSource::Block(first) = source {
-            diagnostic = diagnostic.with_related(
+        let diagnostic = Diagnostic::info(codes::NAMESPACE_IN_USE, DiagSource::Analyser, location, message);
+        match source {
+            InUse::FileBlock(other) | InUse::StatementBlock(other) => diagnostic.with_related(
                 Location {
                     module: Some(module),
-                    block: Some(first.clone()),
+                    block: Some(other.clone()),
                     part: field("NS"),
                 },
                 "the other block",
-            );
+            ),
+            InUse::Setting | InUse::Inside => diagnostic,
         }
-        diagnostic
+    }
+
+    /// A namespace a *use namespace* block names, for messages (`` `std` ``,
+    /// `` `std::chrono` ``, `` `geo` ``).
+    fn nominee_name(&self, nominee: &UsedNamespace) -> String {
+        match nominee {
+            UsedNamespace::Standard(ns) => quoted(ns.path()),
+            UsedNamespace::User(standing) => self
+                .symbols
+                .get(standing)
+                .map(|symbol| quoted(symbol.name.as_str()))
+                .unwrap_or_default(),
+        }
     }
 
     /// Records the spelling of every reference that is not written plainly,
-    /// and returns, by module, the definitions each module's code refers to
-    /// (its own definitions among them).
+    /// and returns, by context of `places`, the definitions referred to
+    /// there: for a module's file context everything its code refers to
+    /// (its own definitions among them), for a region what the code in it
+    /// refers to.
     fn spell_references<'p>(
         &'p self,
         model: &Model<'p>,
         modules: &'p [Module],
-        nominated: &[Nominated<'p>],
+        places: &Places<'p>,
         spellings: &mut Spellings,
     ) -> Vec<BTreeSet<&'p SymbolId>> {
-        let none = Nominated::default();
-        let mut referred = vec![BTreeSet::new(); modules.len()];
+        let mut referred = vec![BTreeSet::new(); places.contexts.len()];
         let mut place: BTreeMap<&BlockId, (usize, Option<&SymbolId>)> = BTreeMap::new();
         // The blocks of the shared items, whose parameters', fields' and
         // globals' types their headers print.
@@ -840,7 +1232,6 @@ impl Lowerer<'_> {
             }
         };
         for (m, module) in modules.iter().enumerate() {
-            let nominated = nominated.get(m).unwrap_or(&none);
             for item in &module.items {
                 if let Some(sym) = item_symbol(item) {
                     referred[m].insert(sym);
@@ -858,8 +1249,10 @@ impl Lowerer<'_> {
                     let Some(target) = model.defs.get(reference.target) else {
                         continue;
                     };
+                    let context = places.of(reference.block, m);
                     referred[m].insert(target.sym);
-                    let at = (m, ctx.as_slice(), nominated);
+                    referred[context].insert(target.sym);
+                    let at = (m, ctx.as_slice(), &places.contexts[context]);
                     let mut spelling = spelling_where(model, reference.printed, at, target, &reference.args);
                     // A local name hides it there (block and function
                     // scopes): never plain.
@@ -896,12 +1289,14 @@ impl Lowerer<'_> {
                 SymbolKind::Field { .. } => Printed::Header,
                 _ => Printed::Both,
             };
-            let at = (m, ctx.as_slice(), nominated.get(m).unwrap_or(&none));
+            let context = places.of(&symbol.origin.block, m);
+            let at = (m, ctx.as_slice(), &places.contexts[context]);
             for id in user_types(&symbol.ty) {
                 let Some(target) = model.defs.get(id) else {
                     continue;
                 };
                 referred[m].insert(target.sym);
+                referred[context].insert(target.sym);
                 let spelling = spelling_where(model, printed, at, target, &[]);
                 record(&symbol.origin.block, target, spelling);
             }
@@ -910,25 +1305,30 @@ impl Lowerer<'_> {
     }
 
     /// `B2C-E0215` (06 §6.14.7): each struct or enum referred to in a
-    /// module whose nominated namespaces declare a type or namespace of its
-    /// name, and each top-level user namespace named in such a module (by a
-    /// qualified reference or a directive) whose name they declare so.
+    /// module, or in a region, whose nominated namespaces declare a type or
+    /// namespace of its name, and each top-level user namespace named there
+    /// (by a qualified reference or a directive) whose name they declare so.
     fn nominated_type_names<'p>(
         &'p self,
         model: &Model<'p>,
-        nominated: &[Nominated<'p>],
+        places: &Places<'p>,
         referred: &[BTreeSet<&'p SymbolId>],
         reports: &mut Vec<Diagnostic>,
     ) {
         let mut types: BTreeMap<&SymbolId, String> = BTreeMap::new();
         let mut namespaces: BTreeMap<&SymbolId, String> = BTreeMap::new();
-        for (m, nominated) in nominated.iter().enumerate() {
-            if !nominated.std && nominated.user.is_empty() {
+        for (context, nominated) in places.contexts.iter().enumerate() {
+            if !nominated.std && nominated.subs.is_empty() && nominated.user.is_empty() {
                 continue;
             }
+            let m = places.module[context];
             let clash = |name: &str, own: Option<&SymbolId>| -> Option<String> {
-                if nominated.std && model.std_has(name).is_some_and(StdNameKind::is_type_or_namespace) {
-                    return Some(String::from("the standard library (`std`)"));
+                let standard = nominated.standard().find(|ns| {
+                    ns.declares(name, model.year)
+                        .is_some_and(StdNameKind::is_type_or_namespace)
+                });
+                if let Some(ns) = standard {
+                    return Some(format!("the standard library ({})", quoted(ns.path())));
                 }
                 nominated.user.iter().find_map(|user| {
                     let declares = model.children.contains_key(&(Some(*user), name))
@@ -946,7 +1346,7 @@ impl Lowerer<'_> {
                     })
                 })
             };
-            for sym in &referred[m] {
+            for sym in &referred[context] {
                 let Some(def) = model.defs.get(sym).filter(|def| def.kind == DefKind::Type) else {
                     continue;
                 };
@@ -955,14 +1355,17 @@ impl Lowerer<'_> {
                 }
             }
             // The top-level namespaces this module names: those it opens,
-            // nominates, or holds a definition of that it refers to.
+            // nominates, or holds a definition of that it refers to; in a
+            // region, those nominated there or referred to in it.
             let mut named: BTreeSet<&SymbolId> = nominated.user.iter().copied().collect();
-            for (standing, blocks) in &self.namespaces.blocks {
-                if blocks.iter().any(|(module, _)| *module == m) {
-                    named.insert(standing);
+            if places.is_file(context) {
+                for (standing, blocks) in &self.namespaces.blocks {
+                    if blocks.iter().any(|(module, _)| *module == m) {
+                        named.insert(standing);
+                    }
                 }
             }
-            for sym in &referred[m] {
+            for sym in &referred[context] {
                 if let Some(first) = model
                     .defs
                     .get(sym)
@@ -1048,23 +1451,44 @@ impl Lowerer<'_> {
         }
     }
 
-    /// The standard names a `.cpp` that nominates `std` may write short (06
-    /// §6.14.5): those of the project's standard that no declaration of
-    /// the program is spelled like, except `move` and `forward`.
-    fn short_standard(&self, year: u8) -> BTreeSet<String> {
+    /// The standard names written short where `nominated` are nominated
+    /// (06 §6.14.5), for each standard namespace among them: those of the
+    /// project's standard that no declaration of the program is spelled
+    /// like (rule 1), except `move` and `forward` (rule 5); that, for a
+    /// sub-namespace, the standard headers do not declare in the global
+    /// namespace too (rule 2); and that no other standard namespace
+    /// nominated there declares (rule 3; a user namespace's names are the
+    /// program's, rule 1).
+    fn short_names(&self, year: u8, nominated: &Nominated<'_>) -> ShortNames {
         let taken: BTreeSet<&str> = self
             .symbols
             .symbols
             .values()
             .map(|symbol| symbol.name.as_str())
             .collect();
-        STD_NAMES
-            .iter()
-            .filter(|entry| entry.since <= year)
-            .filter(|entry| !matches!(entry.name, "move" | "forward"))
-            .filter(|entry| !taken.contains(entry.name))
-            .map(|entry| entry.name.to_owned())
-            .collect()
+        let standard: Vec<StdNamespace> = nominated.standard().collect();
+        let mut short = ShortNames::default();
+        for &ns in &standard {
+            let names: BTreeSet<String> = ns
+                .names(year)
+                .filter(|name| !matches!(*name, "move" | "forward"))
+                .filter(|name| !taken.contains(name))
+                .filter(|name| ns == StdNamespace::Std || !declared_globally(name))
+                .filter(|name| {
+                    standard
+                        .iter()
+                        .all(|other| *other == ns || other.declares(name, year).is_none())
+                })
+                .map(str::to_owned)
+                .collect();
+            match ns.sub() {
+                None => short.std = names,
+                Some(_) => {
+                    short.sub.insert(ns, names);
+                }
+            }
+        }
+        short
     }
 }
 

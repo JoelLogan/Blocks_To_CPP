@@ -72,6 +72,10 @@
 //! * **Textbook style.** Every case is also generated with *Textbook style*
 //!   on and compiled the same way (06 §6.14.13, w3-modules.md §5.2): a case
 //!   that includes a standard header then writes `using namespace std;`.
+//! * **Regions.** Every case is also generated with each standard namespace
+//!   of its standard opened by a *use namespace … here* block at the top of
+//!   each function body, with Textbook style off and on, and compiled the
+//!   same way (06 §6.14.13; R9a, W3's package S).
 //! * **Requirements.** A block whose catalog `requires` names a standard and
 //!   no fallback (w4-editor-tools.md §6.1) has its cases generated, checked
 //!   and compiled only under the standards of [`STANDARDS`] that are at
@@ -179,8 +183,10 @@ impl Case {
     }
 
     /// The case as project bytes for `standard`, with *Textbook style* on
-    /// when `textbook` (format version 2 at least, which has the option).
-    fn project_with(&self, standard: CppStandard, textbook: bool) -> Vec<u8> {
+    /// when `textbook` (format version 2 at least, which has the option),
+    /// and with each standard namespace of `standard` opened at the top of
+    /// each function body when `regions`.
+    fn project_with(&self, standard: CppStandard, textbook: bool, regions: bool) -> Vec<u8> {
         let mut document = json!({
             "format": "blocks2cpp/project",
             "formatVersion": self.format_version,
@@ -202,6 +208,9 @@ impl Case {
         if textbook {
             document["formatVersion"] = json!(self.format_version.max(2));
             document["project"]["options"] = json!({ "usingNamespaceStd": true });
+        }
+        if regions {
+            document = common::open_every_namespace(&document, &spelling(standard));
         }
         serde_json::to_vec_pretty(&document).unwrap()
     }
@@ -490,13 +499,20 @@ fn only_printed(b: &Blocks, kind: &'static str) -> Case {
 /// The generated project of `case` for `standard`, or what went wrong: any
 /// diagnostic other than a note fails a case.
 fn generate(case: &Case, standard: CppStandard) -> Result<GeneratedProject, String> {
-    generate_with(case, standard, false)
+    generate_with(case, standard, false, false)
 }
 
-/// [`generate`], with *Textbook style* on when `textbook`.
-fn generate_with(case: &Case, standard: CppStandard, textbook: bool) -> Result<GeneratedProject, String> {
+/// [`generate`], with *Textbook style* on when `textbook`, and with each
+/// standard namespace of `standard` opened at the top of each function body
+/// when `regions`.
+fn generate_with(
+    case: &Case,
+    standard: CppStandard,
+    textbook: bool,
+    regions: bool,
+) -> Result<GeneratedProject, String> {
     let frontend = run_frontend(
-        &case.project_with(standard, textbook),
+        &case.project_with(standard, textbook, regions),
         &FrontendOptions::default(),
     );
     let reported: Vec<String> = frontend
@@ -515,10 +531,15 @@ fn generate_with(case: &Case, standard: CppStandard, textbook: bool) -> Result<G
             Ok(generated)
         }
         _ => Err(format!(
-            "{} (as a {} project{}): {reported:#?}",
+            "{} (as a {} project{}{}): {reported:#?}",
             case.name,
             spelling(standard),
-            if textbook { " in Textbook style" } else { "" }
+            if textbook { " in Textbook style" } else { "" },
+            if regions {
+                " with every namespace opened"
+            } else {
+                ""
+            }
         )),
     }
 }
@@ -808,7 +829,7 @@ fn catalog_blocks_compile_with_the_strict_warnings() {
             .iter()
             .map(|&standard| {
                 let (toolchain, cases, root) = (&toolchain, &cases, root.path());
-                scope.spawn(move || syntax_check(toolchain, cases, standard, false, root))
+                scope.spawn(move || syntax_check(toolchain, cases, standard, false, false, root))
             })
             .collect();
         checks
@@ -829,11 +850,17 @@ fn catalog_blocks_compile_with_textbook_style() {
     let mut failures = Vec::new();
     for case in &cases {
         for standard in case.standards() {
-            match generate_with(case, standard, true) {
+            match generate_with(case, standard, true, false) {
                 Ok(project) => {
                     let file = &project.files[0];
                     let standard_header = file.contents.lines().any(|line| line.starts_with("#include <"));
-                    let directive = file.contents.lines().any(|line| line == "using namespace std;");
+                    // At file scope, or in `main` for *use namespace std
+                    // here* in a file with no other standard header than
+                    // the `<cstddef>` it adds.
+                    let directive = file
+                        .contents
+                        .lines()
+                        .any(|line| line.trim_start() == "using namespace std;");
                     if standard_header != directive {
                         failures.push(format!(
                             "{} ({}): a standard header {standard_header}, `using namespace std;` {directive}",
@@ -856,7 +883,48 @@ fn catalog_blocks_compile_with_textbook_style() {
             .iter()
             .map(|&standard| {
                 let (toolchain, cases, root) = (&toolchain, &cases, root.path());
-                scope.spawn(move || syntax_check(toolchain, cases, standard, true, root))
+                scope.spawn(move || syntax_check(toolchain, cases, standard, true, false, root))
+            })
+            .collect();
+        checks
+            .into_iter()
+            .filter_map(|check| check.join().unwrap().err())
+            .collect()
+    });
+    finish(&failures);
+}
+
+/// The differential test's catalog part for *use namespace … here* (06
+/// §6.14.13; R9a, W3's package S, w3-modules.md §5.2): every case also
+/// compiles with each standard namespace of its standard (`std`,
+/// `std::chrono`, `std::this_thread`, `std::filesystem` and, from C++20,
+/// `std::numbers`, `std::ranges`, `std::views`) opened by a statement block
+/// at the top of each function body, with Textbook style off and on.
+#[test]
+fn catalog_blocks_compile_with_every_namespace_opened_in_each_body() {
+    let cases = cases();
+    let mut failures = Vec::new();
+    for case in &cases {
+        for standard in case.standards() {
+            for textbook in [false, true] {
+                if let Err(failure) = generate_with(case, standard, textbook, true) {
+                    failures.push(failure);
+                }
+            }
+        }
+    }
+    finish(&failures);
+    let Some(toolchain) = common::real_toolchain() else {
+        return;
+    };
+    let root = tempfile::tempdir().unwrap();
+    let failures: Vec<String> = std::thread::scope(|scope| {
+        let checks: Vec<_> = STANDARDS
+            .iter()
+            .flat_map(|&standard| [(standard, false), (standard, true)])
+            .map(|(standard, textbook)| {
+                let (toolchain, cases, root) = (&toolchain, &cases, root.path());
+                scope.spawn(move || syntax_check(toolchain, cases, standard, textbook, true, root))
             })
             .collect();
         checks
@@ -868,7 +936,8 @@ fn catalog_blocks_compile_with_textbook_style() {
 }
 
 /// Generates every case as a `standard` project, in Textbook style when
-/// `textbook`, into a folder of `root`, each into a folder named after the
+/// `textbook`, with each standard namespace opened at the top of each
+/// function body when `regions`, into a folder of `root`, each into a folder named after the
 /// case, and compiles them all with one `g++ -c`: each case whose block
 /// allows `standard` and whose capabilities `toolchain` has.
 fn syntax_check(
@@ -876,16 +945,22 @@ fn syntax_check(
     cases: &[Case],
     standard: CppStandard,
     textbook: bool,
+    regions: bool,
     root: &Path,
 ) -> Result<(), String> {
-    let folder = root.join(spelling(standard));
+    let folder = root.join(format!(
+        "{}{}{}",
+        spelling(standard),
+        if textbook { "-textbook" } else { "" },
+        if regions { "-regions" } else { "" }
+    ));
     std::fs::create_dir(&folder).unwrap();
     let mut sources = Vec::new();
     let compiled = cases
         .iter()
         .filter(|case| case.standards().contains(&standard) && case.compiles_with(toolchain, standard));
     for case in compiled {
-        let generated = generate_with(case, standard, textbook)?;
+        let generated = generate_with(case, standard, textbook, regions)?;
         let dir = folder.join(&case.name);
         std::fs::create_dir(&dir).unwrap();
         for file in &generated.files {

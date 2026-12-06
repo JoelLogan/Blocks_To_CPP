@@ -1,7 +1,8 @@
 //! The catalog snapshot cases of `catalog/core/program.toml`, with package
 //! C2's arguments of `main` (w2.md §1.9), package S's *use header* and
-//! *check at compile time* (§1.6), and W3 package N1's *namespace* and *use
-//! namespace* (w3-modules.md §2.12).
+//! *check at compile time* (§1.6), W3 package N1's *namespace* and *use
+//! namespace* (w3-modules.md §2.12), and R9a's *use namespace … here* (W3's
+//! package S, §1.4).
 
 use serde_json::{Value, json};
 
@@ -36,8 +37,7 @@ fn namespace_geo(b: &Blocks) -> Value {
 /// `program.main` alone, `program.exit` in `main` and in a function; *use
 /// header* beside an empty `main`, and naming a header a block of the program
 /// includes already; *check at compile time* of `true`, and of a constant;
-/// *namespace* holding a function, and *use namespace* as the toolbox gives
-/// it, each beside an empty `main`.
+/// *namespace* and the *use namespace* blocks ([`namespace_cases`]).
 pub(super) fn cases(b: &Blocks) -> Vec<Case> {
     vec![
         Case::new("program.main", "alone", vec![b.main(&[])]),
@@ -105,6 +105,18 @@ pub(super) fn cases(b: &Blocks) -> Vec<Case> {
                 ),
             ])],
         ),
+    ]
+    .into_iter()
+    .chain(namespace_cases(b))
+    .collect()
+}
+
+/// *namespace* holding a function and *use namespace* as the toolbox gives
+/// it, each beside an empty `main`, and naming `std::chrono` before a
+/// *wait*; *use namespace … here* as the toolbox gives it, and naming
+/// `std::this_thread` before a *wait*.
+fn namespace_cases(b: &Blocks) -> Vec<Case> {
+    vec![
         Case::new(
             "program.namespace",
             "geo, holding the void function f with an empty body, next to an empty main",
@@ -117,6 +129,31 @@ pub(super) fn cases(b: &Blocks) -> Vec<Case> {
                 b.main(&[]),
                 b.block("program.use_namespace", &json!({ "x": 400, "y": 40 })),
             ],
+        ),
+        Case::variant(
+            "program.use_namespace",
+            "chrono",
+            "std::chrono, next to a main whose only step is wait as the toolbox gives it",
+            vec![
+                b.main(&[b.plain("control.wait")]),
+                b.block(
+                    "program.use_namespace",
+                    &json!({ "x": 400, "y": 40, "fields": { "NS": "::std::chrono" } }),
+                ),
+            ],
+        ),
+        only_step(b, "program.use_namespace_here"),
+        Case::variant(
+            "program.use_namespace_here",
+            "this-thread",
+            "std::this_thread, the first step of main, before wait as the toolbox gives it",
+            vec![b.main(&[
+                b.block(
+                    "program.use_namespace_here",
+                    &json!({ "fields": { "NS": "::std::this_thread" } }),
+                ),
+                b.plain("control.wait"),
+            ])],
         ),
     ]
 }

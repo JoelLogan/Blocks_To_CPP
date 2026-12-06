@@ -13,17 +13,21 @@
 //! result type.
 //!
 //! Standard names the analyser lists as short for a module
-//! (`Spellings::short_standard`) are written short only after the `.cpp`'s
-//! `using namespace std;` and never under the names of code generation's
-//! own locals and parameters ([`is_generated`]), which a short name would
-//! meet in the same scopes.
+//! (`Spellings::short_standard`, `short_sub`) are written short only after
+//! the `.cpp`'s directives, and those it lists for a *use namespace … here*
+//! block (`Spellings::regions`) only from that block to the end of its
+//! statement list; never under the names of code generation's own locals
+//! and parameters ([`is_generated`]), which a short name would meet in the
+//! same scopes. A name is written as its shortest suffix that the directives
+//! allow: `std::chrono::seconds` as `seconds` where `std::chrono` is
+//! nominated, as `chrono::seconds` where only `std` is.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use b2c_ir::ids::{BlockId, ModuleId, SymbolId};
 use b2c_ir::sast::{Item, ItemKind, Program, Symbol, SymbolKind};
-use b2c_ir::spelling::Spelling;
+use b2c_ir::spelling::{ShortNames, Spelling};
 use b2c_ir::text::Ident;
 use b2c_ir::types::Type;
 
@@ -47,17 +51,26 @@ pub(crate) fn is_generated(name: &str) -> bool {
         })
 }
 
-/// `text` with `std::` left out before each name of `names`: `std::cout <<
-/// x` becomes `cout << x`, `std::numeric_limits<std::streamsize>::max()`
-/// becomes `numeric_limits<streamsize>::max()`. Only a `std::` that starts
-/// a qualified name counts (not `b2c::std::`, which code generation never
+/// `text` with each standard name of `names` written short: `std::` left
+/// out before each name of `names.std` (`std::cout << x` becomes `cout <<
+/// x`, `std::numeric_limits<std::streamsize>::max()` becomes
+/// `numeric_limits<streamsize>::max()`), and `std::chrono::` before each
+/// name of `std::chrono`'s set in `names.sub` (`std::chrono::seconds`
+/// becomes `seconds`), which comes first. Only a `std::` that starts a
+/// qualified name counts (not `b2c::std::`, which code generation never
 /// writes anyway).
-pub(crate) fn shorten<'t>(text: &'t str, names: &BTreeSet<String>) -> Cow<'t, str> {
+pub(crate) fn shorten<'t>(text: &'t str, names: &ShortNames) -> Cow<'t, str> {
     const STD: &str = "std::";
     if !text.contains(STD) {
         return Cow::Borrowed(text);
     }
     let is_ident = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    let ident_end = |from: usize| {
+        text[from..]
+            .bytes()
+            .position(|byte| !is_ident(byte))
+            .map_or(text.len(), |len| from + len)
+    };
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());
     let mut copied = 0;
@@ -65,14 +78,33 @@ pub(crate) fn shorten<'t>(text: &'t str, names: &BTreeSet<String>) -> Cow<'t, st
     while let Some(found) = text[at..].find(STD) {
         let start = at + found;
         let name_start = start + STD.len();
-        let name_end = text[name_start..]
-            .bytes()
-            .position(|byte| !is_ident(byte))
-            .map_or(text.len(), |len| name_start + len);
+        let name_end = ident_end(name_start);
         let starts_name = start == 0 || !(is_ident(bytes[start - 1]) || bytes[start - 1] == b':');
-        if starts_name && names.contains(&text[name_start..name_end]) {
-            out.push_str(&text[copied..start]);
-            copied = name_start;
+        if starts_name {
+            let first = &text[name_start..name_end];
+            // `std::chrono::seconds`: the sub-namespace's own name.
+            let sub = names
+                .sub
+                .iter()
+                .find(|(ns, _)| ns.sub() == Some(first))
+                .and_then(|(_, sub_names)| {
+                    let member = text[name_end..].strip_prefix("::")?;
+                    let member_start = text.len() - member.len();
+                    let member_end = ident_end(member_start);
+                    sub_names
+                        .contains(&text[member_start..member_end])
+                        .then_some(member_start)
+                });
+            if let Some(member_start) = sub {
+                out.push_str(&text[copied..start]);
+                copied = member_start;
+                at = member_start;
+                continue;
+            }
+            if names.std.contains(first) {
+                out.push_str(&text[copied..start]);
+                copied = name_start;
+            }
         }
         at = name_start;
     }
@@ -80,15 +112,26 @@ pub(crate) fn shorten<'t>(text: &'t str, names: &BTreeSet<String>) -> Cow<'t, st
     Cow::Owned(out)
 }
 
-/// The standard names the `.cpp` of `module` writes short: those the
-/// analyser lists for it but the names of code generation's own locals.
-pub(crate) fn short_standard(program: &Program, module: &ModuleId) -> BTreeSet<String> {
-    program
-        .spellings
-        .short_standard
-        .get(module)
-        .map(|names| names.iter().filter(|name| !is_generated(name)).cloned().collect())
-        .unwrap_or_default()
+/// `names` without the names of code generation's own locals and
+/// parameters ([`is_generated`]).
+pub(crate) fn without_generated(names: &ShortNames) -> ShortNames {
+    let keep = |set: &BTreeSet<String>| set.iter().filter(|name| !is_generated(name)).cloned().collect();
+    ShortNames {
+        std: keep(&names.std),
+        sub: names.sub.iter().map(|(ns, set)| (*ns, keep(set))).collect(),
+    }
+}
+
+/// The standard names the `.cpp` of `module` writes short after its
+/// directives: those the analyser lists for it but the names of code
+/// generation's own locals.
+pub(crate) fn short_names(program: &Program, module: &ModuleId) -> ShortNames {
+    let spellings = &program.spellings;
+    let names = ShortNames {
+        std: spellings.short_standard.get(module).cloned().unwrap_or_default(),
+        sub: spellings.short_sub.get(module).cloned().unwrap_or_default(),
+    };
+    without_generated(&names)
 }
 
 /// The symbol an item defines, for the namespace-scope definitions.
@@ -184,9 +227,22 @@ impl Lowerer<'_> {
 
 #[cfg(test)]
 mod tests {
+    use b2c_ir::std_namespaces::StdNamespace;
+
     use super::*;
 
-    fn names(list: &[&str]) -> BTreeSet<String> {
+    fn chrono() -> StdNamespace {
+        StdNamespace::Chrono
+    }
+
+    fn names(list: &[&str]) -> ShortNames {
+        ShortNames {
+            std: set(list),
+            sub: BTreeMap::new(),
+        }
+    }
+
+    fn set(list: &[&str]) -> BTreeSet<String> {
         list.iter().map(|name| (*name).to_owned()).collect()
     }
 
@@ -205,6 +261,47 @@ mod tests {
         assert_eq!(shorten("const std::string&", &short), "const string&");
         assert_eq!(shorten("int", &short), "int");
         assert_eq!(shorten("std::", &short), "std::");
+    }
+
+    /// The shortest suffix: a sub-namespace's member without its
+    /// namespace, else without `std::` when `std` lists the sub-namespace.
+    #[test]
+    fn shorten_writes_the_shortest_suffix_the_directives_allow() {
+        let mut short = names(&["chrono", "this_thread"]);
+        assert_eq!(
+            shorten(
+                "std::this_thread::sleep_for(std::chrono::duration<double>(x))",
+                &short
+            ),
+            "this_thread::sleep_for(chrono::duration<double>(x))"
+        );
+        short.sub.insert(chrono(), set(&["duration"]));
+        assert_eq!(
+            shorten(
+                "std::this_thread::sleep_for(std::chrono::duration<double>(x))",
+                &short
+            ),
+            "this_thread::sleep_for(duration<double>(x))"
+        );
+        // Not listed for `std::chrono`: `std` still shortens it.
+        assert_eq!(shorten("std::chrono::seconds", &short), "chrono::seconds");
+        let only_chrono = ShortNames {
+            std: BTreeSet::new(),
+            sub: BTreeMap::from([(chrono(), set(&["duration"]))]),
+        };
+        assert_eq!(
+            shorten("std::chrono::duration<std::int64_t>", &only_chrono),
+            "duration<std::int64_t>"
+        );
+        assert_eq!(
+            shorten("std::chrono::seconds", &only_chrono),
+            "std::chrono::seconds"
+        );
+        assert_eq!(shorten("std::chrono", &only_chrono), "std::chrono");
+        assert_eq!(
+            shorten("x::std::chrono::duration", &only_chrono),
+            "x::std::chrono::duration"
+        );
     }
 
     #[test]

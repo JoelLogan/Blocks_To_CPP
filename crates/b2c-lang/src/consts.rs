@@ -512,7 +512,8 @@ impl Checker<'_> {
             | StmtKind::Continue
             | StmtKind::Rethrow
             | StmtKind::FallThrough
-            | StmtKind::Flip { .. } => {}
+            | StmtKind::Flip { .. }
+            | StmtKind::UsingNamespace { .. } => {}
             StmtKind::Return { value } => {
                 if let Some(value) = value {
                     let ty = self.checked_type(stmt, self.ret.clone());

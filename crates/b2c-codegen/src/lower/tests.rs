@@ -1077,7 +1077,9 @@ fn the_forms_program_compiles_clean_and_runs_on_every_gxx() {
 /// *namespace* (the function `shapes::half` in its mouth, which `main`
 /// calls) and *use namespace* `std` (w3-modules.md §2.12), so the program
 /// writes `using namespace std;` after its helpers and the standard names
-/// short after it. It is a C++20 project; the C++17 program is the same
+/// short after it, and *use namespace … here* `std::this_thread` in the
+/// *forever* loop's body (R9a, W3's package S), so its *wait* is written
+/// `sleep_for(chrono::duration<double>(0.0))`. It is a C++20 project; the C++17 program is the same
 /// project with its standard changed.
 const EVERY_BLOCK_PROJECT: &str = "tests/fixtures/every_block.b2c";
 
