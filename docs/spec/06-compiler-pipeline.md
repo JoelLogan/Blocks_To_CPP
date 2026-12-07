@@ -915,7 +915,10 @@ statement (with its comment lines and nested bodies) and expression has one.
   ([03 §3.7.4](03-block-language.md#374-text)), chosen by the standard
   alone too, so it does not report `E0703` either; a C++20 project on a
   toolchain without `std::format` (GCC 11 and 12) gets g++'s error, which
-  the editor explains. (`E0701` and
+  the editor explains. The first `E0703` is the analyser's, for a *use
+  namespace* block that names `std::numbers`, `std::ranges` or `std::views`
+  in a C++17 project (§6.14.3 rule 6), which the editor's menu no longer
+  offers there. (`E0701` and
   `E0702` are the generator's own errors: a placeholder in generated code,
   and libraries not yet supported; see the
   [diagnostics reference](../reference/diagnostics/generator.md).)
@@ -1073,15 +1076,20 @@ declarations, and the generator prints them. Textbook style nominates
 `std` only in a `.cpp` where it writes its directive, one that includes a
 standard header (§6.14.3 rule 2): the analyser works out which files
 those are (`b2c_ir::standard_headers`) and records it with each file's
-directives, and the generator follows that record. A global or function that a local,
+directives, and the generator follows that record. *use namespace …
+here* and the standard sub-namespaces (with `E0703`) are built too: the
+analyser keeps one set of nominated namespaces per file and per written
+statement region, and records which blocks write a directive, the
+namespaces only statement blocks name (declared empty as file blocks'
+are) and, per directive, the names it lets the code write short. A global or function that a local,
 parameter, loop variable, caught error or opened file hides is written
 `::name` or `geo::name`; `E0205` remains for a hidden local or parameter,
 and, since class scopes wait for M4, for a struct field's default value
 that names a global or function called like a field of its struct. What M3
 does not build waits for M4: the rules for classes, Raw C++ (§6.14.9:
 `E0217`, `E0218`, `W0525`) and library packs (§6.14.10), which have no
-blocks yet; *use namespace … here* and the
-standard sub-namespaces (with `E0703`); the `I0524` rename offer; the
+blocks yet; `E0514`, since M3 emits no function body into a header (it has
+no templates and no lambdas); the `I0524` rename offer; the
 background probe of a newer toolchain (§6.14.8); and Textbook style's
 preview (§6.14.12). Typed names in slots and `E0216` (§6.14.11) come with
 typing in slots.
@@ -1642,8 +1650,15 @@ with a *use namespace std in this file* block. Those tests, the catalog
 cases and code generation's tests also check that the analyser's answer to
 which `.cpp` files include a standard header, which Textbook style's
 directive and nomination follow, is what the generated `#include` lines
-say. The part that opens each standard
-namespace with a statement block waits for *use namespace … here* (M4).
+say. The differential test also builds and runs every example under
+C++17 and C++20, with Textbook style off and on, with every standard
+namespace the standard lets a block name opened by a *use namespace …
+here* block of its own at the top of each function body, against the
+example's golden run data, and compiles the catalog blocks' cases so too (`namespace_regions.rs`,
+`catalog_syntax.rs`); the analyser's and code generation's tests cover
+regions, nested regions, `I0523` inside another region and against a file
+block, Textbook style and the enclosing namespace, `E0703`, and names short
+inside a region and in full outside it.
 
 * Golden files for every example with Textbook style off and on.
 * A differential test: every example and every catalog block's default C++,

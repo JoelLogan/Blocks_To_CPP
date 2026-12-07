@@ -309,7 +309,8 @@ the guessing game (225 ms before blocks were kept) and 52 ms at 1,000 blocks
 (300 ms), and no longer grows with the number of catalog blocks.
 
 **In M3** (wave W3) Program lists *namespace* and *use namespace … in this
-file* after *check at compile time*. In a project with several modules,
+file* after *check at compile time*, and then *use namespace … here* after
+*use namespace … in this file*. In a project with several modules,
 *Your functions* lists the shown module's functions, then each other
 module's shared functions under a heading with its name (*Module: utils*),
 leaving out one whose name the module's own function has, and Types offers

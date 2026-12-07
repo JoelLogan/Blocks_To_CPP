@@ -613,7 +613,7 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   `B2C-E0221` (a module name that starts with `b2c`), `B2C-E0422` (modules
   whose headers would include each other), `B2C-E0423` (a global set from
   another module's global) and `B2C-I0523` (a namespace already in use);
-  `B2C-E0703` is documented and waits for the standard sub-namespaces.
+  `B2C-E0703` is documented (the standard sub-namespaces emit it, below).
 - Tests for several modules (wave W3): golden examples built as several
   units with each header compiled alone, the every-g++ forms test on a
   three-module program, exported examples built with `make` and CMake
@@ -649,6 +649,22 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   message. The catalog stage now reports `B2C-E0703` from the catalog's
   `requires` for a block with no older form (none of the catalog's yet).
   The block catalog has 89 blocks.
+- _use namespace … here_ (wave W3's namespace regions): a statement block
+  that writes `using namespace N;` at its place, so the blocks after it, to
+  the end of its statement list and inside the blocks there, name what `N`
+  holds without `N::` in front, while the code before it and other
+  functions keep the full names. Regions nest; a block whose namespace is
+  already in use there (through Textbook style, a _use namespace … in this
+  file_ block, an outer _here_ block or the namespace the function is in)
+  is `B2C-I0523` and writes nothing. Both _use namespace_ blocks now offer
+  the standard sub-namespaces `std::chrono`, `std::this_thread` and
+  `std::filesystem`, and from C++20 `std::numbers`, `std::ranges` and
+  `std::views`, each adding its header; one newer than the project's
+  standard is `B2C-E0703`, now reported by the analyser. The differential
+  test builds and runs every example, and compiles the catalog's cases,
+  with every standard namespace opened at the top of each function body,
+  under C++17 and C++20, with Textbook style off and on. The block catalog
+  has 90 blocks.
 
 ### Changed
 

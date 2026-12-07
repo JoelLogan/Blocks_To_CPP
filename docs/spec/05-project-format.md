@@ -166,12 +166,15 @@ escaped by the emitter), which become `-D` arguments built by the backend.
 | `statements` | Statement inputs as **arrays** of blocks. The mouth of a *namespace* block is its statement list `DEFINITIONS`: the definitions inside it, in order, each without `x` and `y`, as a nested block has none ([03 §3.3](03-block-language.md#33-block-shapes)). |
 | `extra` | Mutator state (variadic counts, ⊕ parts and rows), validated against the catalog's schema for that block (below). |
 
-**Field kinds of M3's wave W3.** *use namespace*'s field has the kind
-`namespace`: either a closed name with a leading `::` (`::std`), which no
-symbol ID can contain, or a user namespace's symbol ID as a plain string.
-The analyser checks it against the closed list or the symbol table
-(`B2C-E0201`, `B2C-E0207`), and the generator prints only the resolved
-name, never the stored text. A field that the catalog marks `omit_default`
+**Field kinds of M3's wave W3.** The field of both *use namespace* blocks
+(*in this file* and *here*) has the kind `namespace`: either a closed name
+with a leading `::` (`::std`, or a standard sub-namespace such as
+`::std::chrono`), which no symbol ID can contain, or a user namespace's
+symbol ID as a plain string. The analyser checks it against the closed list
+([06 §6.14.3](06-compiler-pipeline.md#6143-where-directives-go) rule 6) or the symbol
+table (`B2C-E0201`, `B2C-E0207`; a sub-namespace newer than the project's
+standard is `B2C-E0703`), and the generator prints only the resolved name,
+never the stored text. A field that the catalog marks `omit_default`
 (every `SHARED`) is written only when it differs from its default, and a
 value a file holds is written back as it was
 ([03 §3.11.3](03-block-language.md#3113-block-versioning)).

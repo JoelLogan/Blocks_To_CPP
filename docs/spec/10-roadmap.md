@@ -276,8 +276,9 @@ the getting-started guide describe the polished editor.
   `constexpr` chosen by the analyser, the math functions, the conversions,
   *use header* and *check at compile time* done in wave W2; *namespace*,
   *use namespace … in this file* and Textbook style done in wave W3, without
-  Textbook style's preview; *use namespace … here*, the standard
-  sub-namespaces and *use header of module* moved to M4.)
+  Textbook style's preview; *use namespace … here* and the standard
+  sub-namespaces done after wave W4, as W3's contract has them; *use header
+  of module* moved to M4.)
 * The expert-mode switch (Q8): Friendly/C++ block labels and *Show advanced
   blocks*. Toolbox search. A project settings dialog (standard, options,
   build configurations, defines) and run options (arguments, working
@@ -351,11 +352,10 @@ the getting-started guide describe the polished editor.
   stream blocks ([W2 contract §1.10](../plans/m3-contracts/w2.md#110-not-in-w2)).
   The structured binding waits until pairs exist, after M3.
 * From M3's wave W3 ([W3 contract §1.8](../plans/m3-contracts/w3-modules.md#18-not-in-w3)):
-  *use namespace … here*, the standard sub-namespaces in its menu (with
-  `B2C-E0703` before C++20) and *use header of module*; Textbook style's
-  preview, *Rename all and turn on* and the hovers that explain `::`; the
-  lookup model's rules for classes, Raw C++ and library packs; and the
-  background probe of a toolchain newer than the standard-name table.
+  *use header of module*; Textbook style's preview, *Rename all and turn
+  on* and the hovers that explain `::`; the lookup model's rules for
+  classes, Raw C++ and library packs; and the background probe of a
+  toolchain newer than the standard-name table.
 * Library-pack system (the `std` pack complete), library profiles, generic
   member block, Raw C++ blocks. First decided: whether building a project
   created in the app asks for trust once it holds Raw C++ or libraries

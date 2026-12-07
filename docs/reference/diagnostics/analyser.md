@@ -187,8 +187,8 @@ Codes by area:
   "`geo` is a namespace, not a variable: choose one of the definitions it
   holds." / for a `use namespace` block: "`inner` is inside the namespace
   `geo`, and only a namespace that is not inside another one can be used in
-  a file. Use `geo` instead." / "`total` is not a namespace. Choose a
-  namespace to use."
+  a file. Use `geo` instead." (*use namespace … here*: "… can be used
+  here.") / "`total` is not a namespace. Choose a namespace to use."
 * **How to fix:** call the function (`area(3, 4) * 2`), or pick a variable
   instead.
 
@@ -1365,14 +1365,25 @@ Codes by area:
 
 * **Severity:** info
 * **Meaning:** a `use namespace` block names a namespace that is already in
-  use at that place, through another such block or *Textbook style*. Of two
-  blocks for one namespace in a module, the one with the larger block ID
-  gets it; *Textbook style* counts in a file that includes a standard
-  header, where it writes `using namespace std;`. In a file with none, a
-  `use namespace std` block writes the line itself, with `#include
-  <cstddef>`.
+  use at that place, so it writes nothing. The sources count in this order
+  (spec §6.14.3 rule 5): *Textbook style*, which counts for `std` in a file
+  that includes a standard header, where it writes `using namespace std;`;
+  then the *use namespace … in this file* block with the smallest block ID
+  (of two for one namespace in a module, the one with the larger ID gets
+  it); then, for a *use namespace … here* block, the outermost earlier
+  *here* block whose region holds it, a region running from its block to
+  the end of the statement list it is in, nested blocks included. A *here*
+  block in a function inside the namespace it names gets it too. In a file
+  with no standard header, a `use namespace std` block writes the line
+  itself, with `#include <cstddef>`. A block that names a standard
+  sub-namespace adds its header even when it gets this.
 * **Message:** "`std` is already in use in this file: Textbook style is on
   in the project settings, and this file includes a standard header. This
   block changes nothing." / "`geo` is already in use in this file through
-  another 'use namespace' block. This block changes nothing."
+  another 'use namespace' block. This block changes nothing." / for a *use
+  namespace … here* block: "`geo` is already in use in this file through a
+  'use namespace … in this file' block. This block changes nothing." /
+  "`std` is already in use here through another 'use namespace' block. This
+  block changes nothing." / "This block is inside the namespace `geo`,
+  whose names are already in use here. This block changes nothing."
 * **How to fix:** remove the block, or leave it: it changes nothing.

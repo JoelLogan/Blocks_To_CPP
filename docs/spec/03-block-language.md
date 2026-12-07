@@ -511,10 +511,9 @@ blocks. Classes, lambdas and the advanced categories are M4's
 
 **In M3** (wave W3) *namespace* and *use namespace … in this file* join the
 Program category after *use header*, so the catalog has 88 blocks; *use
-namespace … here*, the standard sub-namespaces in its menu and *use header
-of module* moved to M4 ([§3.7.13](#3713-organisation)). *share with other
-modules* is shown on *define*, *struct*, *enum* and *global* in a project
-with several modules ([§3.8](#38-organisation-features-editor)).
+header of module* moved to M4 ([§3.7.13](#3713-organisation)). *share with
+other modules* is shown on *define*, *struct*, *enum* and *global* in a
+project with several modules ([§3.8](#38-organisation-features-editor)).
 
 **In M3** (wave W4) *format … with* joins the Text category after *join*,
 so the catalog has 89 blocks; it is `std::format` with C++20 and a helper
@@ -525,6 +524,11 @@ index ([§3.7.8](#378-collections)), and *use header*, *check at compile
 time*, *go on into the next case* and *change*'s bitwise forms are offered
 with *Show advanced blocks* (the catalog's `advanced`,
 [§3.11.1](#3111-catalog-format)).
+
+**In M3** (wave W3's namespace regions, built after W4) *use namespace …
+here* joins the Program category after *use namespace … in this file*, so
+the catalog has 90 blocks, and both blocks' menus offer the standard
+sub-namespaces ([§3.7.13](#3713-organisation)).
 
 ### 3.7.1 Program
 
@@ -1028,8 +1032,8 @@ user exception classes come with classes in M4.
 **In M3** (wave W2) *use header* and *check at compile time* are built, in
 the Program category after *stop program*; wave W3 adds *namespace* and
 *use namespace … in this file* after them, with the *Textbook style*
-setting. *use namespace … here*, the standard sub-namespaces in its menu
-(with `B2C-E0703`) and *use header of module* moved to M4. *use header*
+setting, and then *use namespace … here* and the standard sub-namespaces
+in both blocks' menus; *use header of module* moved to M4. *use header*
 offers the standard headers of the header table (another header is
 `B2C-E0607`). *check at compile time* checks its condition as *if* does (a
 number there warns `B2C-W0519`); a condition that is not fixed when the
@@ -1050,9 +1054,24 @@ menu of *use namespace … in this file* offers `std`, the module's top-level
 namespaces and the other modules' top-level namespaces that hold a shared
 definition; a namespace that is gone or not top-level is `B2C-E0201` or
 `B2C-E0207`, one already in use `B2C-I0523`. With a directive, a struct,
-enum or namespace named like a part of `std` is `B2C-E0215`. Both blocks
-are basic blocks, found in the toolbox search by *namespace*, *group* and
-*scope*, and *using*, *namespace* and *std*.
+enum or namespace named like a part of `std` is `B2C-E0215`.
+
+*use namespace … here* is a statement, std by default, whose menu offers
+what *use namespace … in this file*'s does. It writes `using namespace N;`
+at its place, and the blocks after it, to the end of the statement list it
+is in and inside the blocks there, name what `N` holds without `N::` in
+front; the blocks before it, and other functions, keep the full names. A
+block whose namespace is already in use at its place (through *Textbook
+style*, a *use namespace … in this file* block, an earlier *use namespace …
+here* block whose region holds it, or the namespace the code is in) is
+`B2C-I0523` and writes nothing. Both menus offer `std::chrono`,
+`std::this_thread` and `std::filesystem`, and from C++20 `std::numbers`,
+`std::ranges` and `std::views`; each adds its header to the module's
+`.cpp`, and one newer than the project's standard, left on a block when the
+standard is changed, is `B2C-E0703`. The three blocks are basic blocks,
+found in the toolbox search by *namespace*, *group* and *scope* (the
+namespace), and *using*, *namespace* and *std* (both *use namespace*
+blocks).
 
 ## 3.8 Organisation features (editor)
 

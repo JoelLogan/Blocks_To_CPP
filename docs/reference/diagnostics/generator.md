@@ -40,20 +40,26 @@ use a newer version of Blocks2Cpp.
 
 ## B2C-E0703: part of the standard library newer than the project's C++
 
-**Severity:** error · **Source:** catalog (the resolve stage)
+**Severity:** error · **Source:** analyser (a *use namespace* block);
+catalog (the resolve stage, a block)
 
-**What it means:** the program uses a block whose every form needs a newer
-C++ standard than the project's, as the block catalog says (its `requires`
-table without `fallback = true`). No block of the catalog is reported now:
-*format … with*, which writes `std::format` under C++20, writes the same
-text with a helper, `b2c::format`, under C++17. The namespaces
-`std::ranges`, `std::views` and `std::numbers`, which arrive with C++20,
-will be reported this way when the menu of *use namespace* offers them
-(M4).
+**What it means:** a *use namespace* block (*in this file* or *here*) names
+a standard namespace that arrives with a newer C++ standard than the
+project's: `std::numbers`, `std::ranges` and `std::views` need C++20
+([spec §6.14.3](../../spec/06-compiler-pipeline.md#6143-where-directives-go)
+rule 6). The block's menu offers them only from C++20, so a block holds one
+when the project's standard was changed after it was chosen, or the file
+was edited by hand. The resolve stage reports the same code for a block
+whose every form needs a newer standard, as the block catalog says (its
+`requires` table without `fallback = true`); no block of the catalog is
+reported now: *format … with*, which writes `std::format` under C++20,
+writes the same text with a helper, `b2c::format`, under C++17.
 
-**Message:** "The "use namespace" block needs C++20 or newer, and this
-project is for C++17. Choose C++20 or newer in the project settings, or use
-other blocks."
+**Message:** "`std::ranges` needs C++20 or newer, and this project is for
+C++17. Choose C++20 or newer in the project settings, or another
+namespace." For a block of the catalog, it names the block: "The "format"
+block needs C++20 or newer, and this project is for C++17. Choose C++20 or
+newer in the project settings, or use other blocks."
 
-**How to fix:** choose C++20 or newer in the project settings, or use other
-blocks.
+**How to fix:** choose C++20 or newer in the project settings, or choose
+another namespace (or other blocks).
