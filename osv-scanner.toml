@@ -63,3 +63,25 @@ reason = "minimatch 10.2.6 in lint tooling only (ESLint, typescript-eslint); non
 id = "RUSTSEC-2026-0543"
 ignoreUntil = 2027-02-20T00:00:00Z
 reason = "chrono is unmaintained (no vulnerability, no fix); it is in Cargo.lock only through serde_with's weak dependency features and is never built (cargo tree -i chrono is empty)."
+
+# serde_json 1.0.154 (RUSTSEC-2026-0649 and RUSTSEC-2026-0650, published
+# 2026-12-07; Cargo.lock and fuzz/Cargo.lock). Both need serde_json's
+# `raw_value` feature, which Tauri enables in the desktop build. 0650: a
+# value hidden behind the private `$serde_json::private::RawValue` key
+# escapes the 128-level nesting limit and can overflow the stack. Project
+# files are parsed by b2c-model's own parser, not serde_json, but IPC
+# requests are decoded as `serde_json::Value`, so a hostile project could
+# crash the app (an abort, not memory corruption). 0649: a RawValue
+# deserialized from a `Map` can hold more than one JSON value; our code never
+# uses RawValue. The fix, 1.0.157, was published on 2026-12-07, so the 7-day
+# release age holds it until 2026-12-14. These entries are short on purpose:
+# update then and remove them. No release is made before then.
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0649"
+ignoreUntil = 2026-12-21T00:00:00Z
+reason = "serde_json RawValue from a Map can hold more than one value; our code never uses RawValue. 1.0.157 is held by the 7-day release age until 2026-12-14."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0650"
+ignoreUntil = 2026-12-21T00:00:00Z
+reason = "serde_json nesting-limit bypass through the private RawValue key (raw_value, enabled by Tauri); a hostile project could crash the app through IPC. 1.0.157 is held by the 7-day release age until 2026-12-14; no release before then."

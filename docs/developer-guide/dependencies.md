@@ -194,6 +194,16 @@ build needs.
   it (`tracing`, `tokio`, `futures-util`, `hyper`, `tower`, …) writes that syntax. 0.2.19 was
   published on 2026-12-02, so the 7-day rule holds it until 2026-12-09; until then `deny.toml`
   ignores the yanked 0.2.17, and the update is a dated follow-up in `docs/plans/next-steps.md`.
+- **`serde_json` 1.0.154, RUSTSEC-2026-0649 and RUSTSEC-2026-0650** (published 2026-12-07): both
+  need serde_json's `raw_value` feature, which Tauri enables in the desktop build. In 0650 a value
+  hidden behind the private `$serde_json::private::RawValue` key escapes the 128-level nesting
+  limit and can overflow the stack. Project files go through `b2c-model`'s own parser, not
+  serde_json, but IPC requests are decoded as `serde_json::Value`, so a hostile project could crash
+  the app (an abort, not memory corruption). In 0649 a `RawValue` deserialized from a `Map` can hold
+  more than one JSON value; our code never uses `RawValue`. The fix, 1.0.157, was published on
+  2026-12-07, so the 7-day rule holds it until 2026-12-14. Until then `deny.toml` and
+  `osv-scanner.toml` track both (the OSV entries expire on 2026-12-21), no release is made, and the
+  update is a dated follow-up in `docs/plans/next-steps.md`.
 - **`pixelmatch` 8.0.0** (Dependabot's pull request #22) measures a pixel's colour difference as an
   OKLab HyAB distance instead of a YIQ one, on the same 0-to-1 scale, so the visual diff's threshold
   of 0.1 (`e2e/visual/compare.ts`) is now a perceptual distance. On all 47 committed baselines (31

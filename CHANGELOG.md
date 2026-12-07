@@ -782,6 +782,12 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   `Cargo.lock`, for RUSTSEC-2026-0592 (`Url::origin()` overflows the stack on
   deeply nested `blob:` URLs). `url` comes in through Tauri, `reqwest` and
   `schemars`. The update keeps `cargo deny` and OSV-Scanner clean.
+- Dependencies on 2026-12-07: RUSTSEC-2026-0649 and RUSTSEC-2026-0650 in
+  `serde_json` 1.0.154 are tracked exceptions in `deny.toml` and
+  `osv-scanner.toml`. Both need the `raw_value` feature, which Tauri enables;
+  through 0650 a hostile project could crash the app with an IPC request
+  whose value escapes the nesting limit. The fix, 1.0.157, is held by the
+  7-day release age until 2026-12-14, and no release is made before then.
 - Dependencies on 2026-12-06: `cross-spawn` 7.1.2 (published 2026-11-29),
   through ESLint, fixes GHSA-ghv9-86vm-4v8m; its tracked exceptions in
   `osv-scanner.toml` and `pnpm audit` are gone.

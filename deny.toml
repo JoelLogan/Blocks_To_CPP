@@ -20,6 +20,18 @@ ignore = [
   # release age until 2026-12-09: update then and remove this entry (dated
   # follow-up in docs/plans/next-steps.md).
   { crate = "pin-project-lite@0.2.17", reason = "Yanked as a precaution; the workspace compiles with 0.2.19, so no dependent uses the syntax it now rejects. 0.2.19 is held by the 7-day release age until 2026-12-09." },
+  # serde_json 1.0.154 (RUSTSEC-2026-0649, RUSTSEC-2026-0650, published
+  # 2026-12-07): both need the `raw_value` feature, which Tauri enables in
+  # the desktop build. 0650: a value hidden behind the private RawValue key
+  # escapes the 128-level nesting limit, so a hostile project could crash
+  # the app through an IPC request (decoded as a `Value`); the project
+  # parser (b2c-model's own) is not affected. 0649: a RawValue taken from a
+  # `Map`, which no crate here does in our code. The fix, 1.0.157, was
+  # published on 2026-12-07, so the 7-day release age holds it until
+  # 2026-12-14: update then and remove both entries (dated follow-up in
+  # docs/plans/next-steps.md). No release is made before then.
+  { id = "RUSTSEC-2026-0649", reason = "RawValue from a Map; our code never does it. serde_json 1.0.157 is held by the 7-day release age until 2026-12-14." },
+  { id = "RUSTSEC-2026-0650", reason = "Nesting limit bypass through the private RawValue key (raw_value, enabled by Tauri): a hostile project could crash the app. serde_json 1.0.157 is held by the 7-day release age until 2026-12-14; no release before then." },
 ]
 
 [licenses]
