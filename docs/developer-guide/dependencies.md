@@ -179,8 +179,9 @@ build needs.
   injection on Windows when spawning batch files, fixed in 7.1.0 (published 2026-11-28). The
   lockfile's 7.0.6 comes in through ESLint only, which spawns a process only for `--init`,
   `--inspect-config` and `--env-info`; the lint scripts pass none of them and run on Linux. The
-  7-day release age holds 7.1.0 until 2026-12-05, so both scanners track it until then: the OSV
-  entry expires on 2026-12-13, and the update is a dated follow-up in `docs/plans/next-steps.md`.
+  7-day release age held 7.1.0 until 2026-12-05, and both scanners tracked it until then. On
+  2026-12-06 the lockfile moved to 7.1.2 (published 2026-11-29, its dependencies unchanged) and
+  both exceptions went.
   The same audit found `ws` 8.22.0 (GHSA-37g9-w4hg-h9qr, high, memory exhaustion through
   automatic pong replies) under jsdom, in Blockly's Node.js entry point and the test tooling;
   `ws` 8.23.0 (2026-11-12), which `happy-dom` already used, now serves jsdom too (by deduplicating

@@ -51,18 +51,6 @@ id = "GHSA-c859-jr93-m5j4"
 ignoreUntil = 2027-02-04T00:00:00Z
 reason = "minimatch 10.2.6 in lint tooling only (ESLint, typescript-eslint); none calls minimatch.escape(), the only affected function. Fixed only in minimatch 11.0.8."
 
-# cross-spawn (GHSA-ghv9-86vm-4v8m, critical): command injection on Windows
-# when spawning batch files. The lockfile's 7.0.6 comes in through ESLint
-# only (development tooling, never shipped), which spawns a process only for
-# `--init`, `--inspect-config` and `--env-info`; our lint scripts pass none
-# of them, and lint runs on Linux (checked 2026-12-02). The fixed 7.1.0 was
-# published on 2026-11-28, so `minimumReleaseAge` holds it until 2026-12-05.
-# This entry is short on purpose: update cross-spawn then and remove it.
-[[IgnoredVulns]]
-id = "GHSA-ghv9-86vm-4v8m"
-ignoreUntil = 2026-12-13T00:00:00Z
-reason = "cross-spawn 7.0.6 through ESLint only (lint tooling on Linux); ESLint spawns only for --init, --inspect-config and --env-info, which we never pass. 7.1.0 is held by the 7-day release age until 2026-12-05."
-
 # chrono is unmaintained (RUSTSEC-2026-0543, informational, no vulnerability
 # and no patched release). It is in Cargo.lock only because serde_with 3.24
 # (through tauri-utils 2.10) names it in weak dependency features

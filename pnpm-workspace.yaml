@@ -42,13 +42,6 @@ auditConfig:
   # more or less than its literal input): the same 10.2.6, lint tooling only. None of them
   # calls minimatch.escape() (checked 2026-12-02); 3.1.5 is outside the range. Only
   # minimatch 11.0.8 fixes it. Review by 2027-02-04, with the same entry in osv-scanner.toml.
-  # GHSA-ghv9-86vm-4v8m (critical; cross-spawn >=7.0.0 <7.1.0, command injection on Windows
-  # when spawning batch files): 7.0.6 through ESLint only, which spawns only for --init,
-  # --inspect-config and --env-info, none of which our lint scripts pass, and lint runs on
-  # Linux. 7.1.0 (2026-11-28) is held by minimumReleaseAge until 2026-12-05: update then and
-  # remove this entry (dated follow-up in docs/plans/next-steps.md; the OSV entry expires
-  # on 2026-12-13).
   ignoreGhsas:
     - GHSA-g3hv-75wg-m249
     - GHSA-c859-jr93-m5j4
-    - GHSA-ghv9-86vm-4v8m

@@ -766,6 +766,9 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   `Cargo.lock`, for RUSTSEC-2026-0592 (`Url::origin()` overflows the stack on
   deeply nested `blob:` URLs). `url` comes in through Tauri, `reqwest` and
   `schemars`. The update keeps `cargo deny` and OSV-Scanner clean.
+- Dependencies on 2026-12-06: `cross-spawn` 7.1.2 (published 2026-11-29),
+  through ESLint, fixes GHSA-ghv9-86vm-4v8m; its tracked exceptions in
+  `osv-scanner.toml` and `pnpm audit` are gone.
 - Dependencies on 2026-12-03: `pin-project-lite` 0.2.17 (through `tracing`,
   `tokio` and others) was yanked with 0.2.15 to 0.2.18, whose macro accepts
   some invalid syntax that 0.2.19 rejects. Every crate here checks with
