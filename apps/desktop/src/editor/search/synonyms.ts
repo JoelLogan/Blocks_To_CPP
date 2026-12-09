@@ -69,6 +69,7 @@ export const SYNONYMS: Readonly<Record<string, readonly string[]>> = {
   'program.main': ['main', 'start', 'program'],
   'program.namespace': ['namespace', 'group', 'scope'],
   'program.use_header': ['include', 'header', '#include', 'import'],
+  'program.use_module': ['include', 'header', '#include', 'import', 'module'],
   'program.use_namespace': ['using', 'namespace', 'std'],
   'program.use_namespace_here': ['using', 'namespace', 'std'],
   'text.as_text': ['to_string', 'string', 'text', 'convert'],

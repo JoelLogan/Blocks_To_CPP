@@ -4,6 +4,7 @@ import * as Blockly from 'blockly/core';
 import type { FieldDefJson } from '../generated/catalog';
 import { B2cCheckboxField } from './checkbox';
 import { B2cDropdownField } from './dropdown';
+import { B2cModuleField } from './module';
 import { B2cNamespaceField } from './namespace';
 import { B2cNumberField } from './number';
 import { B2cSymbolDeclField } from './symbol-decl';
@@ -22,12 +23,13 @@ const FIELD_CLASSES: readonly (readonly [B2cFieldType, Blockly.fieldRegistry.Reg
     [FIELD_TYPE.dropdown, B2cDropdownField],
     [FIELD_TYPE.checkbox, B2cCheckboxField],
     [FIELD_TYPE.namespace, B2cNamespaceField],
+    [FIELD_TYPE.module, B2cModuleField],
   ];
 
 /**
- * Registers the eight field types (`b2c_symbol_decl`, `b2c_symbol_ref`, `b2c_type`, `b2c_number`,
- * `b2c_text`, `b2c_dropdown`, `b2c_checkbox`, `b2c_namespace`), so block definitions and mutators can create them with
- * `Blockly.fieldRegistry.fromJson`. Idempotent.
+ * Registers the nine field types (`b2c_symbol_decl`, `b2c_symbol_ref`, `b2c_type`, `b2c_number`,
+ * `b2c_text`, `b2c_dropdown`, `b2c_checkbox`, `b2c_namespace`, `b2c_module`), so block definitions
+ * and mutators can create them with `Blockly.fieldRegistry.fromJson`. Idempotent.
  */
 export function registerB2cFields(): void {
   for (const [name, fieldClass] of FIELD_CLASSES) {
@@ -83,5 +85,8 @@ export function createCatalogField(
     case 'namespace':
       // `::std` or a namespace's symbol ID (w3-modules.md §2.9).
       return new B2cNamespaceField(textDefault);
+    case 'module':
+      // A module's ID (modules.md §7.3); no catalog default, the toolbox gives one.
+      return new B2cModuleField(textDefault);
   }
 }

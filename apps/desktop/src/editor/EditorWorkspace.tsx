@@ -128,6 +128,9 @@ export function attachEditor(workspace: Blockly.WorkspaceSvg, deps: EditorDeps):
     moduleName: (moduleId) =>
       deps.store.getState().project?.document.modules.find((module) => module.id === moduleId)
         ?.name ?? null,
+    // *use header of module* lists the modules by name and stores the ID (modules.md §7.3).
+    projectModules: () =>
+      deps.store.getState().project?.document.modules.map(({ id, name }) => ({ id, name })) ?? [],
   });
   const uninstallServices = installEditorServices({
     symbols: services.symbols,

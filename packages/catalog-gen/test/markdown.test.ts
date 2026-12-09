@@ -65,6 +65,7 @@ describe('blockReference', () => {
             repeat: { count: 'catchCount', plus: 0 },
           },
           { name: 'HEADER', kind: 'header', options: [], types: [], default: '<cmath>' },
+          { name: 'MODULE', kind: 'module', options: [], types: [], default: null },
           { name: 'TYPE', kind: 'type', options: [], types: [], default: null },
         ],
         statement: [{ name: 'TRY', repeat: null, when: null }],
@@ -90,6 +91,7 @@ describe('blockReference', () => {
     );
     expect(page).toContain('`NAME0`, `NAME1`, …: the name of the new variable, one for each of');
     expect(page).toContain('`HEADER`: a standard header, default `<cmath>`.');
+    expect(page).toContain('`MODULE`: a module of the project, kept by its ID, required.');
     expect(page).toContain('`TYPE`: a type the module defines, required.');
     expect(page).toContain('Setting `fields`: up to 64 fields, each `int`.');
     expect(page).toContain('Setting `values`: up to 64 values, each with its name.');

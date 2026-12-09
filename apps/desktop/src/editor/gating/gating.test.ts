@@ -266,7 +266,12 @@ describe('the requirements table', () => {
   });
 
   it('hides the blocks W4E-1 makes advanced, and never hides a form with a fallback', () => {
-    for (const id of ['program.use_header', 'program.check', 'control.fallthrough']) {
+    for (const id of [
+      'program.use_header',
+      'program.use_module',
+      'program.check',
+      'control.fallthrough',
+    ]) {
       expect(blockGate(id, mode()), id).toMatchObject({ reason: 'advanced' });
       expect(blockGate(id, mode({ showAdvanced: true })).allowed, id).toBe(true);
     }
@@ -282,6 +287,7 @@ describe('the requirements table', () => {
         'block:control.fallthrough',
         'block:program.check',
         'block:program.use_header',
+        'block:program.use_module',
         'block:text.format',
         'option:coll.item.CHECKED=false',
         'option:coll.set_item.CHECKED=false',

@@ -6,6 +6,7 @@
 import type * as Blockly from 'blockly/core';
 
 import { B2cCheckboxField } from './checkbox';
+import { B2cModuleField } from './module';
 import { B2cOptionsFieldBase } from './options-base';
 import { B2cSymbolDeclField } from './symbol-decl';
 import { B2cSymbolRefField } from './symbol-ref';
@@ -18,7 +19,7 @@ import { isSymbolDeclValue, isSymbolRefValue, type B2cFieldValue } from './value
  * A Blocks2Cpp field's value as a project file stores it: a boolean (checkbox), a string (number,
  * text, dropdown, type), `{sym, name}` (declaration), `{ref}` (reference) or a type term (a type
  * field holding a template or a user type). Null when the field has no value yet (a declaration
- * without a symbol ID, a reference with nothing chosen) or is not a Blocks2Cpp field.
+ * without a symbol ID, a reference or a module with nothing chosen) or is not a Blocks2Cpp field.
  *
  * A type field keeps a term's key as its value (types.md §3.2): `int`, `std::string`,
  * `{"std::vector":"int"}`, `{"ref":"sym_x"}`, so Blockly's events and undo stay text-based and M2
@@ -46,6 +47,10 @@ export function readB2cField(field: Blockly.Field): B2cFieldValue | null {
   }
   if (field instanceof B2cCheckboxField) {
     return field.getBoolean();
+  }
+  if (field instanceof B2cModuleField) {
+    // A module field with nothing chosen is left out (modules.md §7.3).
+    return field.getModuleId();
   }
   if (field instanceof B2cTextInputBase || field instanceof B2cOptionsFieldBase) {
     return field.getValue();

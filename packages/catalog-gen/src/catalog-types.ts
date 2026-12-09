@@ -59,7 +59,8 @@ export type TypeClass =
 /**
  * The kind of a field. `header` (types.md §5.4) holds a standard header from the header table as
  * its text, such as `<cmath>`. `namespace` (w3-modules.md §2.9) holds a namespace as text: a
- * standard one as `::` and its name (`::std`), or a user namespace's symbol ID.
+ * standard one as `::` and its name (`::std`), or a user namespace's symbol ID. `module`
+ * (modules.md §7.3) holds a module of the project as text, its ID, and has no default.
  */
 export type FieldKind =
   | 'dropdown'
@@ -70,7 +71,8 @@ export type FieldKind =
   | 'symbol_decl'
   | 'symbol_ref'
   | 'header'
-  | 'namespace';
+  | 'namespace'
+  | 'module';
 
 /**
  * The type of the value a reporter or predicate gives: its pattern as catalog files write it

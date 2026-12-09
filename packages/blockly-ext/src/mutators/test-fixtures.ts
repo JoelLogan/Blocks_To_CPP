@@ -165,6 +165,7 @@ function testField(def: FieldDefJson): Blockly.Field {
     case 'number':
     case 'header':
     case 'namespace':
+    case 'module':
       return new Blockly.FieldTextInput(text ?? '');
     case 'symbol_decl':
     case 'symbol_ref':

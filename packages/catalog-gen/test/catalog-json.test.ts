@@ -499,6 +499,11 @@ describe('readCatalogJson', () => {
     ]);
     const use = exported.blocks.find((b) => b.id === 'program.use_namespace');
     expect(use?.field[0]).toMatchObject({ name: 'NS', kind: 'namespace', default: '::std' });
+    // *use header of module* stores a module's ID, and has no default (modules.md §7.3).
+    const useModule = exported.blocks.find((b) => b.id === 'program.use_module');
+    expect(useModule?.field).toEqual([
+      { name: 'MODULE', kind: 'module', options: [], types: [], default: null },
+    ]);
   });
 
   it('names the place of the problem', () => {

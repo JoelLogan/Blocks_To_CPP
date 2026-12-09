@@ -59,7 +59,8 @@ export type TypeClass =
 /**
  * The kind of a field. `header` (types.md §5.4) holds a standard header from the header table as
  * its text, such as `<cmath>`. `namespace` (w3-modules.md §2.9) holds a namespace as text: a
- * standard one as `::` and its name (`::std`), or a user namespace's symbol ID.
+ * standard one as `::` and its name (`::std`), or a user namespace's symbol ID. `module`
+ * (modules.md §7.3) holds a module of the project as text, its ID, and has no default.
  */
 export type FieldKind =
   | 'dropdown'
@@ -70,7 +71,8 @@ export type FieldKind =
   | 'symbol_decl'
   | 'symbol_ref'
   | 'header'
-  | 'namespace';
+  | 'namespace'
+  | 'module';
 
 /**
  * The type of the value a reporter or predicate gives: its pattern as catalog files write it
@@ -3156,6 +3158,38 @@ export const BLOCK_DEFS: readonly BlockDefJson[] = [
     advanced: true,
   },
   {
+    id: 'program.use_module',
+    version: 1,
+    category: 'program',
+    shape: 'definition',
+    label: { friendly: 'use header of module %MODULE', cpp: '#include "%MODULE.hpp"' },
+    labelParts: [{ text: 'use header of module' }, { arg: 'MODULE' }],
+    statementsNotInLabel: [],
+    help: "Includes the header of another module of the project in this module's code, wherever the block is. The blocks include the headers of the modules they use themselves; this is for an include written out, as courses write it. A module that shares nothing has no header, and then the block adds nothing.",
+    output: null,
+    fields: [
+      {
+        name: 'MODULE',
+        kind: 'module',
+        options: [],
+        types: [],
+        default: null,
+        type: null,
+        repeat: null,
+      },
+    ],
+    inputs: [],
+    statements: [],
+    extra: [],
+    typeVars: {},
+    order: [],
+    placeVar: null,
+    members: {},
+    headers: [],
+    optionHeaders: {},
+    advanced: true,
+  },
+  {
     id: 'program.use_namespace',
     version: 1,
     category: 'program',
@@ -4524,6 +4558,7 @@ export const TOOLBOX: readonly ToolboxCategoryJson[] = [
       { block: 'program.main', label: null, preset: null },
       { block: 'program.exit', label: null, preset: null },
       { block: 'program.use_header', label: null, preset: null },
+      { block: 'program.use_module', label: null, preset: null },
       { block: 'program.namespace', label: null, preset: null },
       { block: 'program.use_namespace', label: null, preset: null },
       { block: 'program.use_namespace_here', label: null, preset: null },

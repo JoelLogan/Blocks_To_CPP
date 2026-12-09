@@ -85,6 +85,12 @@ export interface SymbolInfo {
   readonly declBlock: string;
 }
 
+/** A module of the open project: its ID, which blocks store, and its current name. */
+export interface ProjectModule {
+  readonly id: string;
+  readonly name: string;
+}
+
 /** Symbols from the latest analysis. */
 export interface SymbolProvider {
   /**
@@ -145,6 +151,13 @@ export interface SymbolProvider {
    * shared structs and enums under that name; without it, they are listed with the module's own.
    */
   otherModuleName?(moduleId: string): string | null;
+  /**
+   * Optional: the open project's modules, in the document's order, with their current names
+   * (docs/plans/m3-contracts/modules.md §7.3). The menu of *use header of module* lists them by
+   * name and stores the ID; without it, the menu lists none, and a value shows as a module that is
+   * gone.
+   */
+  projectModules?(): readonly ProjectModule[];
 }
 
 /**
@@ -325,6 +338,19 @@ export function otherModuleName(moduleId: string | undefined): string | null {
     return current.symbols.otherModuleName?.(moduleId) ?? null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * The open project's modules ({@link SymbolProvider.projectModules}), in the document's order; none
+ * when the provider does not say or fails.
+ */
+export function projectModules(): readonly ProjectModule[] {
+  try {
+    const modules: unknown = current.symbols.projectModules?.() ?? [];
+    return Array.isArray(modules) ? (modules as readonly ProjectModule[]) : [];
+  } catch {
+    return [];
   }
 }
 

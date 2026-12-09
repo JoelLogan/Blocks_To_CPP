@@ -12,6 +12,13 @@ export {
   STD_NAMESPACE_VALUE,
   topLevelNamespaces,
 } from './namespace';
+export {
+  B2cModuleField,
+  NO_MODULE_LABEL,
+  NO_MODULE_VALUE,
+  missingModuleLabel,
+  refreshModuleNames,
+} from './module';
 export { optionOffered, setOptionFilter, type OptionFilter } from './option-filter';
 export { NUMBER_ENTRY_PATTERN, B2cNumberField, type NumberFieldConfig } from './number';
 export { B2cOptionsFieldBase, isOptionList, type OptionPair } from './options-base';

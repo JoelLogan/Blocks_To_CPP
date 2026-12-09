@@ -229,6 +229,8 @@ function fieldKindText(field: FieldDefJson, block: BlockDefJson): (name: string)
     case 'namespace':
       return (name) =>
         `${name}: \`std\`, one of its sub-namespaces such as \`std::chrono\`, or a namespace of the program${defaultText(field)}.`;
+    case 'module':
+      return (name) => `${name}: a module of the project, kept by its ID${defaultText(field)}.`;
   }
 }
 

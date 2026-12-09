@@ -660,9 +660,22 @@ export function programNote(programModuleId: string, context: ContentsContext): 
   return ['Your program starts in', `the module “${displayName(name)}”.`];
 }
 
+/** *use header of module* (modules.md §7.3), whose module field the toolbox fills in. */
+export const USE_MODULE_TYPE = 'program.use_module';
+
+/**
+ * The module a new *use header of module* block names: the first module of the project other than
+ * the one shown, or in a project of one module that module (which has no header, so the block adds
+ * nothing until the project has another). The field stores the module's ID.
+ */
+export function usedModuleChoice(modules: readonly ModuleInfo[], active: string): string {
+  return modules.find((module) => module.id !== active)?.id ?? active;
+}
+
 /**
  * The Program category: its catalog entries, with *when program starts* only while the project has
- * none (a second one is `B2C-E0406`); otherwise a note saying where the program starts.
+ * none (a second one is `B2C-E0406`); otherwise a note saying where the program starts. *use header
+ * of module* names {@link usedModuleChoice}.
  */
 export function programContents(context: ContentsContext): Blockly.utils.toolbox.FlyoutItemInfo[] {
   const category = categoryJson('program');
@@ -682,6 +695,11 @@ export function programContents(context: ContentsContext): Blockly.utils.toolbox
     }
     if (entry.label !== null) {
       items.push(label(entry.label));
+    }
+    if (entry.block === USE_MODULE_TYPE) {
+      const module = usedModuleChoice(context.modules(), context.activeModuleId());
+      items.push(presetBlock(entry.block, { fields: { MODULE: module } }));
+      continue;
     }
     items.push(entryBlock(entry));
   }

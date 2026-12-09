@@ -10,7 +10,7 @@ Catalog version: 1.3.0.
 
 | Category | Icon | Blocks |
 | --- | --- | --- |
-| [Program](program.md) | ▶ | 7 |
+| [Program](program.md) | ▶ | 8 |
 | [Variables](variables.md) | x | 6 |
 | [Math](math.md) | ∑ | 11 |
 | [Logic](logic.md) | ◇ | 4 |

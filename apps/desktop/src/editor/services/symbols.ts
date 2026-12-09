@@ -17,6 +17,7 @@ import {
   EXPR_VALUE_FIELD,
   NO_FACTS,
   parseType,
+  type ProjectModule,
   type StaticType,
   type SymbolProvider,
   type TypeFactsTs,
@@ -66,6 +67,11 @@ export interface SymbolServiceDeps {
   readonly multiModule?: () => boolean;
   /** The name of the module with this ID, or `null` when the project has none. */
   readonly moduleName?: (moduleId: string) => string | null;
+  /**
+   * The project's modules in the document's order, with their current names, which *use header of
+   * module* lists (docs/plans/m3-contracts/modules.md §7.3); none without it.
+   */
+  readonly projectModules?: () => readonly ProjectModule[];
 }
 
 /**
@@ -113,8 +119,9 @@ export function analysisScope(
  * the current name of a symbol (from the document, then the last-known names, then the analysis),
  * the parameters of the function a call names ({@link calledFunctionParams}), the fields of the
  * struct a *new … with* names ({@link namedStructFields}), the module's structs and enums for
- * the type fields' menus, whether a function has overloads ({@link sharesName}), and whether the
- * project has several modules (blocks show *share with other modules* then).
+ * the type fields' menus, whether a function has overloads ({@link sharesName}), whether the
+ * project has several modules (blocks show *share with other modules* then), and the project's
+ * modules (*use header of module* lists them).
  */
 export function createSymbolProvider(deps: SymbolServiceDeps): SymbolProvider {
   const scope = analysisScope(deps);
@@ -142,6 +149,7 @@ export function createSymbolProvider(deps: SymbolServiceDeps): SymbolProvider {
     multiModule: () => deps.multiModule?.() ?? false,
     otherModuleName: (moduleId) =>
       moduleId === deps.activeModule() ? null : (deps.moduleName?.(moduleId) ?? null),
+    projectModules: () => deps.projectModules?.() ?? [],
   };
 }
 

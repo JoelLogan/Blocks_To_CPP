@@ -32,6 +32,7 @@
  *   rendered canvas, Blockly's own keys and canvas menu items.
  */
 import type { BdmBlock, BdmDocument, BdmViewport, PreviewResult } from '@blocks2cpp/b2c-core-wasm';
+import { refreshModuleNames } from '@blocks2cpp/blockly-ext';
 import * as Blockly from 'blockly/core';
 
 import type { ModuleEditOutcome, ProjectInfo } from '../../app/editor-types';
@@ -616,6 +617,9 @@ export class EditorSession {
       // Definitions show *share with other modules* only with several modules.
       this.relabel();
     }
+    // *use header of module* shows the modules' current names: a rename keeps the ID it stores,
+    // and a module deleted or put back shows as missing or by its name again (modules.md §7.3).
+    refreshModuleNames(this.workspace);
     void this.pipeline.runNow();
     return 'done';
   }

@@ -358,6 +358,7 @@ const FIELD_KINDS: readonly FieldKind[] = [
   'symbol_ref',
   'header',
   'namespace',
+  'module',
 ];
 const EXTRA_KINDS = ['count', 'flag', 'params', 'fields', 'values'] as const;
 const TOKEN_KINDS: readonly TokenKind[] = ['num', 'str', 'chr', 'ref', 'op', 'kw', 'text'];

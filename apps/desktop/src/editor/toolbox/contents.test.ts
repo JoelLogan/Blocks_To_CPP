@@ -33,6 +33,7 @@ import {
   toolboxDefinition,
   toolboxSymbolGroups,
   typesContents,
+  usedModuleChoice,
   variableGroups,
   variablesContents,
   withLabelMode,
@@ -699,6 +700,7 @@ describe('the Program category', () => {
       'program.main',
       'program.exit',
       'program.use_header',
+      'program.use_module',
       'program.namespace',
       'program.use_namespace',
       'program.use_namespace_here',
@@ -712,6 +714,7 @@ describe('the Program category', () => {
     expect(typesOf(here)).toEqual([
       'program.exit',
       'program.use_header',
+      'program.use_module',
       'program.namespace',
       'program.use_namespace',
       'program.use_namespace_here',
@@ -733,12 +736,33 @@ describe('the Program category', () => {
     expect(typesOf(elsewhere)).toEqual([
       'program.exit',
       'program.use_header',
+      'program.use_module',
       'program.namespace',
       'program.use_namespace',
       'program.use_namespace_here',
       'program.check',
     ]);
     expect(labelsOf(elsewhere)).toEqual(['Your program starts in', 'the module “game”.']);
+  });
+
+  it('gives use header of module another module of the project, or the only one (modules.md §7.3)', () => {
+    const named = (items: Blockly.utils.toolbox.FlyoutItemInfo[]): unknown =>
+      (
+        items.find((item) => (item as { type?: string }).type === 'program.use_module') as
+          { fields?: Record<string, unknown> } | undefined
+      )?.fields;
+    expect(named(programContents(context()))).toEqual({ MODULE: 'mod_main' });
+    const modules = [
+      { id: 'mod_main', name: 'main' },
+      { id: 'mod_geo', name: 'geometry' },
+      { id: 'mod_io', name: 'io' },
+    ];
+    expect(named(programContents(context({ modules })))).toEqual({ MODULE: 'mod_geo' });
+    expect(named(programContents(context({ modules, active: 'mod_geo' })))).toEqual({
+      MODULE: 'mod_main',
+    });
+    expect(usedModuleChoice(modules, 'mod_io')).toBe('mod_main');
+    expect(usedModuleChoice([], 'mod_main')).toBe('mod_main');
   });
 });
 
@@ -1597,6 +1621,7 @@ describe('the gated toolbox (w4-editor-tools.md §2.1)', () => {
     expect(typesOf(items(advanced))).toEqual([
       'program.exit',
       'program.use_header',
+      'program.use_module',
       'program.namespace',
       'program.use_namespace',
       'program.use_namespace_here',

@@ -3,7 +3,11 @@
  * keep them current (docs/spec/03-block-language.md §3.6, 06 §6.5).
  */
 import type { CoreWasm, PreviewResult, ScopeIndex } from '@blocks2cpp/b2c-core-wasm';
-import { refreshMutatorLabels, refreshSymbolNames } from '@blocks2cpp/blockly-ext';
+import {
+  refreshMutatorLabels,
+  refreshSymbolNames,
+  type ProjectModule,
+} from '@blocks2cpp/blockly-ext';
 import type * as Blockly from 'blockly/core';
 
 import type { NO_SCOPE } from '../../app/store';
@@ -49,6 +53,8 @@ export function createSymbolServices(deps: {
   readonly multiModule?: () => boolean;
   /** The name of the module with this ID, or `null`. */
   readonly moduleName?: (moduleId: string) => string | null;
+  /** The project's modules in the document's order; none when absent. */
+  readonly projectModules?: () => readonly ProjectModule[];
 }): EditorSymbolServices {
   const names = new SymbolNames();
   return {
@@ -62,6 +68,7 @@ export function createSymbolServices(deps: {
       activeModule: deps.activeModule,
       ...(deps.multiModule === undefined ? {} : { multiModule: deps.multiModule }),
       ...(deps.moduleName === undefined ? {} : { moduleName: deps.moduleName }),
+      ...(deps.projectModules === undefined ? {} : { projectModules: deps.projectModules }),
     }),
     types: createTypeOracle({
       preview: deps.preview,

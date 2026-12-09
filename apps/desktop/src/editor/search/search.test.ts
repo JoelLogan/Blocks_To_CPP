@@ -125,6 +125,27 @@ describe('searching', () => {
     }
   });
 
+  it('finds both use header blocks by include and header, with Show advanced blocks (modules.md §7.3)', () => {
+    const advanced = { ...BASIC, showAdvanced: true };
+    for (const query of ['include', 'header', '#include']) {
+      const types = searchBlocks(searchEntries(context(advanced)), query).map(
+        (entry) => entry.item.type,
+      );
+      expect(types, query).toContain('program.use_header');
+      expect(types, query).toContain('program.use_module');
+    }
+    expect(first('header of module', advanced)).toBe('program.use_module');
+    // Advanced, as *use header* is.
+    expect(searchEntries(context()).map((entry) => entry.item.type)).not.toContain(
+      'program.use_module',
+    );
+    // The result is the toolbox's block, which names a module of the project.
+    const entry = searchEntries(context(advanced)).find(
+      (candidate) => candidate.item.type === 'program.use_module',
+    );
+    expect(entry?.item.fields).toEqual({ MODULE: 'mod_main' });
+  });
+
   it('finds nothing for an empty query or a word nothing has', () => {
     expect(searchBlocks(searchEntries(context()), '   ')).toEqual([]);
     expect(searchBlocks(searchEntries(context()), 'qqqqzz')).toEqual([]);

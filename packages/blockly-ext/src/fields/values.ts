@@ -24,6 +24,7 @@ export const FIELD_TYPE = Object.freeze({
   dropdown: 'b2c_dropdown',
   checkbox: 'b2c_checkbox',
   namespace: 'b2c_namespace',
+  module: 'b2c_module',
 } as const);
 
 /** A Blocks2Cpp field registry name. */

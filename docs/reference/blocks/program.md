@@ -11,6 +11,7 @@ Toolbox icon: ▶. Back to [all categories](README.md).
 | `program.main` (hat) | `when program starts %ARGS with arguments %ARGV` | `int main(%ARGS %ARGV)` | The program starts here. A project has exactly one of these blocks. Tick with arguments to read what the program was started with, as a read-only list of text whose first item is the program's own name. | `ARGS`: on or off, default off. `ARGV`: the name of the new variable. | `BODY`: blocks. |
 | `program.exit` (statement) | `stop program with exit code %CODE` | `return %CODE / std::exit(%CODE)` | Ends the program. Exit code 0 means success. | — | `CODE`: a whole number; default `0`. |
 | `program.use_header` (definition) | `use header %HEADER` | `#include %HEADER` | Includes a header of the C++ standard library, such as \<cmath\>, in the module's code, wherever the block is. The blocks add the headers they need themselves; this is for a header they don't name. | `HEADER`: a standard header, default `<cmath>`. | — |
+| `program.use_module` (definition) | `use header of module %MODULE` | `#include "%MODULE.hpp"` | Includes the header of another module of the project in this module's code, wherever the block is. The blocks include the headers of the modules they use themselves; this is for an include written out, as courses write it. A module that shares nothing has no header, and then the block adds nothing. | `MODULE`: a module of the project, kept by its ID, required. | — |
 | `program.namespace` (definition) | `namespace %NAME %DEFINITIONS` | `namespace %NAME { %DEFINITIONS }` | Groups definitions under one name, so that they are called geo::area in other code and their names cannot clash with others. Put functions, structs, enums, global variables and other namespaces inside it. | `NAME`: the name of the new namespace. | `DEFINITIONS`: definitions. |
 | `program.use_namespace` (definition) | `use namespace %NS in this file` | `using namespace %NS;` | Lets the code of this module name what a namespace holds without writing the namespace's name in front, as textbooks write cout for std::cout. It never changes another module's code. | `NS`: `std`, one of its sub-namespaces such as `std::chrono`, or a namespace of the program, default `::std`. | — |
 | `program.use_namespace_here` (statement) | `use namespace %NS here` | `using namespace %NS;` | Lets the blocks after this one, to the end of the blocks it is in, name what a namespace holds without writing the namespace's name in front, as textbooks write cout for std::cout. The blocks before it and other functions keep the full names. | `NS`: `std`, one of its sub-namespaces such as `std::chrono`, or a namespace of the program, default `::std`. | — |
@@ -21,7 +22,8 @@ Toolbox icon: ▶. Back to [all categories](README.md).
 1. `program.main`
 2. `program.exit`
 3. `program.use_header`
-4. `program.namespace`
-5. `program.use_namespace`
-6. `program.use_namespace_here`
-7. `program.check`
+4. `program.use_module`
+5. `program.namespace`
+6. `program.use_namespace`
+7. `program.use_namespace_here`
+8. `program.check`
