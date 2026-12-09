@@ -1269,6 +1269,14 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   round, and a paste keeps a copied reference to it instead of binding it to
   the module's own `count` or leaving it unresolved. A local still hides both
   by its own name.
+- _Your functions_ and the Types category's _new … with_ list the functions
+  and structs other modules share as the scope query does (06 §6.14.7): a
+  definition of the module hides one only with the same name in the same
+  namespaces, so beside its own `count` or `Box` a module is now also offered
+  the `geo::count` or `geo::Box` another module shares, and the other way
+  round. An own definition of any kind hides a shared one of its name in its
+  namespaces, as in the menus: an own global `count` hides a shared function
+  `count` there.
 
 ### Removed
 

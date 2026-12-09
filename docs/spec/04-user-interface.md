@@ -313,9 +313,12 @@ file* after *check at compile time*, and then *use namespace … here* after
 *use namespace … in this file*. In a project with several modules,
 *Your functions* lists the shown module's functions, then each other
 module's shared functions under a heading with its name (*Module: utils*),
-leaving out one whose name the module's own function has, and Types offers
-a *new … with* for each other module's shared struct in the same way,
-leaving out one whose name the module's own struct or enum has; *define*,
+and Types offers a *new … with* for each other module's shared struct in
+the same way. Both list them as the scope query does at a definition of the
+module ([06 §6.5](06-compiler-pipeline.md#65-stage--names-and-scopes)): one
+is left out only when a definition of the module, of any kind, has its name
+in the same namespaces, so an own `count` hides a shared `count` but not a
+shared `geo::count` ([06 §6.14.7](06-compiler-pipeline.md#6147-names-that-must-change)); *define*,
 *struct*, *enum* and *global* show *share with other modules*, and the
 blocks are laid out again when the module count crosses one and two. The Types category follows the
 module count in the same way, and the type picker lists other modules'
