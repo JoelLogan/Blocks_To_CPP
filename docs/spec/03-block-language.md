@@ -1127,8 +1127,10 @@ Clear organisation is a core requirement, not polish:
    functions* lists the shown module's functions, then each other module's
    shared functions under a heading with its name (*Module: utils*), and
    the type picker lists other modules' shared types the same way after the
-   module's own; a module's
-   own definition hides another module's shared one of that name. A
+   module's own; a module's own definition hides another module's shared
+   one only with its name in the same namespaces, so an own `::Box` does not
+   hide a shared `geo::Box`
+   ([06 §6.14.7](06-compiler-pipeline.md#6147-names-that-must-change)). A
    definition moves to another module by cut and paste, which keeps its
    symbol ID, so calls from other modules stay bound
    ([05 §5.12](05-project-format.md#512-clipboard-format)).

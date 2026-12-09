@@ -1277,6 +1277,12 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   round. An own definition of any kind hides a shared one of its name in its
   namespaces, as in the menus: an own global `count` hides a shared function
   `count` there.
+- A type field's menu and the type picker list the structs and enums other
+  modules share as the scope query does, as the toolbox's _new … with_
+  does: beside a module's own `Box` they now also list the `geo::Box`
+  another module shares, which they left out although the toolbox offered
+  its _new … with_, and they follow a definition moved into or out of a
+  namespace.
 
 ### Removed
 

@@ -321,8 +321,9 @@ in the same namespaces, so an own `count` hides a shared `count` but not a
 shared `geo::count` ([06 §6.14.7](06-compiler-pipeline.md#6147-names-that-must-change)); *define*,
 *struct*, *enum* and *global* show *share with other modules*, and the
 blocks are laid out again when the module count crosses one and two. The Types category follows the
-module count in the same way, and the type picker lists other modules'
-shared types under such headings after the module's own.
+module count in the same way, and the type menus and the type picker list
+other modules' shared structs and enums as *new … with* does, the picker
+under such headings after the module's own.
 
 ## 4.3 Code panel (live C++)
 
