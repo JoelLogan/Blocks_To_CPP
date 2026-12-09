@@ -553,7 +553,7 @@ main thread's preview task is often shorter than the 4 ms it looked for;
   `B2C-E0703` (a C++20 sub-namespace in an older standard) is allocated and
   documented, and waits for it. _use namespace … here_ and the standard
   sub-namespaces, with `B2C-E0703`, came back as R9a (`c283d58`,
-  2026-12-06); _use header of module_ remains for R9b.
+  2026-12-06), and _use header of module_ as R9b (`9591cce`, 2026-12-09).
 - Textbook style's preview, _Rename all and turn on_ and the hovers that
   explain `::`; the lookup model's rules for classes, Raw C++ and library
   packs; the background probe of a toolchain newer than the standard-name
@@ -661,7 +661,7 @@ agent and a review):
      and _use header of module_, back from M4), W5P-3 (the clipboard
      arguments and their benchmarks). W3-17 is done as R9a (`c283d58`:
      _use namespace … here_, the standard sub-namespaces and the
-     differential test's regions); MOD-1 is R9b.
+     differential test's regions); MOD-1 is done as R9b (`9591cce`).
    - **R8b, the toolbox's shared names** (found by R8; owner decision of
      2026-12-06): _Your functions_ and _new … with_ (`listedFunctionGroups`
      and `listedStructGroups` in `editor/toolbox/contents.ts`) still hide

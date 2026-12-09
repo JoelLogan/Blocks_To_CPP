@@ -542,10 +542,12 @@ never deletes anything.
   position lookup of `apps/desktop/src/app/panels.tsx:113-122`; the file
   switcher exists, `apps/desktop/src/panels/code/CodePanel.tsx:79-81`).
 
-### 7.3 `use header of module` (moved to M4)
+### 7.3 `use header of module` (built as R9b)
 
-Not built in W3: it was part of the if-time sweep (package S), cut for the
-budget. Including a module's header is automatic (§3.5). For an explicit
+**Reworked to the contract on 2026-12-09 (`9591cce`).** Not built in W3:
+it was part of the if-time sweep (package S), cut for the budget, and was
+built afterwards as package R9b, as this section has it (03 §3.7.13).
+Including a module's header is automatic (§3.5). For an explicit
 include, as courses write it, a separate block `use header of module
 [utils]` (`program.use_module`) has one field of a new catalog field kind `module`. Its
 value is a plain string holding the module's ID, so there is no new value
@@ -606,7 +608,7 @@ From the plan of types.md §7:
 | W2 (done 2026-10-28) | the declaration graph (§4.1, §4.2) with `E0420` and `E0421` in `b2c-lang`, filling `source_order` (types, globals and function declarations, with the *initialised* edges of globals and of struct and parameter default values, walked once per global rather than by the summary of §4.1); codegen printing in that order; the `SHARED` field on the new definition blocks (never shown yet) | W1 |
 | W3, first part (done 2026-11-04) | functions-only multi-module: `SHARED` on `func.define`, visibility and precedence, `E0206`, `E0213`, `E0214` for function signatures, `E0221`, headers and includes for functions, `b2c_support.hpp`, `gen/` pruning, the build's steps and de-duplication, `FileMap::module`, the module tabs, the C++ tab | W1 |
 | W3, second part (done 2026-11-20) | structs, enums, globals and constants across modules: the rest of §3.2 and §3.3, `E0214` for fields and constants, `E0422`, `E0423`, the `shapes.b2c` golden; export (§8); the *namespace* and *use namespace* blocks, moved from W2 ([w2.md §1.10](w2.md#110-not-in-w2)), with a module's namespace (§3.2) and the textbook-style setting | W2's definition blocks and graph |
-| W3, if-time | the object cache (§5.3, done); `use header of module` (§7.3, moved to M4) | — |
+| W3, if-time | the object cache (§5.3, done); `use header of module` (§7.3, moved to M4, built as R9b on 2026-12-09) | — |
 | W4 | the *Share* quick fixes, the friendly `-Wunused-*` messages; if-time a *Move to module* command that keeps symbol IDs | W3 |
 
 ## 12. Tests

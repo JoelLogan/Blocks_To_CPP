@@ -95,7 +95,7 @@ In "From the W4 and W5 merges", E's `'none'` is W3-4. M3-4 was done later (see b
 
 | ID | Contract said | Built | Stated reason | Rating |
 |---|---|---|---|---|
-| MOD-1 (§7.3) | *use header of module* (`program.use_module`, `E0607`) in W3 | Not built; moved to M4. It belonged to the if-time sweep (package S), which was cut as a whole. | Budget | **Weak, M** |
+| MOD-1 (§7.3) | *use header of module* (`program.use_module`, `E0607`) in W3 | Not built; moved to M4. It belonged to the if-time sweep (package S), which was cut as a whole. | Budget | **Weak, M**; Reworked (`9591cce`) |
 
 **Excluded (1):** §8 Export. Its first draft was superseded by the w3-export-run.md contract, which was built.
 

@@ -20,7 +20,7 @@ the docs step makes in modules.md.
 **Status (2026-11-20): integrated.** Written against `8a3d8ec`; every
 package is merged and the integration step (§5.3) and the docs step (§5.4)
 are done on `ccr-01f82d9b-v70u20`. The if-time sweep (package S) was cut for
-the budget and moved to M4; its namespace part (*use namespace … here* and the standard sub-namespaces) was built afterwards as package R9a (`c283d58`, 2026-12-06), and *use header of module* remains for R9b. Three reviews (compiler and build; scope,
+the budget and moved to M4; its namespace part (*use namespace … here* and the standard sub-namespaces) was built afterwards as package R9a (`c283d58`, 2026-12-06), and *use header of module* was built as R9b (`9591cce`, 2026-12-09). Three reviews (compiler and build; scope,
 packaging and order; students and safety) and what became of each finding
 are in §7, and where the code differs from this contract, with its reason,
 in §7.1. W3M-D10 to W3M-D13 were decided as recommended (§6); the record
@@ -897,7 +897,7 @@ two packages is edited in different rounds.
 | **N1, namespaces: the block and the table** (if 1) | §2.12's block, placement and table; `E0219`; namespace symbols and nesting; `SymbolInfoKind::Namespace` (§7.1) | `crates/b2c-ir/src/scope_info.rs` and `crates/b2c-ipc/src/pipeline.rs` (`SymbolInfoKind::Namespace`, `packages/ipc-types` regenerated); `catalog/core/program.toml` (`program.namespace`, `program.use_namespace`); `crates/b2c-catalog/src/schema.rs`, `resolve.rs`, `stack.rs` (placement and the `namespace` field kind) and `packages/catalog-gen`; `crates/b2c-lang/src/collect.rs` (definitions inside a mouth), `crates/b2c-lang/src/lower/namespaces.rs` (new: namespace symbols, nesting, `E0219`, `E0210` for namespace names, the map from each definition to its namespace); `tools/gen-std-names.py` and `crates/b2c-ir/src/std_names.rs` (new); `.github/workflows/ci.yml` (the GCC 15 check step); `packages/blockly-ext/src/blocks/namespace.ts`, `fields/namespace.ts` (new files) and the `definition` connection check and depth refusal in `checker/` (carve-out) | M | P0; the D2 spike first | — |
 | **N2, namespaces: lookup, spellings and directives** (if 1) | §1.4's other rows, §2.12's lookup, spellings and directives | `crates/b2c-lang/src/lower/lookup.rs` (new), `query.rs` (`DEFINITION_TYPES`, namespace members), `lower/mod.rs`, `lower/user_types.rs`, `lower/globals.rs` (copying `Item::namespace`, `E0210` per namespace); every lowering file of `crates/b2c-codegen` that prints a reference or a standard name, `emit.rs` (directives, empty namespace declarations) and `lower/names.rs` (new); `crates/b2c-build/src/export.rs` (the README line) and `tests/export.rs` (`shapes`, `textbook_grades`); the *Language* switch in `features/project-settings/` (carve-out); `apps/desktop/e2e/specs/flows/namespaces.e2e.ts`; the `shapes` and `textbook_grades` examples | L | N1, T merged | `shapes`, `textbook_grades` |
 | **C, the object cache** (if 2) | §1.6 | `crates/b2c-build/src/compile.rs` (steps), `build_dir.rs` (`obj/`), new `crates/b2c-build/src/objects.rs`; `crates/b2c-build/tests/build_sessions.rs` (cache cases) | M | B, T merged | — |
-| **S, if-time sweep** (if 3) | `use namespace … here`, the standard sub-namespaces, `use header of module` (modules.md §7.3). Cut for the budget; `use namespace … here` and the standard sub-namespaces built later as R9a (`c283d58`), `use header of module` remains for R9b | N2's files and `catalog/core/program.toml` after N merged; the `module` field kind | S–M | N merged | — |
+| **S, if-time sweep** (if 3) | `use namespace … here`, the standard sub-namespaces, `use header of module` (modules.md §7.3). Cut for the budget; `use namespace … here` and the standard sub-namespaces built later as R9a (`c283d58`), `use header of module` as R9b (`9591cce`) | N2's files and `catalog/core/program.toml` after N merged; the `module` field kind | S–M | N merged | — |
 
 N1 and N2 are one branch: N1's commits stay unmerged, N2 rebases them on T
 and continues, and the branch merges once, so cutting N (W3M-D3) leaves
@@ -1213,7 +1213,7 @@ build tests (§5.2, C).
   26,000 characters.
 * **S.** `use namespace … here` regions and `I0523` inside another region;
   `E0703` for `std::ranges` in C++17; `use header of module` adds the
-  include and `E0607` after the module is deleted. (The first two are R9a's tests, built in `c283d58`; the last waits for R9b.)
+  include and `E0607` after the module is deleted. (The first two are R9a's tests, built in `c283d58`; the last is R9b's, built in `9591cce`.)
 
 ### 5.3 The integration step
 
