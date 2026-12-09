@@ -24,6 +24,8 @@ import {
   functionsContents,
   initialToolboxDefinition,
   isShownCategory,
+  listedFunctionGroups,
+  listedStructGroups,
   moduleHeading,
   moreVariablesNote,
   newVariableBlock,
@@ -117,7 +119,8 @@ function bodyOf(ids: readonly string[] | undefined): Blockly.serialization.block
  * ID of `functions`, and in each container's body `create` blocks with the IDs `declarations` gives
  * (so that a symbol whose `declBlock` is one of them belongs to that container). The canvas shows
  * the module `active` (`mod_main` unless given); the program starts where `programModule` says
- * (the module shown when the canvas has `main`, by default).
+ * (the module shown when the canvas has `main`, by default). The scope query answers with
+ * `scopes`.
  */
 function context(
   options: {
@@ -128,6 +131,8 @@ function context(
     functions?: readonly string[];
     declarations?: Declarations;
     programModule?: string | null;
+    /** The scope query's answers, by block ID (or `blockId/input`); none by default. */
+    scopes?: Readonly<Record<string, readonly SymbolInfo[]>>;
   } = {},
 ): ContentsContext & { workspace: Blockly.Workspace } {
   const workspace = headlessWorkspace();
@@ -149,7 +154,7 @@ function context(
   const active = options.active ?? 'mod_main';
   return {
     workspace,
-    symbols: fakeSymbols({}, options.all ?? []),
+    symbols: fakeSymbols(options.scopes ?? {}, options.all ?? []),
     modules: () => options.modules ?? [{ id: 'mod_main', name: 'main' }],
     activeModuleId: () => active,
     programModuleId: () =>
@@ -873,7 +878,7 @@ describe('the Functions category and Your functions', () => {
     expect(typesOf(empty)).toEqual(['func.define', 'func.return']);
   });
 
-  it('lists the other modules’ shared functions under their modules, unless an own name hides them', () => {
+  it('lists the other modules’ shared functions under their modules, as the scope query answers', () => {
     const modules = [
       { id: 'mod_main', name: 'main' },
       { id: 'mod_utils', name: 'utils' },
@@ -886,17 +891,27 @@ describe('the Functions category and Your functions', () => {
         returns: 'void',
         type: 'void',
         module,
+        declBlock: `d_${id}`,
         ...(shared ? { shared: true } : {}),
       });
+    const greet = fn('s_greet', 'greet', 'mod_utils', true);
+    const hidden = fn('s_hidden', 'factorial', 'mod_utils', true);
+    const report = fn('s_report', 'report', 'mod_extra', true);
     const all = [
       factorial,
       n,
-      fn('s_greet', 'greet', 'mod_utils', true),
-      fn('s_hidden', 'factorial', 'mod_utils', true),
+      greet,
+      hidden,
       fn('s_private', 'helper', 'mod_utils', false),
-      fn('s_report', 'report', 'mod_extra', true),
+      report,
     ];
-    const items = functionsContents(context({ all, modules, active: 'mod_main' }));
+    // At a definition of main, the core lists main's own definitions and what the others share,
+    // but not utils' `factorial`, which main's own `factorial` of the same namespaces hides.
+    const scopes = {
+      [factorial.declBlock]: [factorial, greet, report],
+      [report.declBlock]: [report, greet, hidden],
+    };
+    const items = functionsContents(context({ all, modules, active: 'mod_main', scopes }));
     expect(labelsOf(items)).toEqual([
       YOUR_FUNCTIONS_HEADING,
       'Module: main',
@@ -909,14 +924,17 @@ describe('the Functions category and Your functions', () => {
         .map((call): unknown => call.fields?.['FUNC']),
     ).toEqual([{ ref: 's_fact' }, { ref: 's_greet' }, { ref: 's_report' }]);
     // In helpers, utils' `factorial` is not hidden: helpers has no function of that name.
-    const extra = functionsContents(context({ all, modules, active: 'mod_extra', main: false }));
+    const extra = functionsContents(
+      context({ all, modules, active: 'mod_extra', main: false, scopes }),
+    );
     expect(labelsOf(extra)).toEqual([YOUR_FUNCTIONS_HEADING, 'Module: helpers', 'Module: utils']);
     expect(
       blocksOf(extra)
         .slice(2)
         .map((call): unknown => call.fields?.['FUNC']),
     ).toEqual([{ ref: 's_report' }, { ref: 's_greet' }, { ref: 's_hidden' }]);
-    // A module with no functions of its own lists what the others share after its hint.
+    // A module with no definitions of its own lists what the others share after its hint: nothing
+    // of its own hides one, so the scope query lists every one there.
     const none = functionsContents(
       context({ all: all.slice(2), modules, active: 'mod_main', main: false }),
     );
@@ -927,6 +945,59 @@ describe('the Functions category and Your functions', () => {
       'Module: utils',
       'Module: helpers',
     ]);
+  });
+
+  it('lists a shared function beside an own one of its name only where the scope query lists it (06 §6.14.7)', () => {
+    const modules = [
+      { id: 'mod_main', name: 'main' },
+      { id: 'mod_utils', name: 'utils' },
+    ];
+    const fn = (id: string, module: string, shared: boolean) =>
+      symbolFixture(id, 'count', {
+        kind: 'function',
+        params: [],
+        returns: 'void',
+        type: 'void',
+        module,
+        declBlock: `d_${id}`,
+        ...(shared ? { shared: true } : {}),
+      });
+    const own = fn('s_own', 'mod_main', false);
+    const shared = fn('s_shared', 'mod_utils', true);
+    const listed = (
+      all: readonly SymbolInfo[],
+      scopes: Readonly<Record<string, readonly SymbolInfo[]>>,
+    ) =>
+      listedFunctionGroups(context({ all, modules, scopes, main: false })).map((group) => [
+        group.module.id,
+        group.functions.map((symbol) => symbol.id),
+      ]);
+    // Own `a::count`, shared `b::count`: names in different namespaces never clash, so the core
+    // lists both at main's definitions.
+    expect(listed([own, shared], { d_s_own: [own, shared] })).toEqual([
+      ['mod_main', ['s_own']],
+      ['mod_utils', ['s_shared']],
+    ]);
+    // Own and shared `geo::count`: the own one hides the shared one, and the core lists only it.
+    expect(listed([own, shared], { d_s_own: [own] })).toEqual([['mod_main', ['s_own']]]);
+    // An own global `count` of the shared function's namespaces hides it too, as the core answers.
+    const global = symbolFixture('s_global', 'count', {
+      kind: 'global',
+      isConst: false,
+      declBlock: 'd_global',
+    });
+    expect(listed([global, shared], { d_global: [global] })).toEqual([['mod_main', []]]);
+    expect(listed([global, shared], { d_global: [global, shared] })).toEqual([
+      ['mod_main', []],
+      ['mod_utils', ['s_shared']],
+    ]);
+    // While no definition of the module has an answer, nothing says what it sees: none is listed.
+    expect(listed([own, shared], {})).toEqual([['mod_main', ['s_own']]]);
+    // The key follows the answer (a definition moved into a namespace changes no symbol's record).
+    const key = (scopes: Readonly<Record<string, readonly SymbolInfo[]>>) =>
+      dynamicContentsKey(context({ all: [own, shared], modules, scopes, main: false }));
+    expect(key({ d_s_own: [own, shared] })).not.toBe(key({ d_s_own: [own] }));
+    expect(key({ d_s_own: [own, shared] })).toBe(key({ d_s_own: [shared, own] }));
   });
 
   it('marks define for a project with several modules, so the flyout builds it again', () => {
@@ -1220,21 +1291,22 @@ describe('the Types category and a new … with for each struct (w2.md §1.5, §
       { id: 'mod_shapes', name: 'shapes' },
     ];
     const elsewhere = (id: string, name: string, module: string, shared: boolean) =>
-      struct(id, name, [], { module, ...(shared ? { shared: true } : {}) });
-    const all = [
-      student,
-      ...studentFields,
-      elsewhere('s_record', 'Record', 'mod_records', true),
-      // Not shared: naming it is B2C-E0206, so it is not offered.
-      elsewhere('s_secret', 'Secret', 'mod_records', false),
-      // Hidden by the module's own Student (w3-modules.md §2.1).
-      elsewhere('s_student2', 'Student', 'mod_shapes', true),
-      elsewhere('s_box', 'Box', 'mod_shapes', true),
-      // An own enum's name hides a shared struct too.
-      elsewhere('s_colour2', 'Colour', 'mod_shapes', true),
-      colour,
-    ];
-    const items = typesContents(context({ all, modules }));
+      struct(id, name, [], { module, declBlock: `d_${id}`, ...(shared ? { shared: true } : {}) });
+    const record = elsewhere('s_record', 'Record', 'mod_records', true);
+    // Not shared: naming it is B2C-E0206, so it is not offered.
+    const secret = elsewhere('s_secret', 'Secret', 'mod_records', false);
+    // Hidden by the module's own Student of the same namespaces (w3-modules.md §2.1).
+    const student2 = elsewhere('s_student2', 'Student', 'mod_shapes', true);
+    const box = elsewhere('s_box', 'Box', 'mod_shapes', true);
+    // An own enum of its name and namespaces hides a shared struct too.
+    const colour2 = elsewhere('s_colour2', 'Colour', 'mod_shapes', true);
+    const all = [student, ...studentFields, record, secret, student2, box, colour2, colour];
+    // What the core lists at a definition of main, and at one of records.
+    const scopes = {
+      [student.declBlock]: [student, ...studentFields, colour, record, box],
+      [record.declBlock]: [record, secret, box, colour2, student2],
+    };
+    const items = typesContents(context({ all, modules, scopes }));
     expect(labelsOf(items)).toEqual(['Module: main', 'Module: records', 'Module: shapes']);
     // The headings come after every catalog entry, so none reads as the heading of one.
     const firstHeading = items.findIndex((item) => item.kind === 'label');
@@ -1258,7 +1330,7 @@ describe('the Types category and a new … with for each struct (w2.md §1.5, §
       '{"ref":"s_box"}',
     ]);
     // Shown from records: its own Record, then main's structs only if main shares them.
-    const fromRecords = typesContents(context({ all, modules, active: 'mod_records' }));
+    const fromRecords = typesContents(context({ all, modules, active: 'mod_records', scopes }));
     expect(labelsOf(fromRecords)).toEqual(['Module: records', 'Module: shapes']);
     expect(
       newItems(fromRecords)
@@ -1271,6 +1343,33 @@ describe('the Types category and a new … with for each struct (w2.md §1.5, §
       '{"ref":"s_colour2"}',
       '{"ref":"s_student2"}',
     ]);
+  });
+
+  it('lists a shared struct beside an own one of its name only where the scope query lists it (06 §6.14.7)', () => {
+    const modules = [
+      { id: 'mod_main', name: 'main' },
+      { id: 'mod_shapes', name: 'shapes' },
+    ];
+    const own = struct('s_own', 'Box', [], { declBlock: 'd_own' });
+    const shared = struct('s_shared', 'Box', [], {
+      module: 'mod_shapes',
+      declBlock: 'd_shared',
+      shared: true,
+    });
+    const listed = (scopes: Readonly<Record<string, readonly SymbolInfo[]>>) =>
+      listedStructGroups(context({ all: [own, shared], modules, scopes })).map((group) => [
+        group.module.id,
+        group.structs.map((symbol) => symbol.id),
+      ]);
+    // Own `a::Box`, shared `b::Box` (or one of them at global scope): both listed.
+    expect(listed({ d_own: [own, shared] })).toEqual([
+      ['mod_main', ['s_own']],
+      ['mod_shapes', ['s_shared']],
+    ]);
+    // Own and shared `geo::Box`: the own one hides the shared one.
+    expect(listed({ d_own: [own] })).toEqual([['mod_main', ['s_own']]]);
+    // No answer at a definition of the module: no shared struct.
+    expect(listed({})).toEqual([['mod_main', ['s_own']]]);
   });
 
   it('is offered in C++ labels too, each block marked with the label mode', () => {

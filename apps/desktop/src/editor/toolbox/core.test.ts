@@ -17,6 +17,8 @@ import { resetAppStore, useAppStore } from '../../app/store';
 import {
   MAKE_VARIABLE_BUTTON,
   functionsContents,
+  listedFunctionGroups,
+  listedStructGroups,
   typesContents,
   variablesContents,
   type ContentsContext,
@@ -137,6 +139,68 @@ function headlessContext(text: string): ContentsContext {
     activeModuleId: () => document.modules[0]?.id ?? '',
     programModuleId: () => document.modules[0]?.id ?? null,
   };
+}
+
+/**
+ * Module main (shown) with `when program starts` and its own function `count` and struct `Box`,
+ * and module utils sharing a function `count` and a struct `Box`, each in the namespace named
+ * (`null`: at global scope).
+ */
+function sharedNamesText(own: string | null, shared: string | null): string {
+  const define = (prefix: string, isShared: boolean) => ({
+    id: `${prefix}_count`,
+    type: 'func.define',
+    v: 1,
+    fields: { NAME: { sym: `${prefix}_count`, name: 'count' }, RETURNS: 'void', SHARED: isShared },
+    extra: { params: [] },
+  });
+  const struct = (prefix: string, isShared: boolean) => ({
+    id: `${prefix}_box`,
+    type: 'type.struct',
+    v: 1,
+    fields: {
+      NAME: { sym: `${prefix}_Box`, name: 'Box' },
+      COMPARABLE: false,
+      PRINTABLE: false,
+      SHARED: isShared,
+    },
+    extra: { fields: [{ name: 'size', sym: `${prefix}_Box_size`, type: 'int' }] },
+  });
+  const placed = (prefix: string, namespace: string | null, definitions: object[]) =>
+    namespace === null
+      ? definitions
+      : [
+          {
+            id: `${prefix}_ns`,
+            type: 'program.namespace',
+            v: 1,
+            fields: { NAME: { sym: `${prefix}_ns`, name: namespace } },
+            statements: { DEFINITIONS: definitions },
+          },
+        ];
+  return JSON.stringify({
+    format: 'blocks2cpp/project',
+    formatVersion: 2,
+    generator: { app: '0.1.0', catalog: '1.3.0' },
+    project: { id: 'prj_shared_names', name: 'Shared names', language: { standard: 'c++20' } },
+    modules: [
+      {
+        id: 'mod_main',
+        name: 'main',
+        workspace: {
+          blocks: [
+            { id: 'm_main', type: 'program.main', v: 1 },
+            ...placed('m', own, [define('m', false), struct('m', false)]),
+          ],
+        },
+      },
+      {
+        id: 'mod_utils',
+        name: 'utils',
+        workspace: { blocks: placed('u', shared, [define('u', true), struct('u', true)]) },
+      },
+    ],
+  });
 }
 
 function blocksOf(items: readonly Blockly.utils.toolbox.FlyoutItemInfo[]): B2cBlockInfo[] {
@@ -294,6 +358,50 @@ describe.skipIf(core === null)('the toolbox with the compiler core', { timeout: 
     expect(block?.getField(argLabelField(0))?.getText()).toBe('name:');
     expect(block?.getField(argLabelField(1))?.getText()).toBe('mark:');
   });
+
+  it.each([
+    ['in namespace a beside a shared one in namespace b', 'a', 'b', true],
+    ['at global scope beside a shared one in a namespace', null, 'geo', true],
+    ['in a namespace beside a shared one at global scope', 'geo', null, true],
+    ['in the shared one’s namespace', 'geo', 'geo', false],
+    ['at global scope beside a shared one there', null, null, false],
+  ])(
+    'lists a shared count and Box beside own ones %s only as the scope query does (06 §6.14.7)',
+    (_case, own: string | null, shared: string | null, listed: boolean) => {
+      const context = headlessContext(sharedNamesText(own, shared));
+      const groups = (lists: { module: { id: string }; ids: string[] }[]) =>
+        lists.map((group) => [group.module.id, group.ids]);
+      const utils = listed ? [['mod_utils', ['u_count']]] : [];
+      expect
+        .soft(
+          groups(
+            listedFunctionGroups(context).map((group) => ({
+              module: group.module,
+              ids: group.functions.map((fn) => fn.id),
+            })),
+          ),
+        )
+        .toEqual([['mod_main', ['m_count']], ...utils]);
+      expect
+        .soft(
+          groups(
+            listedStructGroups(context).map((group) => ({
+              module: group.module,
+              ids: group.structs.map((struct) => struct.id),
+            })),
+          ),
+        )
+        .toEqual([['mod_main', ['m_Box']], ...(listed ? [['mod_utils', ['u_Box']]] : [])]);
+      // The toolbox lists what a call or a new … with on main's canvas may name there.
+      const visible = new Set(
+        theCore()
+          .symbolsInScope('m_main', 'BODY')
+          ?.map((symbol) => symbol.id),
+      );
+      expect([visible.has('u_count'), visible.has('u_Box')]).toEqual([listed, listed]);
+      expect([visible.has('m_count'), visible.has('m_Box')]).toEqual([true, true]);
+    },
+  );
 
   it('shows the void function of exit_code.b2c as a statement', async () => {
     const items = blocksOf(functionsContents(headlessContext(exitCodeText)));

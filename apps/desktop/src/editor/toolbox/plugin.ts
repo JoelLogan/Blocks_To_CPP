@@ -8,9 +8,9 @@
  *
  * The dynamic categories do not depend on the selection (decision D2 of the M2 polish plan). They
  * are rebuilt only when what they show changes ({@link dynamicContentsKey}: where the program
- * starts, the module's variables and functions, the structs and their fields, the modules), which
- * is checked after each analysis and when the project's modules or the module shown change.
- * Selecting blocks never rebuilds them.
+ * starts, the module's variables and functions, the structs and their fields, the other modules'
+ * shared definitions the module sees, the modules), which is checked after each analysis and when
+ * the project's modules or the module shown change. Selecting blocks never rebuilds them.
  *
  * Blockly refreshes no toolbox while a gesture is in progress, so a rebuild asked for while the
  * pointer is pressed waits until the gesture has ended (the pointer released, or the press
