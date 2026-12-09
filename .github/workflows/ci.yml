@@ -96,8 +96,13 @@ jobs:
       - name: Markdown lint
         run: pnpm exec markdownlint-cli2
 
+  # Split in two parts per system, so that each stays well inside its time
+  # limit: b2c-build's tests compile every catalog block and every example
+  # with g++ many times over (the namespace-region tests alone take minutes on
+  # Windows), and the other crates' tests include the analyser's long
+  # damaged-document test (resolve_failed.rs).
   test:
-    name: Test (${{ matrix.os }})
+    name: Test (${{ matrix.os }}, ${{ matrix.part }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     permissions:
@@ -106,6 +111,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-2025]
+        part: [b2c-build, other crates]
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -143,8 +149,18 @@ jobs:
         shell: bash
         run: cargo run --locked --quiet -p b2c-cli -- toolchains || true
 
-      - name: Test
-        run: cargo test --locked --no-fail-fast
+      - name: Test b2c-build
+        if: matrix.part == 'b2c-build'
+        run: cargo test --locked --no-fail-fast -p b2c-build
+        env:
+          B2C_REQUIRE_GXX: "1" # fail, rather than skip, tests that need g++
+          B2C_REQUIRE_MAKE: "1" # fail, rather than skip, the export's make builds
+
+      # The default members (crates/*) other than b2c-build, as a plain
+      # `cargo test` runs them; the desktop crate has jobs of its own.
+      - name: Test the other crates
+        if: matrix.part == 'other crates'
+        run: cargo test --locked --no-fail-fast --workspace --exclude b2c-build --exclude blocks2cpp-desktop
         env:
           B2C_REQUIRE_GXX: "1" # fail, rather than skip, tests that need g++
           B2C_REQUIRE_MAKE: "1" # fail, rather than skip, the export's make builds
