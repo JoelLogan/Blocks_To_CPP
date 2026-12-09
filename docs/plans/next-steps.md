@@ -672,6 +672,16 @@ agent and a review):
      2026-12-09_ (`0a747fe`): both take the other modules' shared
      definitions from the scope query's answer at a definition of the
      module shown, and the toolbox's contents key carries it.
+   - **R8c, the type menus' shared names** (found by R8b): the symbol
+     service's `userTypes` (`editor/services/symbols.ts`), which the type
+     fields' menus and the type picker list, still hid another module's
+     shared struct or enum behind an own one of the same plain name,
+     whatever their namespaces, so the toolbox offered _new … with_ for a
+     shared `geo::Box` beside an own `::Box` that a dropped block's type
+     menu did not list. _Done on 2026-12-09_ (`1d17457`): it takes them
+     from the scope query's answer as R8b's lists do, with R8b's helpers
+     moved to `editor/toolbox/scope.ts`, and no change to `SymbolInfo` or
+     the IPC types.
 
 4. **A saving pass on the WebAssembly core** (owner decision of
    2026-11-24, with the budget raised to 2,100,000 bytes): measure what
@@ -690,5 +700,5 @@ agent and a review):
 
 **For the owner:** W4A-4 (the title bar) and W4A-5 (the _View_ menu) from
 w4-appearance-expert.md. The scope query's shadowing of another module's
-shared definition (§3.9) is reworked (R8, `d58197f`), and the toolbox's too (R8b, `0a747fe`). The friendly g++ rules were recorded
+shared definition (§3.9) is reworked (R8, `d58197f`), and the toolbox's too (R8b, `0a747fe`), and the type menus' (R8c, `1d17457`). The friendly g++ rules were recorded
 against GCC 13 only; GCC 11 and 14 are installed here, GCC 15 is not.
