@@ -85,3 +85,13 @@ reason = "serde_json RawValue from a Map can hold more than one value; our code 
 id = "RUSTSEC-2026-0650"
 ignoreUntil = 2026-12-21T00:00:00Z
 reason = "serde_json nesting-limit bypass through the private RawValue key (raw_value, enabled by Tauri); a hostile project could crash the app through IPC. 1.0.157 is held by the 7-day release age until 2026-12-14; no release before then."
+
+# serde_json 1.0.154 (RUSTSEC-2026-0659, published 2026-12-08): deserializing
+# JSON text straight into a map with `bool` keys can build an error message
+# that is not valid UTF-8 (undefined behaviour). Our code has no such map
+# (checked 2026-12-09). Fixed in 1.0.156; remove this with the two entries
+# above when serde_json moves to 1.0.157 (from 2026-12-14).
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0659"
+ignoreUntil = 2026-12-21T00:00:00Z
+reason = "serde_json bool-keyed maps from JSON text; our code has none. Fixed by 1.0.157, held by the 7-day release age until 2026-12-14."

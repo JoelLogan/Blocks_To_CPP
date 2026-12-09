@@ -192,8 +192,8 @@ build needs.
   type, unknown traits in `#[project(!Unpin)]`). Code valid under both expands the same way, and
   the whole workspace checks with 0.2.19 (all targets and features), so none of the crates that use
   it (`tracing`, `tokio`, `futures-util`, `hyper`, `tower`, …) writes that syntax. 0.2.19 was
-  published on 2026-12-02, so the 7-day rule holds it until 2026-12-09; until then `deny.toml`
-  ignores the yanked 0.2.17, and the update is a dated follow-up in `docs/plans/next-steps.md`.
+  published on 2026-12-02, so the 7-day rule held it until 2026-12-09, and `deny.toml` ignored the
+  yanked 0.2.17 until then. On 2026-12-09 `Cargo.lock` moved to 0.2.19 and the entry went.
 - **`serde_json` 1.0.154, RUSTSEC-2026-0649 and RUSTSEC-2026-0650** (published 2026-12-07): both
   need serde_json's `raw_value` feature, which Tauri enables in the desktop build. In 0650 a value
   hidden behind the private `$serde_json::private::RawValue` key escapes the 128-level nesting
@@ -204,6 +204,15 @@ build needs.
   2026-12-07, so the 7-day rule holds it until 2026-12-14. Until then `deny.toml` and
   `osv-scanner.toml` track both (the OSV entries expire on 2026-12-21), no release is made, and the
   update is a dated follow-up in `docs/plans/next-steps.md`.
+- **`serde_json` 1.0.154 and RUSTSEC-2026-0659** (published 2026-12-08): deserializing JSON text
+  straight into a map with `bool` keys can build an error message that is not valid UTF-8. Our code
+  has no such map. 1.0.156 fixes it, so it goes with the two advisories above when
+  `serde_json` moves to 1.0.157.
+- **`serde` 1.0.229 and its yank** (2026-12-08): `serde`, `serde_core` and `serde_derive` 1.0.229
+  were yanked, with no message, when 1.0.230 was published. The whole workspace checks with 1.0.230
+  (all targets and features). The 7-day rule holds 1.0.230 until 2026-12-15; until then
+  `deny.toml` ignores the three yanks, and the update is a dated follow-up in
+  `docs/plans/next-steps.md`.
 - **`pixelmatch` 8.0.0** (Dependabot's pull request #22) measures a pixel's colour difference as an
   OKLab HyAB distance instead of a YIQ one, on the same 0-to-1 scale, so the visual diff's threshold
   of 0.1 (`e2e/visual/compare.ts`) is now a perceptual distance. On all 47 committed baselines (31
