@@ -174,7 +174,15 @@ symbol ID as a plain string. The analyser checks it against the closed list
 ([06 §6.14.3](06-compiler-pipeline.md#6143-where-directives-go) rule 6) or the symbol
 table (`B2C-E0201`, `B2C-E0207`; a sub-namespace newer than the project's
 standard is `B2C-E0703`), and the generator prints only the resolved name,
-never the stored text. A field that the catalog marks `omit_default`
+never the stored text. The field of *use header of module* has the kind
+`module`: a module's ID as a plain string, so renaming the module keeps it
+and no new value shape or format version is needed; it has no catalog
+default (the editor names a module of the project). The resolve stage checks
+it against the document's modules: an ID the document does not have (the
+module was deleted, or the block was pasted from another project) is
+`B2C-E0607`, and the value is kept as it is
+([modules.md §7.3](../plans/m3-contracts/modules.md#7-editor)).
+A field that the catalog marks `omit_default`
 (every `SHARED`) is written only when it differs from its default, and a
 value a file holds is written back as it was
 ([03 §3.11.3](03-block-language.md#3113-block-versioning)).

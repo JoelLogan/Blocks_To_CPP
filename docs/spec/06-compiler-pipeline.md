@@ -890,7 +890,13 @@ statement (with its comment lines and nested bodies) and expression has one.
   included project header brings them. Project headers are found with
   `-iquote`, so a module named `string` cannot shadow `<string>`. A *use
   namespace* naming a namespace whose shared members only another module's
-  header declares adds that header. Library-pack types declare their headers in the pack's metadata.
+  header declares adds that header. A *use header of module* block adds
+  the header of the module it names to its own module's `.cpp` when that
+  module has a header, once, merged with the project headers computed
+  here, and nothing otherwise; it never adds to a header, so it cannot
+  close a circle of headers (`B2C-E0422`;
+  [modules.md §7.3](../plans/m3-contracts/modules.md#7-editor)).
+  Library-pack types declare their headers in the pack's metadata.
   There are no transitive-include assumptions: if `std::string` is used,
   `<string>` is included even when `<iostream>` happens to pull it in.
 * Helpers are selected by usage, together with their own header dependencies,

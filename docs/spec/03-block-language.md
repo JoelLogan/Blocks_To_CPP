@@ -511,7 +511,8 @@ blocks. Classes, lambdas and the advanced categories are M4's
 
 **In M3** (wave W3) *namespace* and *use namespace … in this file* join the
 Program category after *use header*, so the catalog has 88 blocks; *use
-header of module* moved to M4 ([§3.7.13](#3713-organisation)). *share with
+header of module* was cut from the wave and built afterwards
+([§3.7.13](#3713-organisation)). *share with
 other modules* is shown on *define*, *struct*, *enum* and *global* in a
 project with several modules ([§3.8](#38-organisation-features-editor)).
 
@@ -528,7 +529,10 @@ with *Show advanced blocks* (the catalog's `advanced`,
 **In M3** (wave W3's namespace regions, built after W4) *use namespace …
 here* joins the Program category after *use namespace … in this file*, so
 the catalog has 90 blocks, and both blocks' menus offer the standard
-sub-namespaces ([§3.7.13](#3713-organisation)).
+sub-namespaces ([§3.7.13](#3713-organisation)). Then *use header of
+module*, the rest of the wave's if-time blocks, joins it after *use
+header*, so the catalog has 91 blocks; it is offered with *Show advanced
+blocks*, as *use header* is.
 
 ### 3.7.1 Program
 
@@ -1024,7 +1028,8 @@ user exception classes come with classes in M4.
 | Block | Generates |
 | ------- | ----------- |
 | `namespace [geometry] { definitions }` | `namespace geometry { … }` |
-| `use header [<cmath> ▾]` | `#include <cmath>`. Usually unnecessary, because includes are computed automatically. The dropdown offers standard headers, library-pack headers and project modules only. A definition, wherever it is on the canvas; its header joins the module's `#include` lines once, merged with the headers the blocks bring. |
+| `use header [<cmath> ▾]` | `#include <cmath>`. Usually unnecessary, because includes are computed automatically. The dropdown offers standard headers and library-pack headers only; a module's header is *use header of module*'s. A definition, wherever it is on the canvas; its header joins the module's `#include` lines once, merged with the headers the blocks bring. |
+| `use header of module [utils ▾]` | `#include "utils.hpp"` in this module's `.cpp`, when module `utils` has a header, and nothing when it shares nothing. Usually unnecessary, because a module's code includes the header of every module it uses. The dropdown lists the project's modules by name and the block stores the module's ID. A definition, wherever it is on the canvas; the include joins the `.cpp`'s project includes once, merged with the ones computed automatically. |
 | `use namespace [std ▾] in this file` (module top level) · `use namespace [std ▾] here` (inside a function) | `using namespace std;` for this module's `.cpp`, or from this point to the end of the statement list. The dropdown offers `std`, the standard sub-namespaces of the project's standard (`std::chrono`, `std::this_thread`, `std::filesystem`; `std::numbers`, `std::ranges`, `std::views` from C++20) and the module's top-level namespaces. Never in a header or a class or namespace block (enforced). The project setting *Textbook style* does the same for every `.cpp` that includes a standard header. How names are then spelled, and the few that must be renamed: [06 §6.14](06-compiler-pipeline.md#614-standard-names-and-using-namespace). |
 | `check at compile time <cond> message [check failed]` | `static_assert(cond, "check failed");` A statement; the message is a text field, escaped as quoted text is. |
 | Block comment (Blockly comment bubble) | `// comment` lines above the statement (sanitised, [08 §8.4.3](08-security.md#843-comments)) |
@@ -1033,7 +1038,7 @@ user exception classes come with classes in M4.
 the Program category after *stop program*; wave W3 adds *namespace* and
 *use namespace … in this file* after them, with the *Textbook style*
 setting, and then *use namespace … here* and the standard sub-namespaces
-in both blocks' menus; *use header of module* moved to M4. *use header*
+in both blocks' menus, and *use header of module*. *use header*
 offers the standard headers of the header table (another header is
 `B2C-E0607`). *check at compile time* checks its condition as *if* does (a
 number there warns `B2C-W0519`); a condition that is not fixed when the
@@ -1072,6 +1077,27 @@ standard is changed, is `B2C-E0703`. The three blocks are basic blocks,
 found in the toolbox search by *namespace*, *group* and *scope* (the
 namespace), and *using*, *namespace* and *std* (both *use namespace*
 blocks).
+
+*use header of module* (built after wave W4, as
+[modules.md §7.3](../plans/m3-contracts/modules.md#7-editor)
+has it) writes out an include that the module's code otherwise gets on its
+own ([§3.8](#38-organisation-features-editor) item 1), as courses write it.
+Its field is of the kind `module` and stores the module's ID as plain text
+([05 §5.4](05-project-format.md#54-block-nodes)), so renaming the
+module keeps the value and the include follows it; the menu lists the
+project's modules by name, the block's own among them, and a new block
+names the first module other than the one shown. When the module named has
+a header, the block's module's `.cpp` includes it, on the one line that the
+automatic include would also write; a module that shares nothing has no
+header, and naming it, or the block's own module, adds nothing and is no
+problem. The include goes only into a `.cpp`, which nothing includes, so it
+can never close a circle of headers (`B2C-E0422`). A module ID the project
+does not have, after the module is deleted or in a block pasted from
+another project, is `B2C-E0607` on the block, which keeps its value (shown
+as `missing (mod_…)`), so *Undo delete* makes it fit again. Like *use
+header* it sits only on the canvas (`B2C-E0604` elsewhere), is offered
+with *Show advanced blocks*, and is found by *include*, *header*,
+*#include*, *import* and *module*.
 
 ## 3.8 Organisation features (editor)
 

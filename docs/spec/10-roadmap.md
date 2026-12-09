@@ -256,7 +256,8 @@ the getting-started guide describe the polished editor.
 > and the M3 subset of the lookup model, and the per-unit object cache
 > ([W3 contract](../plans/m3-contracts/w3-modules.md)). The if-time sweep
 > (*use namespace … here*, the standard sub-namespaces, *use header of
-> module*) moved to M4. Its record is in
+> module*) moved to M4; all three were built in M3 after wave W4. Its
+> record is in
 > [next steps §3.9](../plans/next-steps.md#39-w3-done-and-what-remains).
 
 * Expression slots and Quick Insert. Type picker. Collections, strings,
@@ -277,8 +278,8 @@ the getting-started guide describe the polished editor.
   *use header* and *check at compile time* done in wave W2; *namespace*,
   *use namespace … in this file* and Textbook style done in wave W3, without
   Textbook style's preview; *use namespace … here* and the standard
-  sub-namespaces done after wave W4, as W3's contract has them; *use header
-  of module* moved to M4.)
+  sub-namespaces done after wave W4, as W3's contract has them, and *use
+  header of module* after them.)
 * The expert-mode switch (Q8): Friendly/C++ block labels and *Show advanced
   blocks*. Toolbox search. A project settings dialog (standard, options,
   build configurations, defines) and run options (arguments, working
@@ -352,7 +353,7 @@ the getting-started guide describe the polished editor.
   stream blocks ([W2 contract §1.10](../plans/m3-contracts/w2.md#110-not-in-w2)).
   The structured binding waits until pairs exist, after M3.
 * From M3's wave W3 ([W3 contract §1.8](../plans/m3-contracts/w3-modules.md#18-not-in-w3)):
-  *use header of module*; Textbook style's preview, *Rename all and turn
+  Textbook style's preview, *Rename all and turn
   on* and the hovers that explain `::`; the lookup model's rules for
   classes, Raw C++ and library packs; and the background probe of a
   toolchain newer than the standard-name table.

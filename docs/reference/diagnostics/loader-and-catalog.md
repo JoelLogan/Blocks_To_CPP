@@ -703,18 +703,29 @@ such a catalog.
 
 A field's value is not allowed for its kind: a dropdown value that is not one
 of the options, a type the field does not take, a checkbox that is not true
-or false, an empty number, a header that is not a standard header, or a name
-declaration or reference of the wrong shape. A type field takes the types
+or false, an empty number, a header that is not a standard header, a name
+declaration or reference of the wrong shape, or a module the project does
+not have. A type field takes the types
 of its list, and some take more: the type field of `create` takes every
 type a variable can hold, such as a list of numbers, but not a file or an
 error, and not `void`. A struct or enum named there is checked by the
 analyser.
 
+The module of *use header of module* is stored by its ID, which a rename
+keeps. An ID that is none of the project's modules (the module was deleted,
+or the block was copied from another project) is reported on the block,
+which keeps the value, so putting the module back (*Undo delete*) makes it
+fit again
+([modules.md §7.3](../../plans/m3-contracts/modules.md#7-editor)).
+
 > The field SEP is "none\"); system(\"id", but it must be one of "none", "space" or "comma".
 >
 > The field TYPE is "std::ifstream", but it must be one of the types "int", "double", "bool", "char", "std::string" or "auto", or another type a variable can hold.
+>
+> This "use header of module" block names a module this project doesn't have (its ID is "mod_utils"): the module was deleted, or the block was copied from another project. Choose one of the project's modules in the block's menu.
 
-**Fix:** pick one of the listed values.
+**Fix:** pick one of the listed values, or for *use header of module* one of
+the project's modules in the block's menu (or delete the block).
 
 ### B2C-E0608: unknown value input
 

@@ -292,7 +292,8 @@ Codes by area:
   way: "`scale` is also shared by module `convert`, whose header
   `convert.hpp` this file includes because it uses `to_celsius`. Rename this
   `scale`." / "… this file includes through `table.hpp`, which it includes
-  because it uses `print_table`. …" / in the same module: "`pick` is also
+  because it uses `print_table`. …" / "… this file includes because a 'use
+  header of module' block names it. …" / in the same module: "`pick` is also
   the name of a function this module shares, and C++ could not tell the two
   apart. Rename one of them, or share this one too."
 * **How to fix:** rename one of the two, or share the module's own one and

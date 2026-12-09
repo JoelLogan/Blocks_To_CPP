@@ -665,6 +665,19 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   with every standard namespace opened at the top of each function body,
   under C++17 and C++20, with Textbook style off and on. The block catalog
   has 90 blocks.
+- _use header of module_ (the rest of wave W3's if-time blocks): a
+  definition, offered with _Show advanced blocks_ after _use header_, that
+  includes the header of the module it names in its own module's `.cpp`
+  (`#include "utils.hpp"`), once, merged with the includes computed
+  automatically, and adds nothing for a module that shares nothing. Its
+  field is of the new catalog field kind `module`, which stores the
+  module's ID as plain text, so a renamed module keeps its include and the
+  project format does not change; the menu lists the project's modules by
+  name. A module the project does not have (deleted, or in a block pasted
+  from another project) is `B2C-E0607`, and the block keeps its value. The
+  include never reaches a header, so it cannot make two headers include
+  each other. A test builds and runs a project of four modules that uses it
+  under C++17 and C++20. The block catalog has 91 blocks.
 
 ### Changed
 
