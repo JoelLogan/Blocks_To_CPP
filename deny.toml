@@ -9,17 +9,6 @@ version = 2
 yanked = "deny"
 unmaintained = "workspace"
 ignore = [
-  # pin-project-lite 0.2.15 to 0.2.18 were yanked on 2026-12-02: their
-  # `pin_project!` accepts some invalid syntax (`project_replace` with
-  # `PinnedDrop`, a handwritten `Drop` beside a cfg-disabled `PinnedDrop`,
-  # `PinnedDrop` for another type, unknown traits in `#[project(!Unpin)]`),
-  # which 0.2.19 rejects. Code valid under both expands the same way. The
-  # whole workspace (all targets and features) checks with 0.2.19, so none of
-  # the crates using it (tracing, tokio, futures-util, hyper, tower, …) writes
-  # that syntax (checked 2026-12-03). 0.2.19 (2026-12-02) is held by the 7-day
-  # release age until 2026-12-09: update then and remove this entry (dated
-  # follow-up in docs/plans/next-steps.md).
-  { crate = "pin-project-lite@0.2.17", reason = "Yanked as a precaution; the workspace compiles with 0.2.19, so no dependent uses the syntax it now rejects. 0.2.19 is held by the 7-day release age until 2026-12-09." },
   # serde_json 1.0.154 (RUSTSEC-2026-0649, RUSTSEC-2026-0650, published
   # 2026-12-07): both need the `raw_value` feature, which Tauri enables in
   # the desktop build. 0650: a value hidden behind the private RawValue key
@@ -32,6 +21,20 @@ ignore = [
   # docs/plans/next-steps.md). No release is made before then.
   { id = "RUSTSEC-2026-0649", reason = "RawValue from a Map; our code never does it. serde_json 1.0.157 is held by the 7-day release age until 2026-12-14." },
   { id = "RUSTSEC-2026-0650", reason = "Nesting limit bypass through the private RawValue key (raw_value, enabled by Tauri): a hostile project could crash the app. serde_json 1.0.157 is held by the 7-day release age until 2026-12-14; no release before then." },
+  # serde_json 1.0.154 (RUSTSEC-2026-0659, published 2026-12-08): an error
+  # message can hold invalid UTF-8 (undefined behaviour) when JSON text is
+  # deserialized straight into a map with `bool` keys. Our code has no such
+  # map (checked 2026-12-09). Fixed in 1.0.156; goes with the two
+  # entries above when serde_json moves to 1.0.157.
+  { id = "RUSTSEC-2026-0659", reason = "Only maps with bool keys deserialized from JSON text, which our code has none of. Fixed by serde_json 1.0.157, held by the 7-day release age until 2026-12-14." },
+  # serde, serde_core and serde_derive 1.0.229 were yanked on 2026-12-08,
+  # when 1.0.230 was published, with no yank message. The whole workspace
+  # (all targets and features) checks with 1.0.230 (checked 2026-12-09).
+  # 1.0.230 is held by the 7-day release age until 2026-12-15: update then
+  # and remove these entries (dated follow-up in docs/plans/next-steps.md).
+  { crate = "serde@1.0.229", reason = "Yanked when 1.0.230 was published (no reason given); the workspace checks with 1.0.230, held by the 7-day release age until 2026-12-15." },
+  { crate = "serde_core@1.0.229", reason = "Yanked with serde 1.0.229; see the serde entry." },
+  { crate = "serde_derive@1.0.229", reason = "Yanked with serde 1.0.229; see the serde entry." },
 ]
 
 [licenses]
