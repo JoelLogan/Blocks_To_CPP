@@ -149,7 +149,7 @@ impl EnumUses {
                 }
                 ItemKind::Global(def) => visitor.exprs(&def.init, 0),
                 ItemKind::Struct(def) => visitor.exprs(def.defaults.values(), 0),
-                ItemKind::Enum(_) | ItemKind::UseHeader { .. } => {}
+                ItemKind::Enum(_) | ItemKind::UseHeader { .. } | ItemKind::UseModule { .. } => {}
             }
         }
         let mut uses = visitor.uses;
@@ -358,7 +358,7 @@ impl Walk<'_> {
                         || self.enums.printed.contains(&def.symbol)
                         || self.enums.joined.contains(&def.symbol)))
             }
-            ItemKind::UseHeader { .. } => false,
+            ItemKind::UseHeader { .. } | ItemKind::UseModule { .. } => false,
         }
     }
 
@@ -389,6 +389,9 @@ impl Walk<'_> {
             }
             ItemKind::Struct(_) | ItemKind::Enum(_) => !item.headers.body.is_empty(),
             ItemKind::UseHeader { .. } => true,
+            // A module's header is a project header: what it includes
+            // counts through the layout's `source_includes` ([`Self::source`]).
+            ItemKind::UseModule { .. } => false,
         }
     }
 

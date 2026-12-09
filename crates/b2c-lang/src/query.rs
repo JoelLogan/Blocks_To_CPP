@@ -72,13 +72,14 @@ use crate::scope::{NodeId, Trail};
 /// the module's functions, as a skipped definition does, and so do the
 /// blocks in its mouth that the lowering did not reach. A test checks the
 /// list against the catalog.
-pub(crate) const DEFINITION_TYPES: [&str; 8] = [
+pub(crate) const DEFINITION_TYPES: [&str; 9] = [
     "program.main",
     "func.define",
     "type.struct",
     "type.enum",
     "var.global",
     "program.use_header",
+    "program.use_module",
     "program.namespace",
     "program.use_namespace",
 ];
@@ -552,7 +553,7 @@ fn shared_symbols(program: &Program) -> BTreeSet<&SymbolId> {
             ItemKind::Struct(def) => Some(&def.symbol),
             ItemKind::Enum(def) => Some(&def.symbol),
             ItemKind::Global(def) => Some(&def.symbol),
-            ItemKind::Main(_) | ItemKind::UseHeader { .. } => None,
+            ItemKind::Main(_) | ItemKind::UseHeader { .. } | ItemKind::UseModule { .. } => None,
         })
         .collect()
 }
@@ -736,7 +737,7 @@ fn block_types(program: &Program, parked: &Parked) -> BTreeMap<BlockId, Type> {
             // struct's field defaults.
             ItemKind::Global(global) => (None, global.init.iter().collect()),
             ItemKind::Struct(def) => (None, def.defaults.values().collect()),
-            ItemKind::Enum(_) | ItemKind::UseHeader { .. } => (None, Vec::new()),
+            ItemKind::Enum(_) | ItemKind::UseHeader { .. } | ItemKind::UseModule { .. } => (None, Vec::new()),
         };
         if let Some(body) = body {
             stmts.extend(body.stmts.iter().rev());

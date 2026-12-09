@@ -33,6 +33,9 @@ block = "program.exit"
 block = "program.use_header"
 
 [[category.entry]]
+block = "program.use_module"
+
+[[category.entry]]
 block = "program.namespace"
 
 [[category.entry]]

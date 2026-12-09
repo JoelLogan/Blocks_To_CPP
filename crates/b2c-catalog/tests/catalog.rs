@@ -185,6 +185,8 @@ fn instance(def: &BlockDef, index: usize) -> Value {
                 FieldKind::SymbolRef => json!({"ref": "s_any"}),
                 FieldKind::Header => json!("<vector>"),
                 FieldKind::Namespace => json!("::std"),
+                // The one module of the test project.
+                FieldKind::Module => json!("mod_main"),
             };
             fields.insert(name, value);
         }

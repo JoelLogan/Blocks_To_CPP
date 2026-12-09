@@ -245,6 +245,9 @@ pub(crate) fn lower_module(
             }
             // A used header is merged into the includes; `main` comes last.
             ItemKind::UseHeader { header } => lowerer.use_header(*header, item),
+            // A used module's header is among the layout's includes of the
+            // `.cpp` (`source_includes`, modules.md §7.3).
+            ItemKind::UseModule { .. } => {}
             ItemKind::Main(def) => mains.push(lowerer.main(def, item)),
         }
         decl_parts.insert(index, std::mem::take(&mut lowerer.decl_part));
@@ -320,7 +323,7 @@ fn included_names<'a>(program: &'a Program, layout: &Layout, id: &ModuleId) -> B
                 ItemKind::Struct(def) => &def.symbol,
                 ItemKind::Enum(def) => &def.symbol,
                 ItemKind::Global(def) => &def.symbol,
-                ItemKind::Main(_) | ItemKind::UseHeader { .. } => continue,
+                ItemKind::Main(_) | ItemKind::UseHeader { .. } | ItemKind::UseModule { .. } => continue,
             };
             if let Some(symbol) = program.symbols.get(symbol) {
                 names.insert(symbol.name.as_str());

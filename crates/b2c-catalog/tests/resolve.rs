@@ -466,6 +466,129 @@ fn a_namespace_field_holds_a_standard_name_or_a_symbol_id() {
     );
 }
 
+/// *use header of module*'s field (modules.md §7.3) holds a module's ID as
+/// plain text, checked against the document's modules: a module that was
+/// deleted, or one of another project (a paste), is `B2C-E0607`, and the
+/// value is kept as it is. The field has no default, so an absent one is
+/// `B2C-E0606`.
+#[test]
+fn a_module_field_names_a_module_of_the_document() {
+    let use_module = |id: &str, value: Value| json!({"id": id, "type": "program.use_module", "v": 1, "fields": {"MODULE": value}});
+    let two_modules = |blocks: Value| {
+        let mut value = project(json!([]), blocks);
+        value["modules"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id": "mod_utils", "name": "utils", "workspace": {"blocks": []}}));
+        value
+    };
+    // Another module, and the block's own.
+    let (document, diagnostics) = common::resolve(&two_modules(json!([
+        use_module("u1", json!("mod_utils")),
+        use_module("u2", json!("mod_main")),
+    ])));
+    assert_eq!(diagnostics, []);
+    assert_eq!(
+        document.modules[0].workspace.blocks[1].fields["MODULE"],
+        FieldValue::Text("mod_utils".into())
+    );
+    // A deleted module, another project's, and values of the wrong shape.
+    let (document, diagnostics) = common::resolve(&project(
+        json!([]),
+        json!([
+            use_module("u1", json!("mod_utils")),
+            use_module("u2", json!("")),
+            use_module("u3", json!(true)),
+            use_module("u4", json!({"ref": "mod_main"})),
+        ]),
+    ));
+    assert_eq!(
+        diagnostics
+            .iter()
+            .map(|d| (d.code.0.as_str(), d.primary.clone()))
+            .collect::<Vec<_>>(),
+        [
+            (
+                "B2C-E0607",
+                location(
+                    "u1",
+                    Part::Field {
+                        name: "MODULE".into()
+                    }
+                )
+            ),
+            (
+                "B2C-E0607",
+                location(
+                    "u2",
+                    Part::Field {
+                        name: "MODULE".into()
+                    }
+                )
+            ),
+            (
+                "B2C-E0607",
+                location(
+                    "u3",
+                    Part::Field {
+                        name: "MODULE".into()
+                    }
+                )
+            ),
+            (
+                "B2C-E0607",
+                location(
+                    "u4",
+                    Part::Field {
+                        name: "MODULE".into()
+                    }
+                )
+            ),
+        ]
+    );
+    assert_eq!(
+        diagnostics[0].message,
+        "This \"use header of module\" block names a module this project doesn't have (its ID is \"mod_utils\"): the module was deleted, or the block was copied from another project. Choose one of the project's modules in the block's menu."
+    );
+    assert_eq!(
+        diagnostics[2].message,
+        "The field MODULE is true, but it must name a module of the project by its ID, such as \"mod_main\"."
+    );
+    // The value is kept, so the block names the module again once it is
+    // back (Undo delete).
+    assert_eq!(
+        document.modules[0].workspace.blocks[1].fields["MODULE"],
+        FieldValue::Text("mod_utils".into())
+    );
+    // No default: the editor always fills the field in.
+    assert_eq!(
+        codes(&project(
+            json!([]),
+            json!([{"id": "u1", "type": "program.use_module", "v": 1}]),
+        )),
+        ["B2C-E0606"]
+    );
+}
+
+/// *use header of module* is a definition like *use header*: on the canvas
+/// only, so inside a function or a namespace it is `B2C-E0604`.
+#[test]
+fn use_header_of_module_sits_on_the_canvas() {
+    let use_module = |id: &str, value: Value| json!({"id": id, "type": "program.use_module", "v": 1, "fields": {"MODULE": value}});
+    assert_eq!(
+        messages(&project(
+            json!([use_module("u1", json!("mod_main"))]),
+            json!([{"id": "n1", "type": "program.namespace", "v": 1,
+                    "fields": {"NAME": {"sym": "sym_geo", "name": "geo"}},
+                    "statements": {"DEFINITIONS": [use_module("u2", json!("mod_main"))]}}]),
+        )),
+        [
+            "A \"use header of module\" block must sit directly on the canvas, not inside another block.",
+            "A \"use header of module\" block must sit directly on the canvas, not inside a namespace.",
+        ]
+    );
+}
+
 /// Statements, reporters and predicates left on the canvas are parked
 /// (ADR-0012): the catalog reports nothing about their place, also for a
 /// stack, a disabled head and the blocks nested in them, while every other

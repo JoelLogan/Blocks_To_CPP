@@ -624,8 +624,8 @@ pub(crate) const SHARED_FIELD: &str = "SHARED";
 /// Whether a value written in the catalog (a default, or a toolbox preset)
 /// fits a field: a dropdown's option value, a checkbox's `true` or `false`,
 /// text, non-empty number text, one of a type field's types, or a header of
-/// the header table. Symbol fields take no such value: the editor fills
-/// them in.
+/// the header table. Symbol and module fields take no such value: the
+/// editor fills them in (a module ID belongs to one project).
 pub(crate) fn field_value_fits(field: &FieldDef, value: &FieldDefault) -> bool {
     match (field.kind, value) {
         (FieldKind::Dropdown, FieldDefault::Text(text)) => {
@@ -1106,6 +1106,9 @@ mod tests {
                 vec![],
                 false,
             ),
+            // A module ID belongs to one project, so no default fits.
+            (FieldKind::Module, None, vec![], true),
+            (FieldKind::Module, text("mod_main"), vec![], false),
         ] {
             let problems = problems_after(|d| d.field[0] = field(kind, default, types));
             assert_eq!(problems.is_empty(), ok, "{kind:?}: {problems:?}");
@@ -1824,6 +1827,7 @@ mod tests {
             FieldKind::Number,
             FieldKind::SymbolRef,
             FieldKind::Header,
+            FieldKind::Module,
         ] {
             assert_eq!(
                 problems_after(|d| d.field.push(repeated_field("F", kind))),

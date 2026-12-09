@@ -657,7 +657,8 @@ fn entry_block(id: String, block: &str, preset: Option<&Preset>) -> Value {
 
 /// Every toolbox entry, dropped where its shape belongs, resolves with only
 /// the problems the editor fixes when the block is dropped: the row lists
-/// of a new function, struct or enum (`params`, `fields`, `values`). A name or variable nobody has chosen yet (a new
+/// of a new function, struct or enum (`params`, `fields`, `values`), and the
+/// module of *use header of module*. A name or variable nobody has chosen yet (a new
 /// variable's or function's name, the variable an `ask` stores into) is
 /// absent, which is no catalog problem: the analyser reports it once the
 /// block is part of the program (ADR-0012).
@@ -696,6 +697,9 @@ fn every_toolbox_block_resolves_apart_from_what_the_editor_fills_in() {
         ("func.define", "B2C-E0612", "Whole"),
         ("type.enum", "B2C-E0612", "Whole"),
         ("type.struct", "B2C-E0612", "Whole"),
+        // A module ID belongs to one project: the editor's toolbox names a
+        // module of the project (modules.md §7.3).
+        ("program.use_module", "B2C-E0606", "MODULE"),
     ]
     .into_iter()
     .map(|(a, b, c)| (a.to_owned(), b.to_owned(), c.to_owned()))

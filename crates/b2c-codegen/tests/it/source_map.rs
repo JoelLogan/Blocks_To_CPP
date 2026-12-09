@@ -194,7 +194,7 @@ fn nodes(program: &Program) -> (Vec<&Stmt>, Vec<&Expr>) {
             ItemKind::Function(def) => block(&def.body, &mut stmts, &mut exprs),
             ItemKind::Global(def) => def.init.iter().for_each(|x| expr(x, &mut exprs)),
             ItemKind::Struct(def) => def.defaults.values().for_each(|x| expr(x, &mut exprs)),
-            ItemKind::Enum(_) | ItemKind::UseHeader { .. } => {}
+            ItemKind::Enum(_) | ItemKind::UseHeader { .. } | ItemKind::UseModule { .. } => {}
         }
     }
     (stmts, exprs)

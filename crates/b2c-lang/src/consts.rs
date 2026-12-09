@@ -289,7 +289,7 @@ pub(crate) fn check_item(
             }
             return;
         }
-        ItemKind::Enum(_) | ItemKind::UseHeader { .. } => return,
+        ItemKind::Enum(_) | ItemKind::UseHeader { .. } | ItemKind::UseModule { .. } => return,
     };
     let mut checker = Checker {
         context: Context {

@@ -310,7 +310,8 @@ fn strip_comments(program: &mut Program) {
                 b2c_ir::sast::ItemKind::Struct(_)
                 | b2c_ir::sast::ItemKind::Enum(_)
                 | b2c_ir::sast::ItemKind::Global(_)
-                | b2c_ir::sast::ItemKind::UseHeader { .. } => {}
+                | b2c_ir::sast::ItemKind::UseHeader { .. }
+                | b2c_ir::sast::ItemKind::UseModule { .. } => {}
             }
         }
     }

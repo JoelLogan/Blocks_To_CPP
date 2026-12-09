@@ -641,7 +641,7 @@ fn item_references<'p>(item: &'p Item, blocks: &mut BTreeSet<&'p BlockId>) -> Ve
             let printed = if def.constexpr { value } else { Printed::Source };
             exprs.extend(def.init.iter().map(|expr| (expr, printed)));
         }
-        ItemKind::Enum(_) | ItemKind::UseHeader { .. } => {}
+        ItemKind::Enum(_) | ItemKind::UseHeader { .. } | ItemKind::UseModule { .. } => {}
     }
     blocks.insert(&item.origin.block);
     for (expr, printed) in exprs {

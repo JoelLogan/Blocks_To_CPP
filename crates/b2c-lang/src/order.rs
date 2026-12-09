@@ -1121,7 +1121,7 @@ pub(crate) fn item_symbol(item: &Item) -> Option<&SymbolId> {
         ItemKind::Struct(def) => Some(&def.symbol),
         ItemKind::Enum(def) => Some(&def.symbol),
         ItemKind::Global(def) => Some(&def.symbol),
-        ItemKind::Main(_) | ItemKind::UseHeader { .. } => None,
+        ItemKind::Main(_) | ItemKind::UseHeader { .. } | ItemKind::UseModule { .. } => None,
     }
 }
 

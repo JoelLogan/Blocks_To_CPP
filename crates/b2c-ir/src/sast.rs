@@ -153,6 +153,15 @@ pub enum ItemKind {
         /// The header, from the header table.
         header: Header,
     },
+    /// The header of a module of the program the user asked for
+    /// (`program.use_module`, modules.md §7.3): the layout adds it to the
+    /// module's `.cpp` includes when that module has a header, once, and
+    /// it is printed nowhere else.
+    UseModule {
+        /// The module whose header the `.cpp` includes, one of the
+        /// program's.
+        module: ModuleId,
+    },
 }
 
 /// A struct's definition. Its name, fields and effective ticks are in the

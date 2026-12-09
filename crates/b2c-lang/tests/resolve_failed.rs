@@ -75,6 +75,7 @@ fn exercise(document: &Document, what: &str) -> Analysis {
                     | "type.enum"
                     | "var.global"
                     | "program.use_header"
+                    | "program.use_module"
                     | "program.namespace"
                     | "program.use_namespace"
             );

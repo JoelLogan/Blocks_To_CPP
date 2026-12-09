@@ -59,7 +59,9 @@ fn shared_items(program: &Program) -> Vec<Vec<String>> {
                         ItemKind::Struct(def) => &def.symbol,
                         ItemKind::Enum(def) => &def.symbol,
                         ItemKind::Global(def) => &def.symbol,
-                        ItemKind::Main(_) | ItemKind::UseHeader { .. } => unreachable!("never shared"),
+                        ItemKind::Main(_) | ItemKind::UseHeader { .. } | ItemKind::UseModule { .. } => {
+                            unreachable!("never shared")
+                        }
                     };
                     program
                         .symbols

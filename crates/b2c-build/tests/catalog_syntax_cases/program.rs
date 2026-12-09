@@ -1,8 +1,8 @@
 //! The catalog snapshot cases of `catalog/core/program.toml`, with package
 //! C2's arguments of `main` (w2.md §1.9), package S's *use header* and
 //! *check at compile time* (§1.6), W3 package N1's *namespace* and *use
-//! namespace* (w3-modules.md §2.12), and R9a's *use namespace … here* (W3's
-//! package S, §1.4).
+//! namespace* (w3-modules.md §2.12), R9a's *use namespace … here* (W3's
+//! package S, §1.4) and R9b's *use header of module* (modules.md §7.3).
 
 use serde_json::{Value, json};
 
@@ -36,7 +36,8 @@ fn namespace_geo(b: &Blocks) -> Value {
 
 /// `program.main` alone, `program.exit` in `main` and in a function; *use
 /// header* beside an empty `main`, and naming a header a block of the program
-/// includes already; *check at compile time* of `true`, and of a constant;
+/// includes already; *use header of module* naming its own module; *check at
+/// compile time* of `true`, and of a constant;
 /// *namespace* and the *use namespace* blocks ([`namespace_cases`]).
 pub(super) fn cases(b: &Blocks) -> Vec<Case> {
     vec![
@@ -81,6 +82,20 @@ pub(super) fn cases(b: &Blocks) -> Vec<Case> {
                 use_header(b, "<iostream>"),
                 b.main(&[b.print(&nested(&b.plain("math.fn")))]),
                 use_header(b, "<cmath>"),
+            ],
+        ),
+        // The toolbox's choice in a project of one module is the module
+        // itself, which has no header (modules.md §7.3); a project of
+        // several is built and run in `use_module.rs`.
+        Case::new(
+            "program.use_module",
+            "next to an empty main, naming its own module, the project's only one: nothing is included",
+            vec![
+                b.main(&[]),
+                b.block(
+                    "program.use_module",
+                    &json!({ "x": 400, "y": 40, "fields": { "MODULE": "mod_main" } }),
+                ),
             ],
         ),
         only_step(b, "program.check"),

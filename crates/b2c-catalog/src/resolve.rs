@@ -104,6 +104,11 @@ fn run_with(document: &Document, catalog: &Catalog, upgrades: &BlockUpgrades<'_>
     let mut completed = document.clone();
     let mut resolver = Resolver::new(catalog, upgrades, &document.generator.catalog);
     resolver.standard = document.project.language.standard;
+    resolver.modules = document
+        .modules
+        .iter()
+        .map(|module| module.id.as_str().to_owned())
+        .collect();
     let has_blocks = completed.modules.iter().any(|m| !m.workspace.blocks.is_empty());
     if catalog.blocks.is_empty() {
         if has_blocks {
@@ -160,6 +165,9 @@ struct Resolver<'c> {
     /// The project's C++ standard, which a block's `requires` may need more
     /// of (`B2C-E0703`).
     standard: b2c_ir::sast::CppStandard,
+    /// The IDs of the document's modules, which a `module` field names
+    /// (modules.md §7.3).
+    modules: BTreeSet<String>,
 }
 
 impl<'c> Resolver<'c> {
@@ -177,6 +185,7 @@ impl<'c> Resolver<'c> {
             diags: Diags::default(),
             unchecked: BTreeSet::new(),
             standard: b2c_ir::sast::CppStandard::default(),
+            modules: BTreeSet::new(),
         }
     }
 
@@ -659,6 +668,7 @@ impl Resolver<'_> {
             (FieldKind::Namespace, FieldValue::Text(text)) if definitions::namespace_value_fits(text) => {
                 return;
             }
+            (FieldKind::Module, FieldValue::Text(text)) if self.modules.contains(text) => return,
             (FieldKind::Checkbox, _) => format!(
                 "The field {name} should be true or false, but it is {}.",
                 describe_field(value)
@@ -687,6 +697,17 @@ impl Resolver<'_> {
             ),
             (FieldKind::Namespace, _) => format!(
                 "The field {name} is {}, but it must name a namespace: \"::std\", or the symbol ID of a namespace block.",
+                describe_field(value)
+            ),
+            // A module that was deleted, or one of another project (a
+            // paste): a rename keeps the ID, so the field follows it.
+            (FieldKind::Module, FieldValue::Text(_)) => format!(
+                "This {} names a module this project doesn't have (its ID is {}): the module was deleted, or the block was copied from another project. Choose one of the project's modules in the block's menu.",
+                block_noun(def),
+                describe_field(value)
+            ),
+            (FieldKind::Module, _) => format!(
+                "The field {name} is {}, but it must name a module of the project by its ID, such as \"mod_main\".",
                 describe_field(value)
             ),
             (FieldKind::SymbolDecl, _) => format!(

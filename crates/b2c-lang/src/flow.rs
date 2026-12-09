@@ -61,7 +61,11 @@ pub(crate) fn check_item(item: &Item, symbols: &SymbolTable, diags: &mut Diags) 
         }
         // A definition has no statements; its values are checked where
         // they are lowered.
-        ItemKind::Struct(_) | ItemKind::Enum(_) | ItemKind::Global(_) | ItemKind::UseHeader { .. } => {}
+        ItemKind::Struct(_)
+        | ItemKind::Enum(_)
+        | ItemKind::Global(_)
+        | ItemKind::UseHeader { .. }
+        | ItemKind::UseModule { .. } => {}
     }
 }
 

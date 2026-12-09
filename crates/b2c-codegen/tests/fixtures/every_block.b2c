@@ -60,6 +60,16 @@
             }
           },
           {
+            "id": "b_use_module",
+            "type": "program.use_module",
+            "v": 1,
+            "x": 400,
+            "y": 40,
+            "fields": {
+              "MODULE": "mod_main"
+            }
+          },
+          {
             "id": "b002",
             "type": "type.enum",
             "v": 1,

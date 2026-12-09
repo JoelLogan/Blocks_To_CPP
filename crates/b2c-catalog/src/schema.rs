@@ -525,6 +525,12 @@ pub enum FieldKind {
     /// ID can be, or a user namespace's symbol ID. Which namespaces exist is
     /// the analyser's to check.
     Namespace,
+    /// A module of the project (*use header of module*, modules.md §7.3),
+    /// stored as text: the module's ID, so a rename keeps it. The resolve
+    /// stage checks it against the document's modules (`B2C-E0607`). It has
+    /// no default: module IDs belong to one project, and the editor fills
+    /// the field in.
+    Module,
 }
 
 /// A value-input definition.

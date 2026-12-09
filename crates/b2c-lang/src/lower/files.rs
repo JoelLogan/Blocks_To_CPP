@@ -18,6 +18,10 @@
 //!   stream of its kind (`B2C-E0301`).
 //! * *use header* is a definition: its header, which the catalog checked
 //!   against the header table (`B2C-E0607`), joins the module's includes.
+//! * *use header of module* is a definition too: the module it names, which
+//!   the catalog checked against the document's modules (`B2C-E0607`), has
+//!   its header joined to the module's includes by the layout, when it has
+//!   one (modules.md §7.3).
 //! * *check at compile time* lowers its condition as *if* does and keeps its
 //!   message as a string literal; whether the condition is fixed when the
 //!   program is built, and true, is `consts.rs`'s check (`B2C-E0424`,
@@ -25,7 +29,7 @@
 
 use b2c_ir::diag::Part;
 use b2c_ir::headers::{Header, ItemHeaders};
-use b2c_ir::ids::SymbolId;
+use b2c_ir::ids::{ModuleId, SymbolId};
 use b2c_ir::sast::{Expr, ExprKind, FileMode, Item, ItemKind, Origin, StmtKind, SymbolKind};
 use b2c_ir::sig::PartType;
 use b2c_ir::text::StrLit;
@@ -57,6 +61,28 @@ impl Lowerer<'_> {
             .and_then(Header::standard)?;
         Some(Item {
             kind: ItemKind::UseHeader { header },
+            origin: self.origin(&block.id, Part::Whole),
+            comment: self.comment(block),
+            headers: ItemHeaders::default(),
+            shared: false,
+            namespace: None,
+        })
+    }
+
+    /// *use header of module* (`program.use_module`, modules.md §7.3): the
+    /// module it names by ID. One the document does not have (deleted, or
+    /// of another project) was reported by the catalog (`B2C-E0607`), which
+    /// keeps the value as it is: such a block adds nothing. Whether the
+    /// module has a header, and so whether the `.cpp` includes one, is the
+    /// layout's to say.
+    pub(super) fn use_module(&mut self, block: &Block) -> Option<Item> {
+        let text = access::text_field(block, "MODULE", None).ok()?;
+        let module = ModuleId::new(text).ok()?;
+        if !self.document.modules.iter().any(|known| known.id == module) {
+            return None;
+        }
+        Some(Item {
+            kind: ItemKind::UseModule { module },
             origin: self.origin(&block.id, Part::Whole),
             comment: self.comment(block),
             headers: ItemHeaders::default(),

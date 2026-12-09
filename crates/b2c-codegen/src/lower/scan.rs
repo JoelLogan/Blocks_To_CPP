@@ -334,7 +334,9 @@ pub(super) fn enum_uses(program: &b2c_ir::sast::Program) -> EnumUses {
                     walk_expr(value, &mut walk, 0);
                 }
             }
-            b2c_ir::sast::ItemKind::Enum(_) | b2c_ir::sast::ItemKind::UseHeader { .. } => {}
+            b2c_ir::sast::ItemKind::Enum(_)
+            | b2c_ir::sast::ItemKind::UseHeader { .. }
+            | b2c_ir::sast::ItemKind::UseModule { .. } => {}
         }
     }
     let mut uses = walk.uses;

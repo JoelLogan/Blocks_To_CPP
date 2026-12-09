@@ -565,6 +565,7 @@ impl<'d> Lowerer<'d> {
                     "type.struct" | "type.enum" => (self.type_definition(block), true),
                     "var.global" => (self.global_items.remove(&block.id), true),
                     "program.use_header" => (self.use_header(block), true),
+                    "program.use_module" => (self.use_module(block), true),
                     // A namespace is declared with the others, and its
                     // definitions are among the module's blocks.
                     "program.namespace" => (None, false),
@@ -659,7 +660,7 @@ impl<'d> Lowerer<'d> {
                 .values()
                 .find(|value| nesting::expr_too_deep(value, 0))
                 .map(|value| value.origin.location()),
-            ItemKind::Enum(_) | ItemKind::UseHeader { .. } => None,
+            ItemKind::Enum(_) | ItemKind::UseHeader { .. } | ItemKind::UseModule { .. } => None,
         };
         let Some(location) = location else {
             return true;

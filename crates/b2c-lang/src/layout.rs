@@ -31,7 +31,11 @@
 //!   declaration still serves there). A `.cpp` includes its own header, the
 //!   header of each module whose shared definitions its code names, and the
 //!   headers of the types its included headers forward-declare, so that
-//!   every type it touches is complete.
+//!   every type it touches is complete. A *use header of module* block
+//!   (modules.md §7.3) adds the header of the module it names to its own
+//!   module's `.cpp` when that module has a header, once, merged with the
+//!   others; it never adds anything to a header, so it cannot close a
+//!   circle of headers (`B2C-E0422`).
 //!
 //! The headers bring the rules of w3-modules.md §2.1 to §2.4, reported here
 //! in a project of several modules:
@@ -56,7 +60,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use b2c_ir::diag::{DiagSource, Diagnostic, Location, Part};
-use b2c_ir::ids::SymbolId;
+use b2c_ir::ids::{ModuleId, SymbolId};
 use b2c_ir::layout::{Layout, ModuleFiles};
 use b2c_ir::sast::{Block, Expr, ExprKind, Item, ItemKind, Module, Stmt, StmtKind, SymbolKind, SymbolTable};
 use b2c_ir::text::{FileStem, StemError};
@@ -137,8 +141,9 @@ fn goes_into_header(item: &Item) -> bool {
     item.shared
         && match &item.kind {
             ItemKind::Function(_) | ItemKind::Struct(_) | ItemKind::Enum(_) | ItemKind::Global(_) => true,
-            // `main` and *use header* are never shared.
-            ItemKind::Main(_) | ItemKind::UseHeader { .. } => false,
+            // `main`, *use header* and *use header of module* are never
+            // shared.
+            ItemKind::Main(_) | ItemKind::UseHeader { .. } | ItemKind::UseModule { .. } => false,
         }
 }
 
@@ -157,9 +162,11 @@ pub(crate) fn header_parts(files: &ModuleFiles, shared: &[usize]) -> Vec<usize> 
 /// and the other modules' types each header forward-declares, sorted by
 /// name (no type is in a namespace yet). A `.cpp` includes its own header,
 /// before its definitions (w3-modules.md §1.7: without it a `const`
-/// constant's definition has internal linkage and does not link), and the
+/// constant's definition has internal linkage and does not link), the
 /// header of every module its code needs ([`Needs::source`], which holds
-/// the headers of the types its included headers forward-declare too); a
+/// the headers of the types its included headers forward-declare too) and
+/// the header of every module its *use header of module* blocks name
+/// ([`Needs::named`]), each once; a
 /// header includes the header of every module its declarations need
 /// complete, and forward-declares the types of the other modules it names
 /// only where a declaration is enough.
@@ -186,6 +193,7 @@ pub(crate) fn includes(layout: &mut Layout, needs: &Needs<'_>, symbols: &SymbolT
         if files.header {
             source.insert(m);
         }
+        source.extend(needs.named.get(m).into_iter().flat_map(BTreeMap::keys).copied());
         files.source_includes = listed(source);
         if files.header {
             let included: BTreeSet<usize> = needs
@@ -385,6 +393,10 @@ pub(crate) struct Needs<'p> {
     /// By module index: the other modules' types its header names only
     /// where a declaration is enough, each with its module and first reason.
     forward: Vec<BTreeMap<&'p SymbolId, (usize, Reason<'p>)>>,
+    /// By module index: the other modules with a header that its *use
+    /// header of module* blocks name, each with the first such block
+    /// (modules.md §7.3). Its `.cpp` includes them; nothing else does.
+    named: Vec<BTreeMap<usize, Location>>,
 }
 
 /// How a header part names a type: complete, or where a forward
@@ -495,7 +507,7 @@ impl<'p> ItemParts<'p> {
                     }
                 }
             }
-            ItemKind::Enum(_) | ItemKind::UseHeader { .. } => {}
+            ItemKind::Enum(_) | ItemKind::UseHeader { .. } | ItemKind::UseModule { .. } => {}
         }
         parts
     }
@@ -528,6 +540,7 @@ impl<'p> Needs<'p> {
             source: vec![BTreeMap::new(); count],
             header: vec![BTreeMap::new(); count],
             forward: vec![BTreeMap::new(); count],
+            named: vec![BTreeMap::new(); count],
         };
         if count < 2 {
             return needs;
@@ -540,6 +553,10 @@ impl<'p> Needs<'p> {
                 .map(|files| files.header_order.iter().copied().collect())
                 .unwrap_or_default();
             for (index, item) in module.items.iter().enumerate() {
+                if let ItemKind::UseModule { module: named } = &item.kind {
+                    needs.name_header(program, layout, m, named, item.origin.location());
+                    continue;
+                }
                 let shared = in_header.contains(&index);
                 let by = shared.then(|| item_symbol(item)).flatten();
                 let parts = ItemParts::of(item, symbols, shared);
@@ -593,6 +610,29 @@ impl<'p> Needs<'p> {
         }
         needs.close_sources(layout);
         needs
+    }
+
+    /// Records that a *use header of module* block of module `m` names the
+    /// module `named`: its `.cpp` includes that module's header, when it is
+    /// another module's and exists (modules.md §7.3). Its own header it
+    /// includes anyway, and a module that shares nothing has none.
+    fn name_header(
+        &mut self,
+        program: &ProgramView<'p>,
+        layout: &Layout,
+        m: usize,
+        named: &ModuleId,
+        location: Location,
+    ) {
+        let Some(n) = program.modules.iter().position(|module| module.id == *named) else {
+            return;
+        };
+        if n == m || !layout.modules.get(n).is_some_and(|files| files.header) {
+            return;
+        }
+        if let Some(list) = self.named.get_mut(m) {
+            list.entry(n).or_insert(location);
+        }
     }
 
     /// Records a `.cpp`'s use of the definition `used`, when it is another
@@ -769,7 +809,10 @@ fn check_header_parts(program: &ProgramView<'_>, layout: &Layout, diags: &mut Di
                 ItemKind::Function(def) => check.function(def, item),
                 ItemKind::Struct(def) => check.structure(def),
                 ItemKind::Global(def) => check.global(&def.symbol),
-                ItemKind::Enum(_) | ItemKind::Main(_) | ItemKind::UseHeader { .. } => {}
+                ItemKind::Enum(_)
+                | ItemKind::Main(_)
+                | ItemKind::UseHeader { .. }
+                | ItemKind::UseModule { .. } => {}
             }
         }
     }
@@ -1160,6 +1203,8 @@ enum Link<'n, 'p> {
     Own,
     /// The `.cpp` uses a definition the header declares.
     Uses(&'n Reason<'p>),
+    /// A *use header of module* block of the module names it, here.
+    Named(&'n Location),
     /// A header the `.cpp` includes (by module) includes it.
     Through(usize, &'n Reason<'p>),
 }
@@ -1177,6 +1222,12 @@ fn reached<'n, 'p>(layout: &Layout, needs: &'n Needs<'p>, m: usize) -> BTreeMap<
     for (&n, reason) in needs.source.get(m).into_iter().flatten() {
         if let std::collections::btree_map::Entry::Vacant(entry) = found.entry(n) {
             entry.insert(Link::Uses(reason));
+            queue.push_back(n);
+        }
+    }
+    for (&n, location) in needs.named.get(m).into_iter().flatten() {
+        if let std::collections::btree_map::Entry::Vacant(entry) = found.entry(n) {
+            entry.insert(Link::Named(location));
             queue.push_back(n);
         }
     }
@@ -1369,6 +1420,13 @@ fn shared_name_clash(
             listing(&through),
             program.name(reason.used)
         ),
+        Some((_, Link::Named(_))) if through.is_empty() => {
+            String::from("because a 'use header of module' block names it")
+        }
+        Some((_, Link::Named(_))) => format!(
+            "through {}, which a 'use header of module' block names",
+            listing(&through)
+        ),
         _ => format!("through {}", listing(&through)),
     };
     let message = format!(
@@ -1386,6 +1444,10 @@ fn shared_name_clash(
                     program.module_name(*h)
                 );
                 diagnostic = diagnostic.with_related(reason.location.clone(), note);
+            }
+            Link::Named(location) => {
+                let note = format!("this file includes {} here", header_name(layout, *h));
+                diagnostic = diagnostic.with_related((*location).clone(), note);
             }
             Link::Through(from, reason) => {
                 let note = format!(
