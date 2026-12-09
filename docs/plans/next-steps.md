@@ -668,7 +668,10 @@ agent and a review):
      another module's shared function or struct behind an own one of the
      same plain name, whatever their namespaces, which 06 §6.14.7 rules
      out. They are to be built from the scope query's answer, which R8
-     corrected, with no change to `SymbolInfo` or the IPC types.
+     corrected, with no change to `SymbolInfo` or the IPC types. _Done on
+     2026-12-09_ (`0a747fe`): both take the other modules' shared
+     definitions from the scope query's answer at a definition of the
+     module shown, and the toolbox's contents key carries it.
 
 4. **A saving pass on the WebAssembly core** (owner decision of
    2026-11-24, with the budget raised to 2,100,000 bytes): measure what
@@ -687,5 +690,5 @@ agent and a review):
 
 **For the owner:** W4A-4 (the title bar) and W4A-5 (the _View_ menu) from
 w4-appearance-expert.md. The scope query's shadowing of another module's
-shared definition (§3.9) is reworked (R8, `d58197f`); the toolbox's is R8b. The friendly g++ rules were recorded
+shared definition (§3.9) is reworked (R8, `d58197f`), and the toolbox's too (R8b, `0a747fe`). The friendly g++ rules were recorded
 against GCC 13 only; GCC 11 and 14 are installed here, GCC 15 is not.
