@@ -27,7 +27,12 @@ import {
 import type * as Blockly from 'blockly/core';
 
 import { NO_SCOPE } from '../../app/store';
-import { symbolsAtBlock, type SymbolSource } from '../toolbox/scope';
+import {
+  seenShared,
+  sharedDefinitionsSeen,
+  symbolsAtBlock,
+  type SymbolSource,
+} from '../toolbox/scope';
 import type { SymbolNames } from './names';
 
 /** The symbols of a preview by ID, built once per preview. */
@@ -118,10 +123,11 @@ export function analysisScope(
  * other block, such as one in the toolbox's flyout, gets the scope query's own answer, or nothing),
  * the current name of a symbol (from the document, then the last-known names, then the analysis),
  * the parameters of the function a call names ({@link calledFunctionParams}), the fields of the
- * struct a *new … with* names ({@link namedStructFields}), the module's structs and enums for
- * the type fields' menus, whether a function has overloads ({@link sharesName}), whether the
- * project has several modules (blocks show *share with other modules* then), and the project's
- * modules (*use header of module* lists them).
+ * struct a *new … with* names ({@link namedStructFields}), the module's structs and enums and the
+ * shared ones of the other modules it sees for the type fields' menus ({@link userTypesOf}),
+ * whether a function has overloads ({@link sharesName}), whether the project has several modules
+ * (blocks show *share with other modules* then), and the project's modules (*use header of
+ * module* lists them).
  */
 export function createSymbolProvider(deps: SymbolServiceDeps): SymbolProvider {
   const scope = analysisScope(deps);
@@ -144,7 +150,7 @@ export function createSymbolProvider(deps: SymbolServiceDeps): SymbolProvider {
     functionParams: (blockId, funcId) => calledFunctionParams(deps, blockId, funcId),
     functionOptional: (blockId, funcId) => calledFunctionOptional(deps, blockId, funcId),
     structFields: (blockId, structId) => namedStructFields(deps, blockId, structId),
-    userTypes: () => userTypesOf(deps),
+    userTypes: () => userTypesOf(deps, scope),
     sharesName: (funcId) => sharesName(deps, funcId),
     multiModule: () => deps.multiModule?.() ?? false,
     otherModuleName: (moduleId) =>
@@ -202,25 +208,31 @@ function namedStructFields(
 }
 
 /**
- * The structs and enums the type fields list (w2.md §2.3), from the latest preview: the module
- * shown's own, then those the other modules share whose name none of its own has
- * (docs/plans/m3-contracts/w3-modules.md §2.1: a module's own definition hides another module's
- * shared one). A type another module does not share is `B2C-E0206` where it is named, so it is not
- * listed.
+ * The structs and enums the type fields' menus and the type picker list (w2.md §2.3), from the
+ * latest preview: the module shown's own, then those the other modules share that the scope query
+ * of `scope` lists in the module shown ({@link sharedDefinitionsSeen}, as the toolbox's
+ * *new … with* lists them). A definition of the module hides another module's shared one only
+ * with its name in the same namespaces (docs/plans/m3-contracts/w3-modules.md §2.1, 06 §6.14.7):
+ * beside an own `::Box`, a shared `geo::Box` is listed. A type another module does not share is
+ * `B2C-E0206` where it is named, so it is not listed.
+ *
+ * The menus work this out each time they open, so moving a definition into or out of a namespace
+ * shows in the next menu once the analysis has seen it.
  */
 function userTypesOf(
   deps: Pick<SymbolServiceDeps, 'preview' | 'activeModule'>,
+  scope: SymbolSource,
 ): readonly SymbolInfo[] {
   const module = deps.activeModule();
-  const types = (deps.preview()?.symbols ?? []).filter(
-    (symbol) => symbol.kind === 'struct' || symbol.kind === 'enum',
-  );
+  const symbols = deps.preview()?.symbols ?? [];
+  const types = symbols.filter((symbol) => symbol.kind === 'struct' || symbol.kind === 'enum');
   const own = types.filter((symbol) => symbol.module === module);
-  const ownNames = new Set(own.map((symbol) => symbol.name));
-  const shared = types.filter(
-    (symbol) => symbol.module !== module && symbol.shared === true && !ownNames.has(symbol.name),
-  );
-  return [...own, ...shared];
+  const others = types.filter((symbol) => symbol.module !== module && symbol.shared === true);
+  if (others.length === 0) {
+    return own;
+  }
+  const seen = sharedDefinitionsSeen(scope, module, symbols);
+  return [...own, ...others.filter((symbol) => seenShared(symbol, seen))];
 }
 
 /**

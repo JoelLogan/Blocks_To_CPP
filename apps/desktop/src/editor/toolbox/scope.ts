@@ -140,6 +140,60 @@ export function bySymbolOrder(a: SymbolInfo, b: SymbolInfo): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
+/** The kinds of the definitions a module sees everywhere in it, which the scope query keys. */
+const DEFINITION_KINDS: ReadonlySet<SymbolInfo['kind']> = new Set([
+  'function',
+  'struct',
+  'enum',
+  'global',
+  'namespace',
+]);
+
+/**
+ * The other modules' shared definitions that module `active` sees, as the scope query of
+ * `source` answers at one of its definitions (06 §6.5): there no local name is visible, so the
+ * answer is the module's definitions, then each definition another module shares that no
+ * definition of the module hides. One hides it only with its name in the same namespaces
+ * (w3-modules.md §2.1, 06 §6.14.7): an own `::count` hides a shared `::count`, not a shared
+ * `geo::count`, whatever their kinds (an own global `count` hides a shared function `count`).
+ * The answer is the same at every definition of the module, so the first that has one gives it.
+ * `null` while the module has no definition (nothing of its own hides a shared one, and the query
+ * lists every one); empty while none of its definitions has an answer (nothing says what the
+ * module sees).
+ *
+ * The toolbox's *Your functions* and *new … with* (./contents.ts) and the type fields' menus and
+ * the type picker (the symbol service's `userTypes`, ../services/symbols.ts) list the other
+ * modules' shared definitions by it.
+ */
+export function sharedDefinitionsSeen(
+  source: SymbolSource,
+  active: string | null,
+  all: readonly SymbolInfo[] = source.allSymbols(),
+): ReadonlySet<string> | null {
+  let defined = false;
+  for (const symbol of all) {
+    if (symbol.module !== active || !DEFINITION_KINDS.has(symbol.kind)) {
+      continue;
+    }
+    defined = true;
+    const answer = source.symbolsAt(symbol.declBlock, null);
+    if (answer !== null) {
+      return new Set(
+        answer.flatMap((seen) => (seen.module !== active && seen.shared === true ? [seen.id] : [])),
+      );
+    }
+  }
+  return defined ? new Set() : null;
+}
+
+/**
+ * Whether `symbol` is another module's shared definition that the module sees, by
+ * {@link sharedDefinitionsSeen}'s answer `seen`.
+ */
+export function seenShared(symbol: SymbolInfo, seen: ReadonlySet<string> | null): boolean {
+  return symbol.shared === true && (seen === null || seen.has(symbol.id));
+}
+
 /**
  * The latest analysis's answer at a position, sorted by name, then ID, or `null` when it has none
  * (it has not seen the block). Just after a statement, that is what is visible at it plus the

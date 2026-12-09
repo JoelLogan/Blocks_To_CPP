@@ -75,7 +75,15 @@ import {
   type BlockPreset,
   type PresetFieldValue,
 } from './presets';
-import { FUNCTION_TYPE, MAIN_TYPE, bySymbolOrder, declaredName, type SymbolSource } from './scope';
+import {
+  FUNCTION_TYPE,
+  MAIN_TYPE,
+  bySymbolOrder,
+  declaredName,
+  seenShared,
+  sharedDefinitionsSeen,
+  type SymbolSource,
+} from './scope';
 import { startTokensForDeclaredType, startTokensForStaticType } from './values';
 
 /** The dynamic category of Program (*when program starts* only while the project has none). */
@@ -763,52 +771,6 @@ export function moduleHeading(name: string): string {
 /** A function symbol. */
 type FunctionSymbol = Extract<SymbolInfo, { kind: 'function' }>;
 
-/** The kinds of the definitions a module sees everywhere in it, which the scope query keys. */
-const DEFINITION_KINDS: ReadonlySet<SymbolInfo['kind']> = new Set([
-  'function',
-  'struct',
-  'enum',
-  'global',
-  'namespace',
-]);
-
-/**
- * The other modules' shared definitions that the module shown sees, as the scope query answers at
- * one of its definitions (06 §6.5): there no local name is visible, so the answer is the module's
- * definitions, then each definition another module shares that no definition of the module hides.
- * One hides it only with its name in the same namespaces (w3-modules.md §2.1, 06 §6.14.7): an own
- * `::count` hides a shared `::count`, not a shared `geo::count`, whatever their kinds (an own global
- * `count` hides a shared function `count`). The answer is the same at every definition of the
- * module, so the first that has one gives it. `null` while the module has no definition (nothing
- * of its own hides a shared one, and the query lists every one); empty while none of its
- * definitions has an answer (nothing says what the module sees).
- */
-function sharedDefinitionsSeen(
-  context: ContentsContext,
-  all: readonly SymbolInfo[] = context.symbols.allSymbols(),
-): ReadonlySet<string> | null {
-  const active = context.activeModuleId();
-  let defined = false;
-  for (const symbol of all) {
-    if (symbol.module !== active || !DEFINITION_KINDS.has(symbol.kind)) {
-      continue;
-    }
-    defined = true;
-    const answer = context.symbols.symbolsAt(symbol.declBlock, null);
-    if (answer !== null) {
-      return new Set(
-        answer.flatMap((seen) => (seen.module !== active && seen.shared === true ? [seen.id] : [])),
-      );
-    }
-  }
-  return defined ? new Set() : null;
-}
-
-/** Whether `symbol` is another module's shared definition that the module shown sees. */
-function seenShared(symbol: SymbolInfo, seen: ReadonlySet<string> | null): boolean {
-  return symbol.shared === true && (seen === null || seen.has(symbol.id));
-}
-
 /**
  * The functions *Your functions* lists for the module shown, in groups: the module's own, then for
  * each other module in document order the functions it shares (ADR-0019, w3-modules.md §1.2) that
@@ -824,7 +786,7 @@ export function listedFunctionGroups(
   const modules = context.modules();
   const functions = all.filter((symbol): symbol is FunctionSymbol => symbol.kind === 'function');
   const own = functions.filter((fn) => fn.module === active);
-  const seen = sharedDefinitionsSeen(context, all);
+  const seen = sharedDefinitionsSeen(context.symbols, active, all);
   const first = own.slice(0, MAX_LISTED_FUNCTIONS);
   const groups: { module: ModuleInfo; functions: FunctionSymbol[] }[] = [
     {
@@ -906,7 +868,8 @@ type StructSymbol = Extract<SymbolInfo, { kind: 'struct' }>;
  * functions* lists functions: a definition of the module hides another module's shared one only
  * with its name in the same namespaces, §2.1, 06 §6.14.7), by name. A struct another module does
  * not share is `B2C-E0206` where it is named, so it is not offered. Groups without a struct are
- * left out.
+ * left out. These are the structs *new … with*'s menu lists (the symbol service's `userTypes`,
+ * ../services/symbols.ts, which takes the shared ones by the same answer).
  */
 export function listedStructGroups(
   context: ContentsContext,
@@ -914,7 +877,7 @@ export function listedStructGroups(
 ): { readonly module: ModuleInfo; readonly structs: readonly StructSymbol[] }[] {
   const active = context.activeModuleId();
   const modules = context.modules();
-  const seen = sharedDefinitionsSeen(context, all);
+  const seen = sharedDefinitionsSeen(context.symbols, active, all);
   const structs = all.filter((symbol): symbol is StructSymbol => symbol.kind === 'struct');
   const groups: { module: ModuleInfo; structs: StructSymbol[] }[] = [];
   const own = structs.filter((struct) => struct.module === active).sort(bySymbolOrder);
@@ -1057,7 +1020,7 @@ export function dynamicContentsKey(context: ContentsContext): string {
   }
   // Which shared definitions the module sees changes also when a definition moves into or out of
   // a namespace, which changes no symbol's record.
-  const seen = sharedDefinitionsSeen(context);
+  const seen = sharedDefinitionsSeen(context.symbols, active);
   const mode = contextMode(context);
   return JSON.stringify([
     mode === null ? null : modeKey(mode),

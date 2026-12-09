@@ -14,6 +14,7 @@ import studentRecordsText from '../../../../../examples/student_records.b2c?raw'
 import { setCore } from '../../app/core';
 import type { ChoiceOptions, DialogService } from '../../app/dialogs';
 import { resetAppStore, useAppStore } from '../../app/store';
+import { createSymbolServices } from '../services';
 import {
   MAKE_VARIABLE_BUTTON,
   functionsContents,
@@ -201,6 +202,21 @@ function sharedNamesText(own: string | null, shared: string | null): string {
       },
     ],
   });
+}
+
+/**
+ * The IDs of the structs and enums the type fields' menus and the type picker list on the canvas
+ * of `context` (the symbol service's `userTypes`), over the store's latest analysis.
+ */
+function typeMenuIds(context: ContentsContext): string[] {
+  const { symbols } = createSymbolServices({
+    core: () => theCore(),
+    preview: () => useAppStore.getState().analysis.preview,
+    scope: () => useAppStore.getState().analysis.scope,
+    workspace: context.workspace,
+    activeModule: () => context.activeModuleId(),
+  });
+  return (symbols.userTypes?.() ?? []).map((symbol) => symbol.id);
 }
 
 function blocksOf(items: readonly Blockly.utils.toolbox.FlyoutItemInfo[]): B2cBlockInfo[] {
@@ -392,6 +408,8 @@ describe.skipIf(core === null)('the toolbox with the compiler core', { timeout: 
           ),
         )
         .toEqual([['mod_main', ['m_Box']], ...(listed ? [['mod_utils', ['u_Box']]] : [])]);
+      // The type fields' menus and the type picker list the structs as new … with does.
+      expect.soft(typeMenuIds(context)).toEqual(['m_Box', ...(listed ? ['u_Box'] : [])]);
       // The toolbox lists what a call or a new … with on main's canvas may name there.
       const visible = new Set(
         theCore()
@@ -402,6 +420,16 @@ describe.skipIf(core === null)('the toolbox with the compiler core', { timeout: 
       expect([visible.has('m_count'), visible.has('m_Box')]).toEqual([true, true]);
     },
   );
+
+  it('lists a shared geo::Box in the type menus only while the own Box is out of geo', () => {
+    const shown = headlessContext(sharedNamesText('geo', 'geo'));
+    expect(typeMenuIds(shown)).toEqual(['m_Box']);
+    // The own Box moved out of geo (its record unchanged): the next menu lists the shared one.
+    analyse(theCore(), loadDocument(theCore(), sharedNamesText(null, 'geo')));
+    expect(typeMenuIds(shown)).toEqual(['m_Box', 'u_Box']);
+    analyse(theCore(), loadDocument(theCore(), sharedNamesText('geo', 'geo')));
+    expect(typeMenuIds(shown)).toEqual(['m_Box']);
+  });
 
   it('shows the void function of exit_code.b2c as a statement', async () => {
     const items = blocksOf(functionsContents(headlessContext(exitCodeText)));

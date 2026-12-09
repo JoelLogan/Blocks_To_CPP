@@ -518,7 +518,7 @@ describe('the structs and enums the type fields list', () => {
     expect(symbols.userTypes?.()).toEqual([]);
   });
 
-  it('add those the other modules share, unless an own type has the name (w3-modules.md §2.1)', () => {
+  it('add the other modules’ shared ones the scope query lists (w3-modules.md §2.1)', () => {
     const own = symbol('s_point_a', 'Point', {
       kind: 'struct',
       module: 'mod_a',
@@ -542,17 +542,137 @@ describe('the structs and enums the type fields list', () => {
       declBlock: 'st_h',
     });
     const names: Record<string, string> = { mod_a: 'main', mod_b: 'records' };
+    // The core's answer at own's definition: both at global scope, so own hides the shared Point.
+    const symbolsInScope = vi.fn((blockId: string) => (blockId === 'st_a' ? [grade, own] : null));
     const { symbols } = createSymbolServices({
-      core: () => null,
+      core: () => ({ symbolsInScope }) as unknown as CoreWasm,
       preview: () => ({ ...previewFixture(), symbols: [sharedPoint, grade, hidden, own] }),
       workspace: headlessWorkspace(),
       activeModule: () => 'mod_a',
       moduleName: (id) => names[id] ?? null,
     });
     expect(symbols.userTypes?.()).toEqual([own, grade]);
+    expect(symbolsInScope).toHaveBeenCalledWith('st_a', null);
     // The type picker heads another module's types with its name, not the module shown's.
     expect(symbols.otherModuleName?.('mod_b')).toBe('records');
     expect(symbols.otherModuleName?.('mod_a')).toBeNull();
+  });
+
+  describe('beside an own type with the name of a shared one (06 §6.14.7)', () => {
+    const ownBox = symbol('m_Box', 'Box', { kind: 'struct', module: 'mod_a', declBlock: 'm_box' });
+    const sharedBox = symbol('u_Box', 'Box', {
+      kind: 'struct',
+      module: 'mod_b',
+      declBlock: 'u_box',
+      shared: true,
+    });
+    const sharedLevel = symbol('u_Level', 'Level', {
+      kind: 'enum',
+      module: 'mod_b',
+      declBlock: 'u_level',
+      shared: true,
+    });
+    const namespace = symbol('m_ns', 'geo', {
+      kind: 'namespace',
+      module: 'mod_a',
+      declBlock: 'm_ns',
+    });
+
+    /** Symbol services over a fake core that answers `answer()` at module mod_a's definitions. */
+    function services(
+      preview: () => PreviewResult | null,
+      answer: () => readonly SymbolInfo[] | null,
+      shown: () => string | null = () => 'mod_a',
+    ) {
+      const symbolsInScope = vi.fn((blockId: string, input: string | null) =>
+        input === null && (blockId === 'm_box' || blockId === 'm_ns') ? answer() : null,
+      );
+      const { symbols } = createSymbolServices({
+        core: () => ({ symbolsInScope }) as unknown as CoreWasm,
+        preview,
+        workspace: headlessWorkspace(),
+        activeModule: shown,
+      });
+      return { symbols, symbolsInScope };
+    }
+
+    it('lists a shared geo::Box beside an own ::Box, as the scope query does', () => {
+      const preview = { ...previewFixture(), symbols: [ownBox, sharedBox, sharedLevel] };
+      const { symbols } = services(
+        () => preview,
+        () => [ownBox, sharedBox, sharedLevel],
+      );
+      expect(symbols.userTypes?.()).toEqual([ownBox, sharedBox, sharedLevel]);
+    });
+
+    it('lists only the own geo::Box beside a shared geo::Box', () => {
+      const preview = {
+        ...previewFixture(),
+        symbols: [namespace, ownBox, sharedBox, sharedLevel],
+      };
+      const { symbols } = services(
+        () => preview,
+        () => [ownBox, sharedLevel, namespace],
+      );
+      expect(symbols.userTypes?.()).toEqual([ownBox, sharedLevel]);
+    });
+
+    it('follow a definition moved into or out of a namespace (no symbol record changes)', () => {
+      // Own Box first at global scope, then moved into geo (where the shared Box is), then back.
+      let current: PreviewResult = { ...previewFixture(), symbols: [ownBox, sharedBox] };
+      let seen: readonly SymbolInfo[] = [ownBox, sharedBox];
+      const { symbols } = services(
+        () => current,
+        () => seen,
+      );
+      expect(symbols.userTypes?.()).toEqual([ownBox, sharedBox]);
+      current = { ...previewFixture(), symbols: [namespace, ownBox, sharedBox] };
+      seen = [ownBox, namespace];
+      expect(symbols.userTypes?.()).toEqual([ownBox]);
+      current = { ...previewFixture(), symbols: [ownBox, sharedBox] };
+      seen = [ownBox, sharedBox];
+      expect(symbols.userTypes?.()).toEqual([ownBox, sharedBox]);
+    });
+
+    it('list nothing without a preview, every shared one in a module with no definition', () => {
+      let current: PreviewResult | null = null;
+      let shown: string | null = 'mod_a';
+      const { symbols, symbolsInScope } = services(
+        () => current,
+        () => [ownBox],
+        () => shown,
+      );
+      expect(symbols.userTypes?.()).toEqual([]);
+      // Module mod_c has no definition: nothing of its own hides a shared one.
+      current = { ...previewFixture(), symbols: [ownBox, sharedBox, sharedLevel] };
+      shown = 'mod_c';
+      expect(symbols.userTypes?.()).toEqual([sharedBox, sharedLevel]);
+      // No module shown: the same.
+      shown = null;
+      expect(symbols.userTypes?.()).toEqual([sharedBox, sharedLevel]);
+      // Neither asks the scope query.
+      expect(symbolsInScope).not.toHaveBeenCalled();
+    });
+
+    it('list no shared one while no definition of the module shown has an answer', () => {
+      const preview = { ...previewFixture(), symbols: [ownBox, sharedBox, sharedLevel] };
+      const { symbols, symbolsInScope } = services(
+        () => preview,
+        () => null,
+      );
+      expect(symbols.userTypes?.()).toEqual([ownBox]);
+      expect(symbolsInScope).toHaveBeenCalledWith('m_box', null);
+    });
+
+    it('ask nothing of the scope query when no other module shares a type', () => {
+      const preview = { ...previewFixture(), symbols: [ownBox] };
+      const { symbols, symbolsInScope } = services(
+        () => preview,
+        () => [ownBox],
+      );
+      expect(symbols.userTypes?.()).toEqual([ownBox]);
+      expect(symbolsInScope).not.toHaveBeenCalled();
+    });
   });
 });
 
