@@ -201,13 +201,12 @@ build needs.
   serde_json, but IPC requests are decoded as `serde_json::Value`, so a hostile project could crash
   the app (an abort, not memory corruption). In 0649 a `RawValue` deserialized from a `Map` can hold
   more than one JSON value; our code never uses `RawValue`. The fix, 1.0.157, was published on
-  2026-12-07, so the 7-day rule holds it until 2026-12-14. Until then `deny.toml` and
-  `osv-scanner.toml` track both (the OSV entries expire on 2026-12-21), no release is made, and the
-  update is a dated follow-up in `docs/plans/next-steps.md`.
+  2026-12-07, so the 7-day rule held it until 2026-12-14, and `deny.toml` and `osv-scanner.toml`
+  tracked both until then. On 2026-12-14 `Cargo.lock` and `fuzz/Cargo.lock` moved to 1.0.157 and
+  the entries went.
 - **`serde_json` 1.0.154 and RUSTSEC-2026-0659** (published 2026-12-08): deserializing JSON text
   straight into a map with `bool` keys can build an error message that is not valid UTF-8. Our code
-  has no such map. 1.0.156 fixes it, so it goes with the two advisories above when
-  `serde_json` moves to 1.0.157.
+  has no such map. 1.0.156 fixes it; it went with the two advisories above on 2026-12-14.
 - **`serde` 1.0.229 and its yank** (2026-12-08): `serde`, `serde_core` and `serde_derive` 1.0.229
   were yanked, with no message, when 1.0.230 was published. The whole workspace checks with 1.0.230
   (all targets and features). The 7-day rule holds 1.0.230 until 2026-12-15; until then

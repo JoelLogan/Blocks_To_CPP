@@ -9,24 +9,6 @@ version = 2
 yanked = "deny"
 unmaintained = "workspace"
 ignore = [
-  # serde_json 1.0.154 (RUSTSEC-2026-0649, RUSTSEC-2026-0650, published
-  # 2026-12-07): both need the `raw_value` feature, which Tauri enables in
-  # the desktop build. 0650: a value hidden behind the private RawValue key
-  # escapes the 128-level nesting limit, so a hostile project could crash
-  # the app through an IPC request (decoded as a `Value`); the project
-  # parser (b2c-model's own) is not affected. 0649: a RawValue taken from a
-  # `Map`, which no crate here does in our code. The fix, 1.0.157, was
-  # published on 2026-12-07, so the 7-day release age holds it until
-  # 2026-12-14: update then and remove both entries (dated follow-up in
-  # docs/plans/next-steps.md). No release is made before then.
-  { id = "RUSTSEC-2026-0649", reason = "RawValue from a Map; our code never does it. serde_json 1.0.157 is held by the 7-day release age until 2026-12-14." },
-  { id = "RUSTSEC-2026-0650", reason = "Nesting limit bypass through the private RawValue key (raw_value, enabled by Tauri): a hostile project could crash the app. serde_json 1.0.157 is held by the 7-day release age until 2026-12-14; no release before then." },
-  # serde_json 1.0.154 (RUSTSEC-2026-0659, published 2026-12-08): an error
-  # message can hold invalid UTF-8 (undefined behaviour) when JSON text is
-  # deserialized straight into a map with `bool` keys. Our code has no such
-  # map (checked 2026-12-09). Fixed in 1.0.156; goes with the two
-  # entries above when serde_json moves to 1.0.157.
-  { id = "RUSTSEC-2026-0659", reason = "Only maps with bool keys deserialized from JSON text, which our code has none of. Fixed by serde_json 1.0.157, held by the 7-day release age until 2026-12-14." },
   # serde, serde_core and serde_derive 1.0.229 were yanked on 2026-12-08,
   # when 1.0.230 was published, with no yank message. The whole workspace
   # (all targets and features) checks with 1.0.230 (checked 2026-12-09).

@@ -795,6 +795,10 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   `Cargo.lock`, for RUSTSEC-2026-0592 (`Url::origin()` overflows the stack on
   deeply nested `blob:` URLs). `url` comes in through Tauri, `reqwest` and
   `schemars`. The update keeps `cargo deny` and OSV-Scanner clean.
+- Dependencies on 2026-12-14: `serde_json` 1.0.157 in `Cargo.lock` and
+  `fuzz/Cargo.lock` fixes RUSTSEC-2026-0649, RUSTSEC-2026-0650 and
+  RUSTSEC-2026-0659, so `deny.toml` and `osv-scanner.toml` no longer list
+  them.
 - Dependencies on 2026-12-09: `pin-project-lite` 0.2.19 in `Cargo.lock`, so
   `deny.toml` no longer ignores the yanked 0.2.17. RUSTSEC-2026-0659 in
   `serde_json` 1.0.154 (maps with `bool` keys, which our code has none of)
