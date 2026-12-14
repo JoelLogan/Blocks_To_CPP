@@ -678,6 +678,12 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   include never reaches a header, so it cannot make two headers include
   each other. A test builds and runs a project of four modules that uses it
   under C++17 and C++20. The block catalog has 91 blocks.
+- Reported benchmarks `webview.copy-1000.max-task`,
+  `webview.paste-1000.max-task` and `webview.duplicate-1000.max-task`: the
+  longest main-thread task of `Ctrl+C`, `Ctrl+V` and `Ctrl+D` on a 20-block
+  stack at 1,000 blocks with the preview worker on, against N12's 100 ms.
+  Locally a copy takes about 45 ms; a paste or a duplicate about 1.2 s,
+  most of it Blockly re-rendering `main`'s statement list.
 
 ### Changed
 
