@@ -159,7 +159,7 @@ In "From the W4 and W5 merges", E's `'none'` is W3-4. M3-4 was done later (see b
 |---|---|---|---|---|
 | W5P-1 (§11.3) | The hold ends with a `release()` call from the session | No `release()`; the pipeline re-checks `isBusy()` every animation frame | No call needed from the session (simplicity) | **Weak, S**; Reworked (`f6c2360`) |
 | W5P-2 (§11.5) | The worker flag is removed | It is inverted and kept as an off switch (`B2C_PREVIEW_WORKER=0`) | A/B and developer measurements | **Weak, S**; Reworked (`bcc3340`) |
-| W5P-3 (§10.2, §14; w5-worker item 8) | Clipboard arguments (worker.md §5) and the `webview.copy/paste/duplicate-1000.max-task` benchmarks (N12, 100 ms) | Neither built. A copy, paste or duplicate costs one main-thread analysis while the worker previews; the condition was never measured. | Wait for the measurement (cost) | **Weak, M** |
+| W5P-3 (§10.2, §14; w5-worker item 8) | Clipboard arguments (worker.md §5) and the `webview.copy/paste/duplicate-1000.max-task` benchmarks (N12, 100 ms) | Neither built. A copy, paste or duplicate costs one main-thread analysis while the worker previews; the condition was never measured. | Wait for the measurement (cost) | **Weak, M**; benchmarks added (R10, `4bbbe4a`) |
 | W5P-4 (§14) | `webview.preview-1000.p95` is redefined as the `b2c:preview` span, plus a new `update-p95` metric | The old metric is kept, and spans give `update()` | Nightly compares like with like | **Weak, S** |
 | W5P-5 (§14) | E2E additions of worker.md §2.5 | The package's worker test checks each example's golden C++; no new E2E flow | Coverage judged equivalent | **Weak, S**; Reworked (`2c43a3b`) |
 

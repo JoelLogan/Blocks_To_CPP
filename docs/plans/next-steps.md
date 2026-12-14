@@ -681,6 +681,20 @@ agent and a review):
      from the scope query's answer as R8b's lists do, with R8b's helpers
      moved to `editor/toolbox/scope.ts`, and no change to `SymbolInfo` or
      the IPC types.
+   - **R10, the clipboard benchmarks** (W5P-3's first half; R11 adds the
+     clipboard arguments of worker.md §5): `webview.copy-1000.max-task`,
+     `webview.paste-1000.max-task` and `webview.duplicate-1000.max-task` in
+     `apps/desktop/e2e/bench/`, with the worker on, against N12's 100 ms.
+     _Done on 2026-12-14_ (`4bbbe4a`): `Ctrl+C`, `Ctrl+V` and `Ctrl+D` on a
+     20-block stack at the end of `main` in a 1,000-block module, C++ panel
+     folded, reported and not gated, in the nightly job. This container
+     (4 cores, Intel Xeon at 2.10 GHz, E2E debug build, xvfb), medians of
+     10 in three runs: copy 47.5, 44 and 47.5 ms; paste 1,371.5, 1,522.5
+     and 1,235 ms; duplicate 1,240.5, 1,561.5 and 1,164 ms. The paste and
+     the duplicate are over 100 ms mostly by Blockly re-rendering `main`'s
+     statement list (inserting the same stack through the test hook has a
+     longest task of 1.1–1.2 s, its insertion about 90 ms), which the
+     clipboard arguments do not change.
 
 4. **A saving pass on the WebAssembly core** (owner decision of
    2026-11-24, with the budget raised to 2,100,000 bytes): measure what
