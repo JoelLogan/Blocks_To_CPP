@@ -1,8 +1,9 @@
 /**
  * The webview benchmarks' interactions with the editor, timed inside the page (bench/page.ts):
  * an edit made through the test hook (its preview, and everything it starts until the page is
- * quiet again) and a click on a block with real pointer input (the longest task it causes). The
- * preview, selection and guessing-game benchmarks use them. Each also gives the app's User Timing
+ * quiet again), a click on a block with real pointer input and a keyboard shortcut with real key
+ * input (the longest task each causes). The preview, selection, guessing-game and clipboard
+ * benchmarks use them. Each also gives the app's User Timing
  * spans of the interaction (src/lib/timing.ts), which the benchmarks report next to their metrics
  * to say where the time went; an app without them gives none. A click is checked to have rebuilt
  * the toolbox for the block it selected, so a sample never lacks that work.
@@ -287,28 +288,36 @@ export interface TimedClick {
   readonly spans: SpanTimes;
 }
 
-/** What a click measured, from {@link TASKS_SETTLE_SCRIPT}'s result; throws when it failed. */
-export function clickMeasurement(id: string, result: unknown): TimedClick {
+/**
+ * What a press measured (`what`: `the click on block b9`, `Ctrl+V on block c0`), from
+ * {@link TASKS_SETTLE_SCRIPT}'s result; throws when it failed.
+ */
+export function pressMeasurement(what: string, result: unknown): TimedClick {
   if (typeof result !== 'object' || result === null || !('kind' in result)) {
     throw new Error('The task recorder returned something unexpected');
   }
-  const click = result as ClickResult;
-  switch (click.kind) {
+  const press = result as ClickResult;
+  switch (press.kind) {
     case 'settled':
       return {
-        longestMs: longestAfterPress(click)?.ms ?? 0,
-        respondMs: Math.max(0, click.settled - click.pressed),
-        spans: spanTimes(click.spans, click.pressed),
+        longestMs: longestAfterPress(press)?.ms ?? 0,
+        respondMs: Math.max(0, press.settled - press.pressed),
+        spans: spanTimes(press.spans, press.pressed),
       };
     case 'no-press':
-      throw new Error(`The click on block ${id} never reached the page`);
+      throw new Error(`${what.charAt(0).toUpperCase()}${what.slice(1)} never reached the page`);
     case 'busy':
       throw new Error(
-        `The page was still busy ${String(INTERACTION_TIMEOUT_MS / 1000)} s after the click on block ${id}`,
+        `The page was still busy ${String(INTERACTION_TIMEOUT_MS / 1000)} s after ${what}`,
       );
     case 'error':
-      throw new Error(`Timing the click on block ${id} failed: ${click.message}`);
+      throw new Error(`Timing ${what} failed: ${press.message}`);
   }
+}
+
+/** What a click measured, from {@link TASKS_SETTLE_SCRIPT}'s result; throws when it failed. */
+export function clickMeasurement(id: string, result: unknown): TimedClick {
+  return pressMeasurement(`the click on block ${id}`, result);
 }
 
 /**
@@ -352,6 +361,37 @@ export async function timedClick(app: App, target: ClickTarget): Promise<TimedCl
     );
   }
   return timed;
+}
+
+/**
+ * Presses `Ctrl+<key>` (a keyboard shortcut of the focused block, `c` for Ctrl+C) and times what
+ * it starts, as {@link timedClick} times a click: from the key's press until the page has run no
+ * long task for {@link SETTLE_MS} (bench/page.ts `TASKS_START_SCRIPT`, which takes the key's
+ * press, not Ctrl's, as the start). The page must have settled before; `what` names the press in
+ * errors (`Ctrl+C on block c0`).
+ */
+export async function timedShortcut(app: App, key: string, what: string): Promise<TimedClick> {
+  const started: unknown = await app.driver.executeScript(
+    TASKS_START_SCRIPT,
+    TASKS_KEY,
+    LONG_TASK_MS,
+  );
+  if (started !== true) {
+    throw new Error('A task recorder was already running in the page');
+  }
+  await app.driver
+    .actions({ async: true })
+    .keyDown(Key.CONTROL)
+    .sendKeys(key)
+    .keyUp(Key.CONTROL)
+    .perform();
+  const result: unknown = await app.driver.executeAsyncScript(
+    TASKS_SETTLE_SCRIPT,
+    TASKS_KEY,
+    SETTLE_MS,
+    INTERACTION_TIMEOUT_MS,
+  );
+  return pressMeasurement(what, result);
 }
 
 /** The console's state line, and what it says once a program has ended (panels/console/header.ts). */

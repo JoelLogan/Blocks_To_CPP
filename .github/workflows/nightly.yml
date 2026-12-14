@@ -16,7 +16,8 @@
 # - bench: the benchmarks (docs/spec/09-quality-and-delivery.md §9.2): criterion on the native
 #   pipeline and, through the E2E harness, cold start, the preview and edits at 1,000 blocks,
 #   selecting blocks at 1,000 blocks, the guessing game's selections and edits, a program's
-#   output in the console, and dragging in a 5,000-block workspace. tools/bench-compare.py
+#   output in the console, dragging in a 5,000-block workspace, and copy, paste and duplicate at
+#   1,000 blocks (reported against N12's 100 ms, not gated). tools/bench-compare.py
 #   compares each metric's median (for webview.edit-1000.p95-all and
 #   webview.drag-5000.frame-p95-all, the p95 of all the run's edits or frame times) with the
 #   baseline (the last 5 scheduled runs on this system, kept in the Actions cache). A
@@ -976,7 +977,8 @@ jobs:
 
       # Cold start (10 launches), the preview and edits at 1,000 blocks, selecting at 1,000 blocks,
       # the guessing game, a program's 200,000 lines in the console (it runs programs, so the job
-      # has g++) and dragging at 5,000 blocks, one results file per metric in B2C_BENCH_OUT.
+      # has g++), dragging at 5,000 blocks and copy, paste and duplicate at 1,000 blocks, one
+      # results file per metric in B2C_BENCH_OUT.
       - name: Run the webview benchmarks (Linux)
         if: runner.os == 'Linux'
         id: webview-linux

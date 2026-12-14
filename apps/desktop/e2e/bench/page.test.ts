@@ -361,14 +361,14 @@ function clickPage(loop: FakeLoop, observers?: FakeObservers) {
     querySelector: (selector: string) =>
       selector === STATE_SELECTOR ? { textContent: stateLine.text } : null,
   };
-  const listeners = new Map<string, Set<() => void>>();
+  const listeners = new Map<string, Set<(event?: { key: string }) => void>>();
   const window: Record<string, unknown> = {
-    addEventListener: (type: string, listener: () => void) => {
+    addEventListener: (type: string, listener: (event?: { key: string }) => void) => {
       const set = listeners.get(type) ?? new Set();
       set.add(listener);
       listeners.set(type, set);
     },
-    removeEventListener: (type: string, listener: () => void) => {
+    removeEventListener: (type: string, listener: (event?: { key: string }) => void) => {
       listeners.get(type)?.delete(listener);
     },
   };
@@ -382,6 +382,15 @@ function clickPage(loop: FakeLoop, observers?: FakeObservers) {
     loop.post(() => {
       for (const listener of listeners.get('pointerdown') ?? []) {
         listener();
+      }
+      loop.now += ms;
+    }, delay);
+  };
+  /** A key pressed at `delay` (`Control`, `c`, …) whose handling takes `ms`. */
+  const key = (name: string, delay: number, ms: number) => {
+    loop.post(() => {
+      for (const listener of listeners.get('keydown') ?? []) {
+        listener({ key: name });
       }
       loop.now += ms;
     }, delay);
@@ -408,6 +417,7 @@ function clickPage(loop: FakeLoop, observers?: FakeObservers) {
     window,
     listeners,
     press,
+    key,
     settle,
     showState,
     startRecorder: () => start(TASKS_START_SCRIPT, globals, [TASKS_KEY, 4]),
@@ -476,10 +486,31 @@ describe('TASKS_START_SCRIPT and TASKS_SETTLE_SCRIPT', () => {
     ).toBeGreaterThanOrEqual(220);
   });
 
+  it('time a keyboard shortcut from its key, not from a modifier pressed before it', () => {
+    const loop = new FakeLoop();
+    const page = clickPage(loop);
+    page.startRecorder();
+    page.key('Control', 100, 1); // Ctrl goes down first: not the shortcut yet
+    loop.busy(30, 150); // before the key: not the shortcut's
+    page.key('v', 300, 90); // the paste, in the key's own task
+    loop.busy(40, 500); // the preview it starts
+    const result = page.settle(300, 10_000);
+    expect(result?.kind).toBe('settled');
+    if (result?.kind !== 'settled') {
+      return;
+    }
+    expect(result.pressed).toBeGreaterThanOrEqual(300);
+    expect(result.pressed).toBeLessThan(302);
+    expect(longestAfterPress(result)?.ms).toBeGreaterThanOrEqual(90);
+    expect(longestAfterPress(result)?.ms).toBeLessThan(91);
+    expect(page.listeners.get('keydown')?.size).toBe(0);
+  });
+
   it('says when no press came, or the page never settled', () => {
     const quiet = new FakeLoop();
     const none = clickPage(quiet);
     none.startRecorder();
+    none.key('Shift', 50, 1); // a modifier alone is no press
     expect(none.settle(100, 500)).toEqual({ kind: 'no-press' });
 
     const busy = new FakeLoop();
