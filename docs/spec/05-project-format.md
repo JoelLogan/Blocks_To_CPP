@@ -443,7 +443,7 @@ with a size limit (at most *limit + 1* bytes, so an oversized file is rejected
 without being loaded), is validated strictly, and is written atomically
 (§5.10) with owner-only permissions. Only the backend reads or writes them;
 nothing in them ever comes from, or goes into, a project file. The shapes
-below are the M2 versions (`libraries.json` comes with library profiles in
+below are the M3 versions (`libraries.json` comes with library profiles in
 M4).
 
 **`settings.json`** (read limit 1 MiB):
@@ -457,7 +457,9 @@ M4).
   "console": { "scrollbackLines": 10000 },
   "toolchain": { "selectedId": null },
   "newProject": { "standard": "c++20" },
-  "buildCache": { "maxBytes": 2147483648 }
+  "buildCache": { "maxBytes": 2147483648 },
+  "appearance": { "theme": "system" },
+  "editor": { "blockLabels": "friendly", "showAdvanced": false }
 }
 ```
 
@@ -465,10 +467,14 @@ M4).
 | --- | --- | --- |
 | `codeStyle.indentWidth` | `2` or `4` | `4` |
 | `run.onErrors` | `disableRun` or `showProblems` ([04 §4.4](04-user-interface.md#44-diagnostics-ux)) | `disableRun` |
+| `run.externalTerminal` | `true` or `false`: programs run in a terminal window of their own ([07 §7.6.2](07-toolchain-build-run.md#762-spawning)) | `false` |
 | `console.scrollbackLines` | 1,000–100,000 | 10,000 |
 | `toolchain.selectedId` | `null` or a toolchain ID (`tc_` + 16 hex digits) | `null` |
 | `newProject.standard` | `c++17`, `c++20`, `c++23` or `c++26` | `c++20` |
 | `buildCache.maxBytes` | 256 MiB to 1 TiB | 2 GiB |
+| `appearance.theme` | `system`, `light` or `dark` ([04 §4.8](04-user-interface.md#48-accessibility)) | `system` |
+| `editor.blockLabels` | `friendly` or `cpp` ([03 §3.5.2](03-block-language.md#352-friendly-and-c-display-modes)) | `friendly` |
+| `editor.showAdvanced` | `true` or `false` ([04 §4.2](04-user-interface.md#42-toolbox)) | `false` |
 | `ui.layout.toolboxWidth` | 160–1,200 (CSS pixels) | absent |
 | `ui.layout.rightDockWidth` | 200–960 | absent |
 | `ui.layout.bottomDockHeight` | 96–720 | absent |
@@ -484,10 +490,16 @@ M4).
 * `settings_get` returns the full settings with defaults filled in, plus the
   notices (`{ key, reason }`, with `reason` one of `invalidValue`,
   `corruptFile`, `newerVersion`). `settings_update` accepts only `codeStyle`,
-  `run`, `console` and `ui`, each partial (`ui` takes a partial `layout`),
-  and rejects any other key. Only `toolchain_select` changes
+  `run`, `console`, `appearance`, `editor` and `ui`, each partial (`ui`
+  takes a partial `layout`), and rejects any other key. Only `toolchain_select` changes
   `toolchain.selectedId`. Updates are serialised and return the full new
   settings.
+* `run.externalTerminal` (M3) is written only while it is `true`, so a file
+  that never used it stays as it was.
+* `appearance` and `editor` (M3) are always written, with their defaults
+  until the user changes them on the settings page
+  ([04 §4.12](04-user-interface.md#412-settings-page)); `editor` holds
+  expert mode's two settings.
 * `ui.layout` is the editor's layout as the user last left it
   ([04 §4.1](04-user-interface.md#41-main-window-layout)): the width of the
   toolbox's flyout, the docks' sizes and whether each dock is hidden. A key

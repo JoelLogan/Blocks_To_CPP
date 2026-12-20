@@ -231,13 +231,34 @@
   Blockly's events off. A block taken out of the flyout gets IDs of its
   own, for itself and every block and shadow in it.
 * **Beginner / Advanced.** Advanced categories and rarely used blocks are
-  hidden until *Show advanced blocks* is enabled (per project, defaulting to
-  the user preference). The gating service that decides this also filters
-  dropdown options: its first gated options are *change*'s bitwise forms,
-  which its menu lists only with *Show advanced blocks* (and always the
-  option a block already has).
+  hidden until *Show advanced blocks* is on: the machine setting on the
+  Settings page (§4.12) or the project's `options.showAdvanced`
+  ([05 §5.3](05-project-format.md#53-top-level-structure)) turns it on. The
+  gating service that decides this also hides what the project's C++
+  standard or the selected toolchain cannot compile: a category, block,
+  dropdown option or type whose catalog `requires` names a newer standard,
+  or a capability the toolchain was probed not to have
+  ([06 §6.10](06-compiler-pipeline.md#610-includes-and-support-helpers)).
+  Something with a fallback, which the generator writes in an older form,
+  is never hidden for the standard or the toolchain, and while no toolchain
+  is known nothing is hidden for it. A change of mode, standard or toolchain rebuilds the toolbox once,
+  outside a drag. Its first gated options are *change*'s bitwise forms,
+  which its menu lists only with *Show advanced blocks*. Gating decides only
+  what is offered: a block or option already in a project is kept, shown and
+  generated as it is, and the build reports what the standard or the
+  compiler cannot do (`E0703`).
 * Toolbox search filters the flyout live (the same fuzzy index as Quick
-  Insert).
+  Insert). **In M3** (wave W4) `Ctrl+F` on the canvas, or *Search blocks…*
+  in its menu, opens a search field (*Search blocks*) over the top of the
+  toolbox. Typing shows one category, *Search results*, with the matching
+  blocks best first (or *No block matches.*), taken from the toolbox's own
+  entries with their presets, so a result is dragged out as from its
+  category; Escape gives the categories back, and Down or Enter goes into
+  the results. The index holds every block the mode offers, with its
+  Friendly and C++ labels, its help text's first sentence, its category and
+  synonyms (`cout` finds *print*, `vector` the list blocks), and the
+  module's variables and functions; a whole word scores most, then a word
+  prefix, then the letters in order.
 * The categories, their order, icons, colours and entries come from
   `catalog/toolbox.toml` ([03 §3.11.1](03-block-language.md#3111-catalog-format)).
   Entries can carry **presets** that fill in values (a new `int` starting at
@@ -419,6 +440,22 @@ for a struct's or an enum's definition, and for other blocks the friendly
 label up to its first placeholder, with the current dropdown text filled in
 (*when program starts › repeat until › if*).
 
+**In M3** (wave W4) five codes have a quick fix, offered as a *Fix: …*
+button in the Problems panel's *Details* cell and in the block's context
+menu, only while its precondition holds (checked when offered and again
+when applied), applied as one undo step that selects the block it made:
+`B2C-E0201` *Create variable “score”* (an `int` *create* at the start of
+the body that holds every reference, when one body does), `B2C-E0410` *Add
+a “return” block at the end* (for a result type with a start value),
+`B2C-W0508` *Add cases for List, Quit* (up to the switch's 64 parts),
+`B2C-E0405` *Add “when program starts”* and `B2C-E0403` *Give back a
+value*. No fix deletes blocks. A g++ error labelled as a bug in Blocks2Cpp
+offers *Copy bug report…* in its row (not on a row from an older build),
+which opens a dialog with the report as it will be copied and an unticked
+*Include my blocks and the generated C++*; *Copy* puts it on the clipboard
+and nothing is sent anywhere
+([08 §8.11](08-security.md#811-privacy-and-logging)).
+
 **In M2:** *Learn more* is one button in the Problems panel that opens the
 published diagnostics reference in the web browser (`open_help_link`), and it
 says so: its tooltip and accessible description say that it opens the web
@@ -458,7 +495,14 @@ module.
   code 0)*, *Finished with exit code 3*, *Stopped*, *Crashed: the program
   tried to use memory it doesn't own (segmentation fault / access
   violation)*, …), elapsed time,
-  **■ Stop**, **⟲ Run again** and **Clear**. It also says *Running with IDE
+  **■ Stop**, **⟲ Run again** and **Clear**, and while a program runs with
+  its input open **End input**, which then reads *Input ended*: the
+  program's next read of its input gets the end of the input, as from a
+  file that has ended ([07 §7.6.5](07-toolchain-build-run.md#765-run-limits)).
+  In pipe mode, where the terminal cannot turn `Ctrl+D` into the end of the
+  input, `Ctrl+D` typed in the console does the same; in a pseudo-terminal
+  `Ctrl+D` (Linux) and `Ctrl+Z` then Enter (Windows) work as in a real
+  terminal. It also says *Running with IDE
   helpers* for IDE runs, and *process group only* when Linux cannot contain
   the program in a cgroup ([08 §8.14](08-security.md#814-residual-risks-accepted-documented-to-users)).
 * A program that reads an input file shows *Input from “answers.txt”* (the
@@ -471,12 +515,19 @@ module.
   and sets *Where programs run* (Settings) to *In the console*.
 * **▶ Run while a program is running** stops it (the header shows
   *Stopped*), builds if needed and runs again, exactly like ⟲ Run again.
-* **Run options** (persisted per project): command-line arguments (an argv
-  list editor, never a shell string), working directory (project folder or
-  sandbox folder), stdin from file, and *Run in external terminal*. **In M2**
-  there is no editor for them (M3): a program gets the arguments and the
-  working directory stored in the project, and a project that has never been
-  saved runs in its sandbox folder.
+* **Run options**: command-line arguments (an argv list editor, never a
+  shell string) and the working directory (the project's folder or a
+  sandbox folder), saved in the project; and, on this computer only, stdin
+  from a file and *Run in external terminal*. **In M3** (wave W3) they are
+  the *Run* section of the project settings page (§4.1): the arguments and
+  the working folder are saved with the project's other settings, and an
+  *On this computer* group, which applies at once and is never saved in the
+  project, shows the input file's name, *Choose an input file…* (a native
+  dialog) and *Type input in the console*, and *Run programs in a separate
+  terminal window* (the machine setting of §4.12). The input file is kept
+  for the project until the app ends, and only its name ever reaches the
+  page. A program with an input file always runs in the console. A project
+  that has never been saved runs in its sandbox folder.
 * Output is batched to at most 60 updates/s. Scrollback is capped (default
   10,000 lines; 1,000–100,000 in Settings). When the program writes faster
   than the console can show, older output is dropped and replaced by a
@@ -570,7 +621,8 @@ module.
   usual.
 * Default shortcuts: `F5` Run, `Shift+F5` Stop, `Ctrl+B` Build, `Ctrl+S` Save,
   `Ctrl+F` Find, `F12` Go to definition, `Shift+F12` Find references, `F2`
-  Rename. All are remappable.
+  Rename. All are remappable. **In M3** `Ctrl+F` on the canvas opens
+  toolbox search (§4.2) until Find lands in M5.
 
 **In M2:** keyboard navigation is the app's own editor plugin on Blockly 12's
 core focus manager, cursor and shortcut registry (the maintained
@@ -639,6 +691,11 @@ console and selected text.
   [the M2 accessibility checklist](../manual-tests/m2-accessibility.md). The
   High Contrast themes, the checked colour-blind-safe palette, UI scaling,
   24 px splitter targets and non-drag alternatives come in M5.
+* **In M3** (wave W4) the *Appearance* setting (§4.12) chooses *Follow the
+  system*, *Light* or *Dark*, and the whole window changes at once: the
+  app, the blocks and the console, which is light in the light theme and
+  keeps every text colour at a contrast of at least 4.5:1 in both. The
+  window's title bar follows the system.
 * **In M2** the app and the blocks follow the system's light or dark setting;
   the console is dark in both. Controls the webview draws itself, such as the
   Debug/Release drop-down, are styled explicitly, so their contrast holds in
@@ -670,9 +727,17 @@ console and selected text.
   request), and it never saves a project opened after it was asked for.
 * **Untrusted project.** The open flow shows the Restricted Mode banner
   ([08 §8.3](08-security.md#83-workspace-trust-and-restricted-mode)).
-* **Export.** *File → Export as C++ project…* writes `src/`,
-  `CMakeLists.txt`, `Makefile` and `README.md` to a chosen folder
-  ([06 §6.11](06-compiler-pipeline.md#611-export)).
+* **Export.** *Export as C++ project…* (in the ≡ menu) writes `src/`,
+  `CMakeLists.txt`, `Makefile`, `README.md` and `.b2c-export.json` into a
+  folder named after the project in a folder chosen in a native dialog
+  ([06 §6.11](06-compiler-pipeline.md#611-export)). When that folder holds
+  an earlier export of this project, a native dialog asks whether to
+  replace it (*Cancel* by default); *Replace* rewrites or removes only the
+  files the earlier export wrote and that are unchanged since, and keeps
+  every other file. A folder that holds anything else, or another
+  project's export, is refused before any question, and so is a define
+  that CMake or make cannot pass. Export writes only code, as the code
+  panel shows it, so it is allowed in Restricted Mode.
 
 **In M2:**
 
@@ -721,7 +786,7 @@ console and selected text.
   Settings page, in a *This project* section that says why the open project
   is trusted (its own record, its folder, or created here); it is offered
   only for a project's own record.
-* *Export* comes in M3.
+* *Export* came in M3 (wave W3).
 
 ## 4.11 Debugger (later phase)
 
@@ -742,8 +807,19 @@ The Settings page edits the machine settings
 once and applies to every project on this computer; nothing on the page is
 stored in a project.
 
+* **Appearance:** the colours, *Follow the system* (light or dark as the
+  computer is set, and changing when it does), *Light* or *Dark* (§4.8).
+* **Blocks:** the *Expert mode* switch, *Block labels* (*Friendly* or *C++*,
+  [03 §3.5.2](03-block-language.md#352-friendly-and-c-display-modes)) and
+  *Show advanced blocks* (§4.2). Blocks already in a project stay as they
+  are.
 * **Code style:** the indent width of the generated C++, 2 or 4 spaces (§4.3).
 * **Run on errors:** *Disable Run* or *Show problems* (§4.4).
+* **Where programs run** (M3): *In the console* or *In a separate terminal
+  window*, which opens a terminal window of its own for each run while the
+  Console tab says how it ended (§4.5,
+  [07 §7.6.2](07-toolchain-build-run.md#762-spawning)). A program that reads
+  its input from a file always runs in the console.
 * **Console:** the scrollback, 1,000 to 100,000 lines.
 * **Toolchain:** a link to the toolchain page (§4.6), where the default
   compiler is selected.

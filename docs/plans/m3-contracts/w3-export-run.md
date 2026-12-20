@@ -376,6 +376,10 @@ traps focus only while open and returns it.
   unit's pause), §7.6.5 (close-input), §7.9 (`--export --replace`).
 * `docs/reference/cli.md`: `generate --export --replace`.
 
+_Done on 2026-12-20_ (`de45a06`): 04 §4.5, §4.10 and §4.12, 05 §5.9, and
+07 §7.5.1, §7.6.1, §7.6.2, §7.6.3, §7.6.5 and §7.9; the others were done by
+W3's docs step ([next-steps §3.9](../next-steps.md#39-w3-done-and-what-remains)).
+
 ## 11. Needs from W2
 
 None so far. The dialog's _Textbook style_ switch (`options.usingNamespaceStd`,

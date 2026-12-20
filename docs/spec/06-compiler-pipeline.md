@@ -925,8 +925,9 @@ statement (with its comment lines and nested bodies) and expression has one.
   (`std::ranges::sort` or `std::sort`), *new … with* (designated
   initialisers or positional ones) and a comparable struct's operators.
   Every block W2 added has a form for both standards, so none reports
-  `E0703`; the editor's gating service hides what the standard or the
-  toolchain cannot compile from wave W4 on. Wave W4's *format … with* is
+  `E0703`. Since wave W4 the editor's gating service hides, from the same
+  catalog requirements, what the standard or the toolchain cannot compile
+  ([04 §4.2](04-user-interface.md#42-toolbox)). Wave W4's *format … with* is
   `std::format` under C++20 and the `b2c::format` helper under C++17
   ([03 §3.7.4](03-block-language.md#374-text)), chosen by the standard
   alone too, so it does not report `E0703` either; a C++20 project on a

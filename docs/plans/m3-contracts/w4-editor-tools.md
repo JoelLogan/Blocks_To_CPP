@@ -534,6 +534,9 @@ or reworked to the contract, with the rework's commit.
 * 08 §8.11: the bug report's contents and the tick.
 * 10 §10.1 M3: what landed.
 
+*Done on 2026-12-20* (`1801276`): every section above; 03 §3.7's advanced
+blocks were in the spec already.
+
 ## 10. Decisions for the owner
 
 | ID | Question | Recommendation |

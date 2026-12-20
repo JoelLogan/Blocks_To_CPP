@@ -740,7 +740,15 @@ agent and a review):
    the default branch, so it first runs after the merge into `main`.
 6. **The spec sections** still owed: worker.md §11 and 08 §8.8's
    `WORKER_CSP`, w4-appearance-expert.md §8, w4-editor-tools.md §9, and
-   w3-export-run.md §10 (listed in §3.9).
+   w3-export-run.md §10 (listed in §3.9). _Done on 2026-12-20_ (`c05b14f`,
+   `34c0644`, `1801276`, `de45a06`): the specification describes the
+   preview worker, Appearance and expert mode, the editor tools, and export,
+   run options and the runtime items as built, with R1 to R11. Not changed,
+   because what they describe is not built: 08 §8.13's nightly security
+   case for the worker (item 5) and 09 §9.2's Windows dark scenes. For the
+   owner: `tests/consistency.rs` does not check `WORKER_CSP` against
+   08 §8.8 (worker.md §8), and the project settings page has no control for
+   the project's `options.showAdvanced`, which the editor reads (W4A-2).
 7. **W6, the close-out** (§3.4).
 
 **For the owner:** W4A-4 (the title bar) and W4A-5 (the _View_ menu) from

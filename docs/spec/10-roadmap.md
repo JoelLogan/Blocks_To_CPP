@@ -281,7 +281,9 @@ the getting-started guide describe the polished editor.
   sub-namespaces done after wave W4, as W3's contract has them, and *use
   header of module* after them.)
 * The expert-mode switch (Q8): Friendly/C++ block labels and *Show advanced
-  blocks*. Toolbox search. A project settings dialog (standard, options,
+  blocks* (done in wave W4, on the Settings page,
+  [04 §4.12](04-user-interface.md#412-settings-page)). Toolbox search (done
+  in wave W4, [04 §4.2](04-user-interface.md#42-toolbox)). A project settings dialog (standard, options,
   build configurations, defines) and run options (arguments, working
   directory, stdin from a file, run in an external terminal).
 * Ending a program's input: in pipe mode, where Ctrl+D is an ordinary byte, a
@@ -292,7 +294,12 @@ the getting-started guide describe the polished editor.
   command to the IPC contract.
 * Quick fixes on diagnostics, applied as one undo step. *Copy bug report* for
   suspected generator bugs. Feature gating by C++ standard and toolchain
-  capability, with fallbacks. A snapshot test of every catalog block's
+  capability, with fallbacks. (Done in wave W4: five quick fixes and *Copy
+  bug report*, [04 §4.4](04-user-interface.md#44-diagnostics-ux); the
+  gating service, [04 §4.2](04-user-interface.md#42-toolbox); the friendly
+  g++ messages, [07 §7.5.3](07-toolchain-build-run.md#753-diagnostics-capture-and-mapping);
+  the type picker and Quick Insert's one-liners,
+  [03 §3.5.1](03-block-language.md#351-the-type-picker).) A snapshot test of every catalog block's
   default C++, compiled with `-fsyntax-only` (done 2026-10-25,
   [09 §9.2](09-quality-and-delivery.md#92-testing-strategy)).
 * `switch` (with fall-through), `do … while`, `wait`, *with arguments* on
@@ -327,7 +334,8 @@ the getting-started guide describe the polished editor.
   * lowering parked stacks for the scope query and block types
     ([ADR-0012](../adr/0012-parked-blocks.md));
   * the Appearance setting (System, Light, Dark) after a `[data-theme]`
-    token refactor, with the console's colours following it, and, if still
+    token refactor, with the console's colours following it (done in wave
+    W4, [04 §4.8](04-user-interface.md#48-accessibility)), and, if still
     wanted, *Clear the console when a run starts*;
   * `pnpm doctor`, and a weekly job that follows `BUILDING.md`'s Debian
     steps in Debian 12 and 13 containers;

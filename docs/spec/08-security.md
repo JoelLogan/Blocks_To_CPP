@@ -677,6 +677,19 @@ confirm the main document carries it without a backend command.
   is `info`; `B2C_LOG=debug` raises it. No level ever records project
   content: no block text, generated C++, compiler output, or program input or
   output. A panic hook logs the panic's location, not its message.
+* *Copy bug report* (M3,
+  [07 §7.5.3](07-toolchain-build-run.md#753-diagnostics-capture-and-mapping)) puts a
+  report on the clipboard after the user has read it; nothing is sent. It
+  always holds the app's and the catalog's versions, the platform, the
+  toolchain's kind, version, target and capabilities (never its path), the
+  project's C++ standard and build configuration, and the diagnostic's code
+  and source, with g++'s message in which every quoted name, path and file
+  name is replaced and the lines that quote source code are left out. Only
+  when the user ticks *Include my blocks and the generated C++* (unticked by
+  default) does it also hold g++'s whole message (paths still replaced), the
+  diagnostic's top block as the project file stores it and the generated
+  C++ of its module (the project's name and paths replaced); never another
+  module, the project's name or a path.
 * *Help → Export diagnostics bundle* collects logs, toolchain info and
   settings (no project content unless ticked) into a file the user can review
   before sharing.
