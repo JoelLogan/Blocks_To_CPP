@@ -209,9 +209,9 @@ build needs.
   has no such map. 1.0.156 fixes it; it went with the two advisories above on 2026-12-14.
 - **`serde` 1.0.229 and its yank** (2026-12-08): `serde`, `serde_core` and `serde_derive` 1.0.229
   were yanked, with no message, when 1.0.230 was published. The whole workspace checks with 1.0.230
-  (all targets and features). The 7-day rule holds 1.0.230 until 2026-12-15; until then
-  `deny.toml` ignores the three yanks, and the update is a dated follow-up in
-  `docs/plans/next-steps.md`.
+  (all targets and features). The 7-day rule held 1.0.230 until 2026-12-15, and `deny.toml`
+  ignored the three yanks until then. On 2026-12-20 `Cargo.lock` and `fuzz/Cargo.lock` moved to
+  1.0.230 and the entries went.
 - **`pixelmatch` 8.0.0** (Dependabot's pull request #22) measures a pixel's colour difference as an
   OKLab HyAB distance instead of a YIQ one, on the same 0-to-1 scale, so the visual diff's threshold
   of 0.1 (`e2e/visual/compare.ts`) is now a perceptual distance. On all 47 committed baselines (31

@@ -801,6 +801,13 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   `Cargo.lock`, for RUSTSEC-2026-0592 (`Url::origin()` overflows the stack on
   deeply nested `blob:` URLs). `url` comes in through Tauri, `reqwest` and
   `schemars`. The update keeps `cargo deny` and OSV-Scanner clean.
+- Dependencies on 2026-12-20: `serde`, `serde_core` and `serde_derive` 1.0.230
+  in `Cargo.lock` and `fuzz/Cargo.lock`, so `deny.toml` no longer ignores the
+  yanked 1.0.229. `vite` 8.3.8 fixes GHSA-p4f5-76q4-ffq7 (critical: code
+  execution through a dev server exposed to the network; ours listens on
+  `localhost` only, and vite is not shipped), and `semver` 7.8.6 in the lockfile
+  fixes GHSA-rfgr-cjwv-66j6 (moderate, a slow regular expression in range
+  parsing, in the test and lint tooling).
 - Dependencies on 2026-12-14: `serde_json` 1.0.157 in `Cargo.lock` and
   `fuzz/Cargo.lock` fixes RUSTSEC-2026-0649, RUSTSEC-2026-0650 and
   RUSTSEC-2026-0659, so `deny.toml` and `osv-scanner.toml` no longer list

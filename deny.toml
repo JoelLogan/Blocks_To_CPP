@@ -8,16 +8,7 @@ version = 2
 # Known-vulnerable or unmaintained crates fail the check; yanked versions too.
 yanked = "deny"
 unmaintained = "workspace"
-ignore = [
-  # serde, serde_core and serde_derive 1.0.229 were yanked on 2026-12-08,
-  # when 1.0.230 was published, with no yank message. The whole workspace
-  # (all targets and features) checks with 1.0.230 (checked 2026-12-09).
-  # 1.0.230 is held by the 7-day release age until 2026-12-15: update then
-  # and remove these entries (dated follow-up in docs/plans/next-steps.md).
-  { crate = "serde@1.0.229", reason = "Yanked when 1.0.230 was published (no reason given); the workspace checks with 1.0.230, held by the 7-day release age until 2026-12-15." },
-  { crate = "serde_core@1.0.229", reason = "Yanked with serde 1.0.229; see the serde entry." },
-  { crate = "serde_derive@1.0.229", reason = "Yanked with serde 1.0.229; see the serde entry." },
-]
+ignore = []
 
 [licenses]
 version = 2
