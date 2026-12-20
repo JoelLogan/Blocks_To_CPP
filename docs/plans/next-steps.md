@@ -694,6 +694,24 @@ agent and a review):
      statement list (inserting the same stack through the test hook has a
      longest task of 1.1–1.2 s, its insertion about 90 ms), which the
      clipboard arguments do not change.
+   - **R11, the clipboard arguments** (W5P-3's second half, worker.md §5 as
+     written): `clipboard_make` takes the preview options and the applied
+     preview, `paste_prepare` the scope index's answer at its target, each
+     used when the content hash (for a copy, also the indent width)
+     matches, otherwise one kept analysis. Built with `serde` derives the
+     core was 2,179,943 bytes, so on the owner's decision of 2026-12-20 the
+     two arguments are read with the loader's strict parser and
+     hand-written readers, the binder taking a lean symbol record. _Done on
+     2026-12-20_ (`45abe53`): the core is 2,099,182 bytes after wasm-opt
+     -Oz (818 bytes under the budget; 2,086,928 before). On the 1,000-block
+     document in Node, a one-block copy takes 16.9 ms with the reuse (32 ms
+     analysing) and a paste 15.4 ms with the index's answer (29 ms). In the
+     app (same container, one run, medians of 10): copy 40 ms, paste 1,205
+     ms, duplicate 1,327.5 ms (before: 53, 1,404.5 and 1,351 ms), within
+     the runs' spread for the paste and the duplicate.
+     The owner decided on 2026-12-20 that the three benchmarks stay
+     reported, not gated, and that a paste and a duplicate stay over N12
+     because of Blockly's re-rendering, left to the render patch (M3-2).
 
 4. **A saving pass on the WebAssembly core** (owner decision of
    2026-11-24, with the budget raised to 2,100,000 bytes): measure what
@@ -701,7 +719,7 @@ agent and a review):
    down.
 5. **W5's leftovers** (w5-worker.md §11, w5-performance.md §14): the
    clipboard arguments with their copy, paste and duplicate measurements
-   (ADR-0016 §1), `coreMemory()` and the nightly security case of
+   (ADR-0016 §1; done as R10 and R11), `coreMemory()` and the nightly security case of
    worker.md, RD-15, and the first run of `building.yml` (M3-7), which runs
    weekly and has not run yet: GitHub dispatches only a workflow that is on
    the default branch, so it first runs after the merge into `main`.
