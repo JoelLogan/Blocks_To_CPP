@@ -467,6 +467,7 @@ M4).
 | --- | --- | --- |
 | `codeStyle.indentWidth` | `2` or `4` | `4` |
 | `run.onErrors` | `disableRun` or `showProblems` ([04 §4.4](04-user-interface.md#44-diagnostics-ux)) | `disableRun` |
+| `run.externalTerminal` | `true` or `false`: programs run in a terminal window of their own ([07 §7.6.2](07-toolchain-build-run.md#762-spawning)) | `false` |
 | `console.scrollbackLines` | 1,000–100,000 | 10,000 |
 | `toolchain.selectedId` | `null` or a toolchain ID (`tc_` + 16 hex digits) | `null` |
 | `newProject.standard` | `c++17`, `c++20`, `c++23` or `c++26` | `c++20` |
@@ -493,6 +494,8 @@ M4).
   takes a partial `layout`), and rejects any other key. Only `toolchain_select` changes
   `toolchain.selectedId`. Updates are serialised and return the full new
   settings.
+* `run.externalTerminal` (M3) is written only while it is `true`, so a file
+  that never used it stays as it was.
 * `appearance` and `editor` (M3) are always written, with their defaults
   until the user changes them on the settings page
   ([04 §4.12](04-user-interface.md#412-settings-page)); `editor` holds

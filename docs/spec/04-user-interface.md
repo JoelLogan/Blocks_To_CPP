@@ -495,7 +495,14 @@ module.
   code 0)*, *Finished with exit code 3*, *Stopped*, *Crashed: the program
   tried to use memory it doesn't own (segmentation fault / access
   violation)*, …), elapsed time,
-  **■ Stop**, **⟲ Run again** and **Clear**. It also says *Running with IDE
+  **■ Stop**, **⟲ Run again** and **Clear**, and while a program runs with
+  its input open **End input**, which then reads *Input ended*: the
+  program's next read of its input gets the end of the input, as from a
+  file that has ended ([07 §7.6.5](07-toolchain-build-run.md#765-run-limits)).
+  In pipe mode, where the terminal cannot turn `Ctrl+D` into the end of the
+  input, `Ctrl+D` typed in the console does the same; in a pseudo-terminal
+  `Ctrl+D` (Linux) and `Ctrl+Z` then Enter (Windows) work as in a real
+  terminal. It also says *Running with IDE
   helpers* for IDE runs, and *process group only* when Linux cannot contain
   the program in a cgroup ([08 §8.14](08-security.md#814-residual-risks-accepted-documented-to-users)).
 * A program that reads an input file shows *Input from “answers.txt”* (the
@@ -508,12 +515,19 @@ module.
   and sets *Where programs run* (Settings) to *In the console*.
 * **▶ Run while a program is running** stops it (the header shows
   *Stopped*), builds if needed and runs again, exactly like ⟲ Run again.
-* **Run options** (persisted per project): command-line arguments (an argv
-  list editor, never a shell string), working directory (project folder or
-  sandbox folder), stdin from file, and *Run in external terminal*. **In M2**
-  there is no editor for them (M3): a program gets the arguments and the
-  working directory stored in the project, and a project that has never been
-  saved runs in its sandbox folder.
+* **Run options**: command-line arguments (an argv list editor, never a
+  shell string) and the working directory (the project's folder or a
+  sandbox folder), saved in the project; and, on this computer only, stdin
+  from a file and *Run in external terminal*. **In M3** (wave W3) they are
+  the *Run* section of the project settings page (§4.1): the arguments and
+  the working folder are saved with the project's other settings, and an
+  *On this computer* group, which applies at once and is never saved in the
+  project, shows the input file's name, *Choose an input file…* (a native
+  dialog) and *Type input in the console*, and *Run programs in a separate
+  terminal window* (the machine setting of §4.12). The input file is kept
+  for the project until the app ends, and only its name ever reaches the
+  page. A program with an input file always runs in the console. A project
+  that has never been saved runs in its sandbox folder.
 * Output is batched to at most 60 updates/s. Scrollback is capped (default
   10,000 lines; 1,000–100,000 in Settings). When the program writes faster
   than the console can show, older output is dropped and replaced by a
@@ -713,9 +727,17 @@ console and selected text.
   request), and it never saves a project opened after it was asked for.
 * **Untrusted project.** The open flow shows the Restricted Mode banner
   ([08 §8.3](08-security.md#83-workspace-trust-and-restricted-mode)).
-* **Export.** *File → Export as C++ project…* writes `src/`,
-  `CMakeLists.txt`, `Makefile` and `README.md` to a chosen folder
-  ([06 §6.11](06-compiler-pipeline.md#611-export)).
+* **Export.** *Export as C++ project…* (in the ≡ menu) writes `src/`,
+  `CMakeLists.txt`, `Makefile`, `README.md` and `.b2c-export.json` into a
+  folder named after the project in a folder chosen in a native dialog
+  ([06 §6.11](06-compiler-pipeline.md#611-export)). When that folder holds
+  an earlier export of this project, a native dialog asks whether to
+  replace it (*Cancel* by default); *Replace* rewrites or removes only the
+  files the earlier export wrote and that are unchanged since, and keeps
+  every other file. A folder that holds anything else, or another
+  project's export, is refused before any question, and so is a define
+  that CMake or make cannot pass. Export writes only code, as the code
+  panel shows it, so it is allowed in Restricted Mode.
 
 **In M2:**
 
@@ -764,7 +786,7 @@ console and selected text.
   Settings page, in a *This project* section that says why the open project
   is trusted (its own record, its folder, or created here); it is offered
   only for a project's own record.
-* *Export* comes in M3.
+* *Export* came in M3 (wave W3).
 
 ## 4.11 Debugger (later phase)
 
@@ -793,6 +815,11 @@ stored in a project.
   are.
 * **Code style:** the indent width of the generated C++, 2 or 4 spaces (§4.3).
 * **Run on errors:** *Disable Run* or *Show problems* (§4.4).
+* **Where programs run** (M3): *In the console* or *In a separate terminal
+  window*, which opens a terminal window of its own for each run while the
+  Console tab says how it ended (§4.5,
+  [07 §7.6.2](07-toolchain-build-run.md#762-spawning)). A program that reads
+  its input from a file always runs in the console.
 * **Console:** the scrollback, 1,000 to 100,000 lines.
 * **Toolchain:** a link to the toolchain page (§4.6), where the default
   compiler is selected.
