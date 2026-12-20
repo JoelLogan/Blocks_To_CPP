@@ -284,7 +284,7 @@ fn generated_file(value: &Json) -> Option<GeneratedFile> {
 /// Parses the scope index's answer at a paste target (`visible_json`):
 /// `{"contentHash": <64 hex digits>, "symbols": [<SymbolInfo>, …]}`. Each
 /// symbol is checked against the form of `SymbolInfo` (06 §6.5) and kept
-/// only with what binding reads ([`VisibleSymbol`]); like `reuse_json`, it
+/// only with what binding reads (`VisibleSymbol`); like `reuse_json`, it
 /// is read without `serde` derives.
 ///
 /// # Errors

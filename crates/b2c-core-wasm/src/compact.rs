@@ -127,7 +127,7 @@ pub(crate) fn serialize<S: Serializer>(map: &Option<SourceMap>, serializer: S) -
 
 /// Reads the compact form back into the IR's map, for tests and for any reader that wants the
 /// form of version 1; `None` for anything that is not a well-formed compact map of this version
-/// (see [`read`]).
+/// (see `read`).
 pub fn expand(json: &str) -> Option<SourceMap> {
     read(&b2c_model::parse_json(json).ok()?)
 }
