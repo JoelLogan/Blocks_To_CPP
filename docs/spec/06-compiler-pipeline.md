@@ -387,8 +387,18 @@ written as its type term
 ([02 §2.5.1](02-architecture.md#251-requests-and-responses)): `"int"`,
 `"std::string"`, `{"std::vector": "int"}`, `{"ref": "sym_x"}`, or
 `"error"`. A struct's or enum's type is the type itself, an enumerator's is
-its enum, and a field's is its declared type. The WASM core answers scope
-queries from the analysis cached by its last preview.
+its enum, and a field's is its declared type. The editor answers scope
+queries on the main thread from the **scope index** of its applied preview
+([ADR-0016](../adr/0016-preview-in-a-web-worker.md) §4): a compact copy of
+the analyser's own index (the trail of declarations and hidden names, each
+recorded block's positions, each module's functions and parked point, and
+the definitions the modules share), which the preview worker makes after
+each `update()` (`scope_index()`) and the page reads with a lookup that
+mirrors the analyser's, checked against the preview's content hash. While
+the worker previews and no index fits the document shown, the query answers
+nothing and the menus fall back to the block's place. Before the worker has
+started, and once it has failed, the core's main-thread instance answers
+from the analysis kept by its last preview.
 
 ## 6.6 Stage ⑤ Types, flow checks and lints
 
@@ -1018,6 +1028,14 @@ severity: `W0510` set to `error` is still `W0510`.
   (`WebAssembly.instantiate` through wasm-bindgen's init), which
   `'wasm-unsafe-eval'` allows; they are never fetched and never put in a
   `data:` URL. After a WebAssembly trap the module is instantiated afresh.
+  The page compiles the bytes once (`coreModule()`) and posts the compiled
+  `WebAssembly.Module` to the preview worker in its `start` message; the
+  worker instantiates it with its own glue and never imports the embedded
+  bytes (a build test checks that nothing the worker loads holds them). A
+  webview that cannot post a `Module` previews on the main thread. The
+  worker's script, under `workers/`, is served with its own policy, which
+  allows compiling WebAssembly and nothing else
+  ([08 §8.8](08-security.md#88-webview-and-ipc-hardening)).
 * **Size budget:** at most 2,100,000 bytes after `wasm-opt -Oz` (ADR-0003, as
   amended), checked in CI; the gzip size is reported only.
 * **Freshness:** the core is built from source, not committed, so its build
@@ -1028,7 +1046,29 @@ severity: `W0510` set to `error` is still `W0510`.
   inputs changed since, naming what changed; the dev server warns, and a
   development build compares the core's catalog version with the backend's
   at start-up ([02 §2.5.7](02-architecture.md#257-versioning)).
-* Modules over 2,000 blocks run analysis in a Web Worker.
+* **The preview worker** ([ADR-0016](../adr/0016-preview-in-a-web-worker.md)):
+  every module, whatever its size, previews in a dedicated Web Worker, which
+  runs `update()` and then `scope_index()` and keeps the analysis; the main
+  thread stays free while it runs. The core's main-thread instance runs the
+  first preview, before the worker has started, and every preview once the
+  worker has failed for good
+  ([02 §2.6](02-architecture.md#26-process-model-and-concurrency)). Messages
+  carry protocol version 1 and are checked on both sides, the worker's core
+  must be the main instance's version, and the core's JSON crosses unparsed
+  and is parsed once on the page with the same checks. The answer also says
+  when `update()` started and how long it and `scope_index()` took, which
+  the pipeline's spans record
+  ([09 §9.2](09-quality-and-delivery.md#92-testing-strategy)). An answer is
+  applied only when the same project is open, nothing invalidated the run,
+  no later run's answer was applied, and the project's document is still
+  the one the run read or the one the pipeline's own last commit wrote;
+  otherwise it is dropped, and when it was the latest run's, the canvas is
+  read again. So the C++ follows the edits while a newer run waits, and an
+  answer read before a rename or a save never commits after it. While a
+  block is dragged, an answer is held (the newest only) and applied by the
+  same rule when the drag ends. After a trap the run is retried once, while
+  it is still the latest, on a fresh instance: the worker makes one itself,
+  and the main thread's is restarted.
 * **In M2** each debounced change runs one `update()` in WebAssembly: the
   document is loaded and hashed once, and the preview and hash are
   returned; the canonical text is produced on demand (save, build, autosave,
@@ -1040,10 +1080,10 @@ severity: `W0510` set to `error` is still `W0510`.
   still shows. N4 covers the compiler core; what the user waits for also
   includes Blockly's rendering, which N12 bounds and the edit benchmark
   measures.
-* **In M2** the analysis runs on the main thread, for the whole module on
-  each debounced change, behind an asynchronous API. The per-block cache and
-  the Web Worker come in M5, or earlier if the 1,000-block benchmark in the
-  webview misses the N4 target.
+* **Since M3** the analysis runs in the preview worker, for the whole module
+  on each debounced change; until the worker has started, and in its
+  fallback, it runs on the main thread behind the same asynchronous API, as
+  in M2. The per-block cache comes in M5.
 
 ## 6.14 Standard names and `using namespace`
 

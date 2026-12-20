@@ -483,6 +483,44 @@ base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'
   the app, and is blocked too. Help links open in the OS browser through
   `open_help_link` with fixed IDs only.
 
+**The preview worker's policy** ([ADR-0016](../adr/0016-preview-in-a-web-worker.md)).
+A dedicated worker runs under its own script's policy, not the page's, and
+Tauri adds its policy to HTML only. The backend therefore adds this
+`Content-Security-Policy` (`WORKER_CSP`) to every response of the app's own
+frontend whose path starts with `/workers/` and whose type is JavaScript
+(`text/javascript` or `application/javascript`), in the
+`on_web_resource_request` handler that adds the Trusted Types trial's
+header. A policy already on the response stays, so the worker runs under
+both, and this one is never added twice; adding it is logged at debug level
+with the path. The report-only Trusted Types header is not added to worker
+scripts.
+
+```text
+default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'none'
+```
+
+* The worker may compile WebAssembly and nothing more: no `eval`, no
+  request of any kind (the IPC endpoint is out of its reach, and it has
+  neither Tauri's invoke key nor the isolation frame) and no nested worker
+  (`worker-src 'none'`, which would otherwise fall back to `script-src`). It
+  is a packaged module script from `'self'`, never a `blob:` or `data:`
+  worker; the page's `worker-src 'self'` does not change.
+* Its entry first freezes `Object.prototype`, as `freezePrototype` does for
+  the page, so its glue and host run frozen. Nothing it loads holds the
+  embedded WebAssembly bytes or `@tauri-apps` code, and outside end-to-end
+  builds no `eval` and no IPC address (a build test).
+* Its replies and the scope index are checked before use (the protocol
+  version, every kind, field and index), and a worker that misbehaves is
+  replaced, never trusted. Its error messages and log entries name no
+  project text.
+* End-to-end builds give it a probe (ADR-0009's seam) that tries `eval` and
+  a request to the IPC endpoint, which the page's policy allows, with the
+  same request from the page as a control. On both webviews `eval` is
+  refused, and the page reaches the endpoint while the worker does not, so
+  the worker runs under its own policy. WebKitGTK raises no
+  `securitypolicyviolation` event in a worker, so there the probe reports
+  the request as failed rather than blocked.
+
 **Help links.** `open_help_link` maps a closed set of IDs to fixed URLs and
 opens them from Rust (§8.7); the webview has no opener permission and cannot
 pass a URL:
@@ -575,8 +613,14 @@ In detail ([02 §2.5](02-architecture.md#25-ipc-surface)):
 * xterm.js: OSC 52 (clipboard) is disabled. OSC 8 links require
   confirmation and only open `http`/`https`. In M2 the confirmation only
   shows the URL with a *Copy link* button; nothing is opened.
-* Trusted Types: evaluated in report-only mode on WebView2, and enforced once
-  Blockly runs cleanly under it.
+* Trusted Types: evaluated in report-only mode, and enforced once Blockly
+  runs cleanly under it. The app has one policy, `b2c-core-worker`, created
+  once and only when the webview has Trusted Types: its `createScriptURL`
+  accepts exactly the preview worker's script URL, made absolute against
+  the document's base URI, and throws for anything else, and the page
+  creates the worker through it. The enforced CSP will list it
+  (`trusted-types b2c-core-worker`). The worker itself uses no sink (a
+  module worker has no `importScripts`; the coding rules above apply to it).
 
 **The Trusted Types trial (M2).** The backend adds the response header
 `Content-Security-Policy-Report-Only: require-trusted-types-for 'script'` to

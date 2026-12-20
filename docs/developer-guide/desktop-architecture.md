@@ -113,7 +113,14 @@ project, build, run, toolchain, settings, trust and recovery services:
   canonical text, which `dirty` compares with the saved text's); the text itself is made only to
   save, build or autosave; stale results are dropped; a WASM trap replaces the core and sets the
   notice `trapRecovered`; a document that does not load keeps the last preview and sets
-  `syncFailed`.
+  `syncFailed`. The update runs in the preview worker (ADR-0016; `preview/worker/` and
+  `preview/workerService.ts` over the package's `@blocks2cpp/b2c-core-wasm/worker` client and
+  host): the page posts its compiled module to a module worker under `workers/`, which answers
+  each update with the preview and its scope index (`AnalysisState.scope`, which the symbol
+  services read for the menus). The main instance runs the first update, before the worker has
+  started, and every update once it has failed for good. The pipeline applies an answer only onto
+  the document its run read (or the one its own last commit wrote), and holds it while a block is
+  dragged until the session calls `release()` (`docs/plans/m3-contracts/worker.md` §6).
 - **Duplicates** (`sync/duplicates.ts`): blocks Blockly creates (duplicate, paste, toolbox drags,
   redo) get fresh symbol IDs where theirs are already declared, so B2C-E0114/E0115 cannot occur.
 - **Undo** (`sync/undo.ts`): Blockly records a change for undo only when it delivers the change's

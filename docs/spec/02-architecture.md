@@ -28,9 +28,16 @@
 │  │  Blockly workspace + b2c extensions (custom fields, connection checker,      │                            │
 │  │        │          renderer theme, quick-insert, mutators)                    │                            │
 │  │        ▼                                                                     │                            │
-│  │  Workspace ↔ BDM sync layer ─────────► b2c-core (WASM): validate, analyse,   │                            │
-│  │                                        generate preview C++ + source map,    │                            │
-│  │                                        parse expression slots, scope queries │                            │
+│  │  Workspace ↔ BDM sync layer ──┬──► Preview worker (dedicated, own CSP):      │                            │
+│  │        ▲                      │    b2c-core (WASM): validate, analyse,       │                            │
+│  │        │                      │    generate preview C++ + source map,        │                            │
+│  │        │                      │    scope index (postMessage) ──┐             │                            │
+│  │        └─ preview, index ◄────┼────────────────────────────────┘             │                            │
+│  │           → badges, code      │                                              │                            │
+│  │             panel, dropdowns  └──► b2c-core (WASM), main instance: load,     │                            │
+│  │                                    canonical text, clipboard, parse          │                            │
+│  │                                    expression slots; the preview until       │                            │
+│  │                                    the worker has started, and if it fails   │                            │
 │  └───────────────────────────────┬──────────────────────────────────────────────┘                            │
 │                                  │  Tauri IPC (typed commands + channels; capability-restricted;             │
 │                                  │  isolation pattern; no fs/shell plugins exposed)                          │
@@ -106,7 +113,8 @@ Blocks_To_CPP/
 │   └── b2c-cli/                    # `b2c` command-line tool                        [native, forbid(unsafe)]
 ├── packages/
 │   ├── ipc-types/                  # TS types and client generated from b2c-ipc (ts-rs)
-│   ├── b2c-core-wasm/              # builds the WASM core; loader for the embedded bytes
+│   ├── b2c-core-wasm/              # builds the WASM core; loader for the embedded bytes;
+│   │                               #   the preview worker's client and host; the scope index
 │   ├── blockly-ext/                # block registration, custom fields, theme, connection checker, mutators
 │   └── catalog-gen/                # build time only: catalog.json → TS block definitions + block reference
 ├── catalog/
@@ -210,13 +218,26 @@ identical files).
 ```text
 user drags block ─► Blockly change event ─► (debounce 50 ms) ─► sync layer serialises workspace → BDM
                                                                        │
-                                     b2c-core (WASM): validate → lower → analyse → generate
-                                                                       │
+                    preview worker, b2c-core (WASM): validate → lower → analyse → generate
+                                                                       │ (postMessage)
               ┌────────────────────────────────┬───────────────────────┴───────────────┐
               ▼                                ▼                                       ▼
-    diagnostics → block badges      C++ text + source map → code panel      scope/type info → dropdowns,
+    diagnostics → block badges      C++ text + source map → code panel      scope index, block types → dropdowns,
                   + Problems list                                            connection checks, quick-insert
 ```
+
+The serialised document crosses to the preview worker with `postMessage`,
+and its answer comes back the same way: the preview (diagnostics, the C++
+text and its source map, the block types, the symbols) and the **scope
+index**, from which the main thread answers the dropdowns, the call labels,
+the landing of a block from the toolbox and *Make a variable*'s taken names
+at once, without calling the core
+([06 §6.5](06-compiler-pipeline.md#65-stage--names-and-scopes)). The
+connection checker reads the preview's block types. An answer is applied
+only onto the document it was read against, and none is applied while a
+block is dragged: the newest is held and applied when the drag ends. Copy,
+paste, duplicate, save, build and autosave call the core's main-thread
+instance, synchronously (§2.6).
 
 ### 2.4.2 Building (IPC to the backend)
 
@@ -517,11 +538,25 @@ happen only in major releases, which means any `0.x` release until 1.0
 
 ## 2.6 Process model and concurrency
 
-* **UI thread (webview):** Blockly and React. In M2 the WASM preview runs on
-  the main thread behind an asynchronous API. A dedicated Web Worker for large
-  modules (over 2,000 blocks; the WASM chunk is loaded from `'self'`, so the
-  CSP stays intact) arrives with incremental analysis in M5, or earlier if the
-  1,000-block webview benchmark misses its target.
+* **UI thread (webview):** Blockly and React. Every module previews in the
+  **preview worker**, one dedicated module worker per editor window
+  ([ADR-0016](../adr/0016-preview-in-a-web-worker.md)): it runs the compiler
+  core's `update()` and `scope_index()` on an instance of its own, made from
+  the compiled `WebAssembly.Module` the page posts to it. Its script is
+  packaged under `workers/`, loaded from `'self'` and served with a policy of
+  its own ([08 §8.8](08-security.md#88-webview-and-ipc-hardening)). The page
+  keeps a second instance for the calls that must answer at once: loading a
+  project, the canonical text (save, build, autosave, the name checks) and
+  the clipboard. That instance also runs a project's first preview, so it
+  never waits for the worker, which is started after it; and when the worker
+  fails for good (three failed starts in a row, or a worker that cannot be
+  created or sent the `Module`), the preview runs on it for the rest of the
+  session, logged once, with no banner. One update runs at a time, and a
+  newer one replaces the one waiting. The worker has 20 s to start and 30 s
+  for each update; after a trap it makes a fresh instance itself, and a
+  worker that stops answering or misbehaves is replaced. Incremental
+  analysis comes in M5
+  ([06 §6.13](06-compiler-pipeline.md#613-performance-in-the-editor)).
 * **Backend:** each command handler runs on Tauri's blocking thread pool. Each
   build and each run is a *session* on its own dedicated thread with a
   cancellation token; the command returns the session's ID at once, and the

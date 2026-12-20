@@ -41,6 +41,13 @@ These implement
   `Content-Security-Policy-Report-Only: require-trusted-types-for 'script'` to the app's own HTML
   (08 §8.8), and logs _"added the Trusted Types report-only policy"_ at debug level when it does.
   The end-to-end tests collect the reports ([testing](testing.md#end-to-end-tests)).
+- **The preview worker's policy.** `src-tauri/src/window.rs` adds `WORKER_CSP`
+  (`default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'none'`) to the app's
+  JavaScript responses under `/workers/`, since Tauri adds its policy to HTML only, and logs
+  _"added the preview worker's policy"_ at debug level. The page creates the worker through the
+  `b2c-core-worker` Trusted Types policy (`src/lib/trustedTypes.ts`), which accepts only the
+  worker's URL, and the worker's entry freezes `Object.prototype` first
+  ([08 §8.8](../spec/08-security.md#88-webview-and-ipc-hardening)).
 
 ## Windows hardening
 

@@ -398,7 +398,16 @@ Details of each level as M2 sets them up:
     rebuild of the toolbox's flyout, the selection handler, the code
     panel's update and the keyboard mover's listing of places
     (`b2c:keyboard-targets`) as User Timing spans (`b2c:…`); nothing in the
-    app shows them. The long-task recorder names the spans that overlap
+    app shows them. `b2c:preview` runs from a run's start until its answer
+    is applied, a held answer included, and its phases are
+    `b2c:preview:read`, `b2c:preview:update` (the core's `update()` alone,
+    placed on the page's timeline from when it started and how long it took
+    where it ran, in the preview worker or on the main thread),
+    `b2c:preview:index` (the worker's `scope_index()`, placed likewise),
+    `b2c:preview:wait` (from asking for the update until its answer is back
+    on the page: with the worker, time the main thread is free),
+    `b2c:preview:receive` (reading the worker's scope index on the page),
+    `b2c:preview:commit` and `b2c:preview:publish`. The long-task recorder names the spans that overlap
     each task it keeps, and the benchmarks report each span's time per edit
     or click beside their metrics; the E2E hook gives each span's latest
     duration.
@@ -459,14 +468,19 @@ Details of each level as M2 sets them up:
     1,000 blocks, with `webview.declare-variable.max-task`), to be gated
     once each has 5 baselines.
   * Copy, paste and duplicate have three reported benchmarks at 1,000
-    blocks, with the preview worker on (ADR-0016), whose main instance of
-    the core then analyses the document for each of them: the longest
+    blocks, with the preview worker on (ADR-0016). The core's main-thread
+    instance cuts a copy's C++ from the applied preview and binds a paste
+    against the scope index's answer at its target when they are of the
+    document copied from or pasted into, and otherwise analyses that
+    document once and keeps the analysis. The metrics are the longest
     main-thread task of `Ctrl+C`, `Ctrl+V` and `Ctrl+D` on a 20-block stack
     at the end of `main`, C++ panel folded, until the page settles
     (`webview.copy-1000.max-task`, `webview.paste-1000.max-task` and
     `webview.duplicate-1000.max-task`, against N12's 100 ms, not gated). A
     paste or a duplicate includes Blockly's re-rendering of `main`'s
-    statement list.
+    statement list, which keeps both over 100 ms until Blockly's render
+    management is patched
+    ([10 §10.1](10-roadmap.md#101-milestones), M3).
   * M2 gates regressions. Absolute interaction budgets on small programs are
     reported in M2 and gated from M3 once the toolbox refreshes per section.
     Meeting N2–N4 and N12 ([01 §1.4](01-overview.md#14-goals)) at
