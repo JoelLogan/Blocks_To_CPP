@@ -275,6 +275,27 @@ Types are **fields, not blocks**. Clicking a type field opens a popover with:
 * **Modifiers.** `const`, reference `&`, pointer `*` (with `const`
   placement), C array `[N]` (Advanced)
 
+**In M3** (wave W4) the picker opens from every type field, in Blockly's
+drop-down beside the field, with a focused search box and three groups:
+*Common* (the field's own types), *My types* (the module's structs and
+enums that the field's class takes, then those other modules share, under
+each module's name) and *Collections* (list, deque, set, map, queue, stack
+and priority queue, as the class allows). A collection opens a step for
+each of its arguments, which lists the value types the argument may be;
+the step's breadcrumb reads *map from ▸ string to ▸ …*, a map's key and the
+element of a set or a priority queue must be comparable, and steps nest at
+most four deep. The search box reads C++ (`vector<int>`,
+`std::map<std::string, int>`) and the Friendly labels (`list of int`,
+`map from string to list of int`, `set of Student`) with the module's
+struct and enum names; typed text only selects among these types and is
+never evaluated, and a polite live region says how many types match. Up
+and Down move, Enter chooses (a collection opens its next step), Right
+opens a collection's step, Left or Backspace in an empty box goes back a
+step, and Escape or Tab closes without a change. A choice is one undo step.
+The picker offers types and never checks a project: a type from a file that
+it would not offer still loads and shows. The numbers, wrappers, library
+types and modifiers come in M4.
+
 ### 3.5.2 Friendly and C++ display modes
 
 A machine setting, *Block labels: Friendly | C++* in the Settings page's
@@ -320,6 +341,14 @@ its current name, so a rename shows at once. A menu that lists only the
 module's types shows *choose a struct first* while the module has none.
 Maps and lists of lists come from the project file and paste until the type
 picker. The block reference writes the list types in C++ syntax.
+
+**In M3** (wave W4) the C++ mode is built. A block is laid out from its
+catalog C++ template (`%LIST.push_back(%VALUE);`) when the template names
+each of its fields and value inputs once and the block has no ⊕ parts, with
+its inputs in the C++ order and the same saved state as in Friendly; any
+other block keeps its Friendly layout. In both cases the dropdowns show
+their options' C++ texts (`+=`, `std::round`) and the type fields C++ type
+names (`std::vector<int>`).
 
 ### 3.5.3 Type checking model (gradual)
 
@@ -1155,7 +1184,10 @@ Clear organisation is a core requirement, not polish:
    references*, *Rename symbol* (everywhere, including Raw C++ token-level
    matches after confirmation), back/forward history, bookmarks.
 6. **Search.** `Ctrl+F` searches block text, identifiers and comments in the
-   current module. `Ctrl+Shift+F` searches all modules.
+   current module. `Ctrl+Shift+F` searches all modules. **In M3** `Ctrl+F`
+   on the canvas opens toolbox search
+   ([04 §4.2](04-user-interface.md#42-toolbox)) until this search lands in
+   M5.
 7. **Tidy up.** Auto-arrange top-level blocks into columns: types, then
    functions, then `main`. Choose per-module or per-frame.
 8. **Collapse.** Collapse any block to a one-line summary (`define greet(name,
@@ -1803,3 +1835,26 @@ popup at the keyboard cursor (or at the mouse position). It offers:
 
 Quick Insert uses the same Rust parser as expression slots, so its behaviour
 and error messages match exactly.
+
+**In M3** (wave W4) `Ctrl+Space` on the canvas, or *Insert a block…* in the
+canvas's menu, opens Quick Insert at the keyboard cursor's block or the
+selection, else at the top left of the view; typing on the canvas does not
+open it, since `M` and `T` are the keyboard's move and toolbox keys
+([04 §4.7](04-user-interface.md#47-command-palette-and-keyboard)). It lists
+up to 12 blocks, found as toolbox search finds them (the mode's gating
+included), and reads a fixed set of one-liners in the editor: a
+declaration of `int`, `double`, `bool`, `char`, `string` or `auto` with an
+optional start value, `x = …`, `x += …` (and `-=`, `*=`, `/=`, `%=`), `x++`
+and `x--`, `print …` and `cout << …`, `repeat …`, `while …`, `if …`,
+`return [x]`, `break` and `continue`. A value becomes the tokens of an
+expression slot (numbers, quoted text and characters, `true` and `false`,
+operators and the names of the variables in scope at the insertion point),
+which the analysis reads as it reads any slot; a name that is no such
+variable gives no block, and a line that is none of these falls back to
+the search results with a note that Quick Insert reads simple lines only
+for now. The block goes where the keyboard cursor is when it fits there,
+else after the selected statement (or into the selected block's first
+empty value input it fits), else loose near the top left of the view; it
+is settled as a block dragged from the toolbox is, in one undo step, then
+selected and announced. Loops with a counter, *for each*, calls and
+*Insert as Raw C++* come with the core's parser.

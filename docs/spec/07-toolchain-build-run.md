@@ -476,6 +476,25 @@ settings**, never in projects:
      has no body. Check its **define** block or library setup."*
    * Errors inside Raw C++ → shown on the raw block, with the line underlined
      in its editor.
+
+   **In M3** (wave W4) the rules run in the frontend, on the diagnostics the
+   build reports, so the backend's messages and the IPC are unchanged. A rule
+   matches the diagnostic's option (`-Werror=` read as `-W`) or an anchored
+   pattern of the first line of g++'s message in `raw`, and puts in the
+   names g++ quotes. Its text replaces the message's g++ part (a warning
+   reads *g++ warns:* and the text; a generator-bug error keeps its label
+   and gains the text after it); `raw` is kept, so *Show C++ compiler
+   message* shows g++'s own words, and a message no rule matches is left as
+   it is. The rules cover a missing header and a program file that cannot
+   be written (neither labelled a generator bug), an undefined reference,
+   printing a value that cannot be printed, a compiler without
+   `std::format`, and the warnings of `-Wconversion`, `-Wfloat-conversion`,
+   `-Wsign-conversion`, `-Wsign-compare`, `-Wshadow`, `-Wunused-variable`,
+   `-Wunused-but-set-variable`, `-Wmaybe-uninitialized`, `-Wuninitialized`,
+   `-Wdiv-by-zero`, `-Woverflow`, `-Wdouble-promotion`,
+   `-Wimplicit-fallthrough` and `-Wnull-dereference`. Their fixtures are
+   recorded from GCC 13; GCC 11's and 15's wording was checked against
+   their message catalogues, not recorded.
 4. **Several units** (M3, wave W3). Every unit that includes a header
    reports that header's messages: a message several units report at one
    place, with the same code, severity and text, is kept once, with the

@@ -248,7 +248,17 @@
   generated as it is, and the build reports what the standard or the
   compiler cannot do (`E0703`).
 * Toolbox search filters the flyout live (the same fuzzy index as Quick
-  Insert).
+  Insert). **In M3** (wave W4) `Ctrl+F` on the canvas, or *Search blocks…*
+  in its menu, opens a search field (*Search blocks*) over the top of the
+  toolbox. Typing shows one category, *Search results*, with the matching
+  blocks best first (or *No block matches.*), taken from the toolbox's own
+  entries with their presets, so a result is dragged out as from its
+  category; Escape gives the categories back, and Down or Enter goes into
+  the results. The index holds every block the mode offers, with its
+  Friendly and C++ labels, its help text's first sentence, its category and
+  synonyms (`cout` finds *print*, `vector` the list blocks), and the
+  module's variables and functions; a whole word scores most, then a word
+  prefix, then the letters in order.
 * The categories, their order, icons, colours and entries come from
   `catalog/toolbox.toml` ([03 §3.11.1](03-block-language.md#3111-catalog-format)).
   Entries can carry **presets** that fill in values (a new `int` starting at
@@ -430,6 +440,22 @@ for a struct's or an enum's definition, and for other blocks the friendly
 label up to its first placeholder, with the current dropdown text filled in
 (*when program starts › repeat until › if*).
 
+**In M3** (wave W4) five codes have a quick fix, offered as a *Fix: …*
+button in the Problems panel's *Details* cell and in the block's context
+menu, only while its precondition holds (checked when offered and again
+when applied), applied as one undo step that selects the block it made:
+`B2C-E0201` *Create variable “score”* (an `int` *create* at the start of
+the body that holds every reference, when one body does), `B2C-E0410` *Add
+a “return” block at the end* (for a result type with a start value),
+`B2C-W0508` *Add cases for List, Quit* (up to the switch's 64 parts),
+`B2C-E0405` *Add “when program starts”* and `B2C-E0403` *Give back a
+value*. No fix deletes blocks. A g++ error labelled as a bug in Blocks2Cpp
+offers *Copy bug report…* in its row (not on a row from an older build),
+which opens a dialog with the report as it will be copied and an unticked
+*Include my blocks and the generated C++*; *Copy* puts it on the clipboard
+and nothing is sent anywhere
+([08 §8.11](08-security.md#811-privacy-and-logging)).
+
 **In M2:** *Learn more* is one button in the Problems panel that opens the
 published diagnostics reference in the web browser (`open_help_link`), and it
 says so: its tooltip and accessible description say that it opens the web
@@ -581,7 +607,8 @@ module.
   usual.
 * Default shortcuts: `F5` Run, `Shift+F5` Stop, `Ctrl+B` Build, `Ctrl+S` Save,
   `Ctrl+F` Find, `F12` Go to definition, `Shift+F12` Find references, `F2`
-  Rename. All are remappable.
+  Rename. All are remappable. **In M3** `Ctrl+F` on the canvas opens
+  toolbox search (§4.2) until Find lands in M5.
 
 **In M2:** keyboard navigation is the app's own editor plugin on Blockly 12's
 core focus manager, cursor and shortcut registry (the maintained
