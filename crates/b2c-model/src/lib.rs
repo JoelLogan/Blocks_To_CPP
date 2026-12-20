@@ -17,6 +17,8 @@
 //!   at (spec §8.3).
 //! * [`limits`]: the validation limits.
 //! * [`is_newer_version`]: SemVer precedence, for the versions a file names.
+//! * [`parse_json`]: the loader's strict JSON parser, for the small JSON
+//!   arguments read beside a document.
 //!
 //! Pure functions only: no I/O, no clock, no randomness; compiles for
 //! `wasm32-unknown-unknown`.
@@ -47,6 +49,7 @@ pub use ids::{
     IdKind, IdSource, MAX_ID_ATTEMPTS, RemapError, SeededIds, outside_refs, remap_ids,
     remap_ids_keeping_free, rewrite_refs, used_ids,
 };
+pub use json::{Json, JsonError, parse_json};
 pub use load::{LoadError, load};
 pub use save::{content_hash, to_canonical_json};
 pub use security::{SecuritySummary, hex, security_hash, security_summary};

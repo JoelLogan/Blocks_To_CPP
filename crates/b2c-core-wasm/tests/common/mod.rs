@@ -3,6 +3,8 @@
 
 #![allow(dead_code, reason = "each test crate uses a different subset")]
 
+pub(crate) mod lookup;
+
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;

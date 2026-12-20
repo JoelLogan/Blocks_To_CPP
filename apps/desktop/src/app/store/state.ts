@@ -75,6 +75,12 @@ export interface AnalysisState {
    * nothing answers; the editor's core has not seen that document.
    */
   scope: ScopeIndex | typeof NO_SCOPE | null;
+  /**
+   * The indent width of {@link preview}'s code (the options its update ran with), or `null` before
+   * the first preview. With the preview, what a copy cuts its C++ from
+   * (docs/plans/m3-contracts/worker.md §5).
+   */
+  indentWidth: 2 | 4 | null;
   /** A notice about the analysis, or `null`. */
   notice: AnalysisNotice | null;
   /**
@@ -235,7 +241,7 @@ export interface AppData {
 
 /** The analysis slice with nothing analysed yet. */
 export function initialAnalysis(): AnalysisState {
-  return { seq: 0, preview: null, scope: null, notice: null, syncCodes: [] };
+  return { seq: 0, preview: null, scope: null, indentWidth: null, notice: null, syncCodes: [] };
 }
 
 /** The build slice with no build yet. */

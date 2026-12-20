@@ -62,10 +62,10 @@ const STEM = 'b2c_core_wasm';
  */
 const EXPECTED_EXPORTS = [
   'export function canonical(document_json: string): string;',
-  'export function clipboard_make(document_json: string, block_ids_json: string): string;',
+  'export function clipboard_make(document_json: string, block_ids_json: string, options_json: string, reuse_json?: string | null): string;',
   'export function conversion_table(): string;',
   'export function load(bytes: Uint8Array): string;',
-  'export function paste_prepare(clipboard_text: string, document_json: string, target_json: string, seed_hex: string): string;',
+  'export function paste_prepare(clipboard_text: string, document_json: string, target_json: string, seed_hex: string, visible_json?: string | null): string;',
   'export function scope_index(): string;',
   'export function symbols_in_scope(block_id: string, input?: string | null): string;',
   'export function update(document_json: string, options_json: string): string;',

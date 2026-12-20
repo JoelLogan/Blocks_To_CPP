@@ -109,7 +109,7 @@ describe('the live core', () => {
       live.update('{}', { indentWidth: 2 }),
       live.symbolsInScope('b1', null),
       live.conversionTable(),
-      live.clipboardMake('{}', ['b1']),
+      live.clipboardMake('{}', ['b1'], { indentWidth: 4 }),
       live.pastePrepare('x', '{}', { module: 'm', block: null, input: null }, 'seed'),
     ] as unknown as { name: string; method: string }[];
     expect(calls.map((call) => call.method)).toEqual([

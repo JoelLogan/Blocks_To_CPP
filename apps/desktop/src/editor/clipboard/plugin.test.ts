@@ -103,7 +103,7 @@ async function nextTask(): Promise<void> {
 
 /** A copy of `id` made by the core from `doc`, as another window would put it on the clipboard. */
 function payloadOf(doc: BdmDocument, id: string): string {
-  const made = core.clipboardMake(JSON.stringify(doc), [id]);
+  const made = core.clipboardMake(JSON.stringify(doc), [id], { indentWidth: 4 });
   if (!made.ok) {
     throw new Error('the copy failed');
   }

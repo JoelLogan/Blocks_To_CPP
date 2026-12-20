@@ -50,6 +50,7 @@ fn paste(payload: &str, document: &str) -> Value {
         document,
         &target,
         &format!("{:064x}", 7),
+        None,
     ))
 }
 

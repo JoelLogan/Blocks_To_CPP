@@ -160,6 +160,17 @@ export function previewOptionsJson(options: PreviewOptions): string {
   return JSON.stringify({ indentWidth: options.indentWidth });
 }
 
+/**
+ * The JSON of what the editor already holds about a document (`clipboardMake`'s `reuse`,
+ * `pastePrepare`'s `visible`), or `null` when it is longer than {@link MAX_DOCUMENT_BYTES}
+ * characters: the core accepts at most three times that many bytes of UTF-8, which so many UTF-16
+ * code units never exceed, and without it the core analyses the document itself.
+ */
+function knownJson(value: object): string | null {
+  const text = JSON.stringify(value);
+  return text.length > MAX_DOCUMENT_BYTES ? null : text;
+}
+
 /** Wraps one instance's glue functions. */
 export function createCore(glue: GlueFunctions): CoreHandle {
   let trapped = false;
@@ -216,14 +227,31 @@ export function createCore(glue: GlueFunctions): CoreHandle {
     },
     conversionTable: () =>
       list('conversionTable', () => glue.conversion_table()) as ConversionRow[],
-    clipboardMake: (documentJson, blockIds) => {
+    clipboardMake: (documentJson, blockIds, options, reuse = null) => {
       const bounded = boundText(documentJson);
       const idsJson = boundText(JSON.stringify(blockIds));
+      const optionsJson = previewOptionsJson(options);
+      // Only the known keys cross, whatever else the objects carry.
+      const reuseJson =
+        reuse === null
+          ? null
+          : knownJson({
+              contentHash: reuse.contentHash,
+              indentWidth: reuse.indentWidth,
+              // `module` is left out when it is undefined, as the core writes it.
+              files: reuse.files.map((file) => ({
+                path: file.path,
+                kind: file.kind,
+                module: file.module,
+                contents: file.contents,
+              })),
+              sourceMap: reuse.sourceMap,
+            });
       return object('clipboardMake', () =>
-        glue.clipboard_make(bounded, idsJson),
+        glue.clipboard_make(bounded, idsJson, optionsJson, reuseJson),
       ) as ClipboardMakeResult;
     },
-    pastePrepare: (clipboardText, documentJson, target, seedHex) => {
+    pastePrepare: (clipboardText, documentJson, target, seedHex, visible = null) => {
       const payload = boundText(clipboardText);
       const bounded = boundText(documentJson);
       // Only the known keys cross, whatever else the object carries.
@@ -231,8 +259,12 @@ export function createCore(glue: GlueFunctions): CoreHandle {
         JSON.stringify({ module: target.module, block: target.block, input: target.input }),
       );
       const seed = boundText(seedHex);
+      const visibleJson =
+        visible === null
+          ? null
+          : knownJson({ contentHash: visible.contentHash, symbols: visible.symbols });
       return object('pastePrepare', () =>
-        glue.paste_prepare(payload, bounded, targetJson, seed),
+        glue.paste_prepare(payload, bounded, targetJson, seed, visibleJson),
       ) as PastePrepareResult;
     },
   };

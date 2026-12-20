@@ -30,6 +30,17 @@ export function selectedToolchain(state: Pick<AppData, 'toolchains'>): Toolchain
   );
 }
 
+/** The indent width of generated C++ before the settings have been read. */
+const DEFAULT_INDENT_WIDTH = 4;
+
+/**
+ * The machine's indent width for generated C++ (05 §5.9): the settings', or 4 before they have been
+ * read. What the live preview and the C++ of a copy use.
+ */
+export function indentWidth(state: Pick<AppData, 'settings'>): 2 | 4 {
+  return state.settings.value?.codeStyle.indentWidth ?? DEFAULT_INDENT_WIDTH;
+}
+
 /** Whether at least one toolchain can build. */
 export function hasUsableToolchain(state: Pick<AppData, 'toolchains'>): boolean {
   return state.toolchains.list.some((toolchain) => toolchain.usable);

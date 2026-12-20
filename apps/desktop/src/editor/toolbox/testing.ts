@@ -280,7 +280,7 @@ export function analyse(core: CoreWasm, document: BdmDocument): void {
   const preview = core.update(JSON.stringify(document), { indentWidth: 4 });
   useAppStore.setState({
     project: projectFixture({ document }),
-    analysis: { seq: 1, notice: null, syncCodes: [], preview, scope: null },
+    analysis: { seq: 1, notice: null, syncCodes: [], preview, scope: null, indentWidth: 4 },
   });
 }
 
@@ -353,6 +353,7 @@ export function storeAnalysis(document: BdmDocument, symbols: readonly SymbolInf
       notice: null,
       syncCodes: [],
       scope: null,
+      indentWidth: 4,
       preview: {
         stage: 'generate',
         diagnostics: [],

@@ -16,6 +16,7 @@ mod common;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use common::lookup::Lookup;
 use common::{assert_update_matches, codes, examples, is_unsafe_to_show, parse, repo_root, update};
 use proptest::prelude::*;
 use proptest::sample::Index;
@@ -144,6 +145,44 @@ fn block_ids(value: &Value, out: &mut Vec<String>) {
     }
 }
 
+/// What the editor passes about a document (docs/plans/m3-contracts/worker.md
+/// §5) changes nothing: `clipboard_make` with the preview's code gives
+/// `copy`'s output for its block list, and `paste_prepare` with the scope
+/// index's answer at the canvas of the target's module gives `paste`'s output
+/// for its payload and target. The session's last update is `preview`'s.
+fn assert_the_editors_arguments_change_nothing(
+    file: &str,
+    text: &str,
+    preview: &Value,
+    (top, made): (&str, &str),
+    (payload, target, pasted): (&str, &str, &str),
+) {
+    let options = r#"{"indentWidth": 4}"#;
+    let reuse = json!({
+        "contentHash": preview["contentHash"],
+        "indentWidth": 4,
+        "files": preview["files"],
+        "sourceMap": preview["sourceMap"],
+    });
+    assert_eq!(
+        b2c_core_wasm::clipboard_make(text, top, options, Some(reuse.to_string())),
+        made,
+        "{file}"
+    );
+    let index: Value = serde_json::from_str(&b2c_core_wasm::scope_index()).unwrap();
+    let at: Value = serde_json::from_str(target).unwrap();
+    let visible = json!({
+        "contentHash": preview["contentHash"],
+        "symbols": Lookup::new(index, preview).visible_at(at["module"].as_str().unwrap(), None, None),
+    });
+    let seed = "5a".repeat(32);
+    assert_eq!(
+        b2c_core_wasm::paste_prepare(payload, text, target, &seed, Some(visible.to_string())),
+        pasted,
+        "{file}"
+    );
+}
+
 #[test]
 fn the_malicious_project_suite_through_scope_and_clipboard() {
     let seed = "5a".repeat(32);
@@ -157,8 +196,13 @@ fn the_malicious_project_suite_through_scope_and_clipboard() {
         let Ok(text) = String::from_utf8(bytes) else {
             continue;
         };
-        update(&text, 4);
-        let made = parse(&b2c_core_wasm::clipboard_make(&text, "[]"));
+        let preview = update(&text, 4);
+        let made = parse(&b2c_core_wasm::clipboard_make(
+            &text,
+            "[]",
+            r#"{"indentWidth": 4}"#,
+            None,
+        ));
         if let Some(expected) = &case.loader {
             // A document that does not load keeps the analysis of the last one that did (06
             // §6.13): the answer stays what it was, and before any loaded there is none.
@@ -202,22 +246,29 @@ fn the_malicious_project_suite_through_scope_and_clipboard() {
             .flat_map(|m| m["workspace"]["blocks"].as_array().unwrap())
             .map(|b| b["id"].as_str().unwrap())
             .collect();
-        let made = parse(&b2c_core_wasm::clipboard_make(
-            &text,
-            &serde_json::to_string(&top).unwrap(),
-        ));
+        let top = serde_json::to_string(&top).unwrap();
+        let made_text = b2c_core_wasm::clipboard_make(&text, &top, r#"{"indentWidth": 4}"#, None);
+        let made = parse(&made_text);
         assert_eq!(made["ok"], true, "{}: {}", case.file, made["diagnostics"]);
         if let Some(code) = made.get("text") {
             assert_text_is_safe(&case.file, "the copied C++", code.as_str().unwrap());
         }
         let module = document["modules"][0]["id"].as_str().unwrap();
         let target = json!({"module": module, "block": null, "input": null}).to_string();
-        let output = b2c_core_wasm::paste_prepare(made["payload"].as_str().unwrap(), &text, &target, &seed);
+        let output =
+            b2c_core_wasm::paste_prepare(made["payload"].as_str().unwrap(), &text, &target, &seed, None);
         assert!(
             output.starts_with(r#"{"ok":true,"#),
             "{}: {output:.300}",
             case.file
         );
+        let copy = (top.as_str(), made_text.as_str());
+        let paste = (
+            made["payload"].as_str().unwrap(),
+            target.as_str(),
+            output.as_str(),
+        );
+        assert_the_editors_arguments_change_nothing(&case.file, &text, &preview, copy, paste);
         kept = ids
             .iter()
             .map(|id| (id.clone(), b2c_core_wasm::symbols_in_scope(id, None)))
@@ -470,6 +521,59 @@ proptest! {
         let found = codes(&result["diagnostics"]);
         if result["stage"] != json!("generate") {
             prop_assert!(!found.contains(&String::from("B2C-E0701")));
+        }
+    }
+
+    /// Garbage files and source maps in the preview the editor passes to a
+    /// copy never panic: a well-formed one is cut from (ranges that do not
+    /// fit are skipped), a malformed one is refused.
+    #[test]
+    fn garbage_in_the_reused_preview_never_panics(
+        contents in "\\PC{0,80}",
+        numbers in prop::collection::vec(any::<u32>(), 0..30),
+        small in prop::collection::vec(0..6_u32, 0..30),
+        path_matches in any::<bool>(),
+    ) {
+        let game = common::example("guessing_game");
+        let preview = update(&game, 4);
+        let ranges: Vec<u32> = numbers.iter().zip(small.iter().cycle()).map(|(n, s)| n % 4 * s + n / 7 % 9).collect();
+        let reuse = json!({
+            "contentHash": preview["contentHash"],
+            "indentWidth": 4,
+            "files": [{"path": if path_matches { "main.cpp" } else { "other.cpp" }, "kind": "source", "contents": contents}],
+            "sourceMap": {
+                "version": 2,
+                "modules": ["mod_main"],
+                "blocks": ["b009", "b004"],
+                "parts": [{"kind": "whole"}],
+                "files": [{"path": "main.cpp", "ranges": ranges}],
+            },
+        });
+        let output = b2c_core_wasm::clipboard_make(&game, r#"["b009", "b004"]"#, r#"{"indentWidth": 4}"#, Some(reuse.to_string()));
+        let result = parse(&output);
+        if result.get("error").is_some() {
+            prop_assert_eq!(&result["error"]["kind"], &json!("invalidArguments"));
+        } else {
+            prop_assert_eq!(&result["ok"], &json!(true));
+        }
+        // Raw numbers too, out of range or not.
+        let mut raw = reuse;
+        raw["sourceMap"]["files"][0]["ranges"] = json!(numbers);
+        let result = parse(&b2c_core_wasm::clipboard_make(&game, r#"["b009"]"#, r#"{"indentWidth": 4}"#, Some(raw.to_string())));
+        prop_assert!(result["ok"] == json!(true) || result["error"]["kind"] == json!("invalidArguments"), "{}", result);
+    }
+
+    /// Any text as the editor's arguments never panics: it is used, ignored
+    /// or refused as invalid arguments.
+    #[test]
+    fn editor_arguments_never_panic(text in "\\PC{0,96}") {
+        let game = common::example("guessing_game");
+        for output in [
+            b2c_core_wasm::clipboard_make(&game, r#"["b009"]"#, r#"{"indentWidth": 4}"#, Some(text.clone())),
+            b2c_core_wasm::paste_prepare("{}", &game, r#"{"module": "mod_main"}"#, &"0".repeat(64), Some(text.clone())),
+        ] {
+            let result = parse(&output);
+            prop_assert!(result.get("error").is_none_or(|error| error["kind"] == json!("invalidArguments")), "{}", output);
         }
     }
 

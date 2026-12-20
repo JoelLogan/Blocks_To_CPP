@@ -22,7 +22,10 @@ use std::collections::HashMap;
 use b2c_ir::diag::Part;
 use b2c_ir::source_map::{FileMap, MappedRange, Position, SourceMap};
 use b2c_ir::{BlockId, ModuleId};
-use serde::{Deserialize, Serialize, Serializer};
+use b2c_model::Json;
+use serde::{Serialize, Serializer};
+
+use crate::json;
 
 /// The version of the compact form.
 pub const PREVIEW_SOURCE_MAP_VERSION: u32 = 2;
@@ -30,7 +33,8 @@ pub const PREVIEW_SOURCE_MAP_VERSION: u32 = 2;
 /// Numbers per range.
 const STRIDE: usize = 7;
 
-#[derive(Serialize, Deserialize)]
+/// The compact form as it is written (it is read by [`read`]).
+#[derive(Serialize)]
 struct Compact {
     version: u32,
     modules: Vec<ModuleId>,
@@ -39,10 +43,10 @@ struct Compact {
     files: Vec<CompactFile>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize)]
 struct CompactFile {
     path: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     module: Option<ModuleId>,
     ranges: Vec<u32>,
 }
@@ -123,50 +127,72 @@ pub(crate) fn serialize<S: Serializer>(map: &Option<SourceMap>, serializer: S) -
 
 /// Reads the compact form back into the IR's map, for tests and for any reader that wants the
 /// form of version 1; `None` for anything that is not a well-formed compact map of this version
-/// (another version, a range list that is not a multiple of seven numbers, an index out of
-/// range).
+/// (see [`read`]).
 pub fn expand(json: &str) -> Option<SourceMap> {
-    let compact: Compact = serde_json::from_str(json).ok()?;
-    if compact.version != PREVIEW_SOURCE_MAP_VERSION {
+    read(&b2c_model::parse_json(json).ok()?)
+}
+
+/// Reads a compact map from its parsed JSON (also as part of the clipboard's `reuse_json`,
+/// `crate::args::reuse`), with hand-written readers rather than `serde` derives, which would
+/// add their code to the module (docs/plans/m3-contracts/worker.md §5). `None` for anything
+/// that is not a well-formed compact map of this version: another version, a key the form
+/// does not have or a missing one, a range list that is not a multiple of seven numbers, an
+/// index out of range, an ID that does not follow the ID rules, or a part that is not one.
+pub(crate) fn read<'a>(value: &'a Json) -> Option<SourceMap> {
+    let map = json::object(value, &["version", "modules", "blocks", "parts", "files"])?;
+    if json::number(json::field(map, "version")?)? != PREVIEW_SOURCE_MAP_VERSION {
         return None;
     }
-    let index = |n: u32| usize::try_from(n).ok();
-    let mut files = Vec::with_capacity(compact.files.len());
-    for file in compact.files {
-        if file.ranges.len() % STRIDE != 0 {
+    // Each entry of the three lists is checked here and read where a range
+    // uses it.
+    let modules = json::list(json::field(map, "modules")?)?;
+    let blocks = json::list(json::field(map, "blocks")?)?;
+    let parts = json::list(json::field(map, "parts")?)?;
+    if !(modules.iter().all(|module| json::module_id(module).is_some())
+        && blocks.iter().all(|block| json::block_id(block).is_some())
+        && parts.iter().all(|value| part(value).is_some()))
+    {
+        return None;
+    }
+    let entry = |list: &'a [Json], cell: &Json| list.get(usize::try_from(json::number(cell)?).ok()?);
+    let mut files = Vec::new();
+    for file in json::list(json::field(map, "files")?)? {
+        let file = json::object(file, &["path", "module", "ranges"])?;
+        let cells = json::list(json::field(file, "ranges")?)?;
+        if cells.len() % STRIDE != 0 {
             return None;
         }
-        let mut ranges = Vec::with_capacity(file.ranges.len() / STRIDE);
-        for cells in file.ranges.chunks_exact(STRIDE) {
-            let &[
+        let mut ranges = Vec::with_capacity(cells.len() / STRIDE);
+        for range in cells.chunks_exact(STRIDE) {
+            let [
                 start_line,
                 start_column,
                 end_line,
                 end_column,
                 module,
                 block,
-                part,
-            ] = cells
+                kind,
+            ] = range
             else {
                 return None;
             };
             ranges.push(MappedRange {
                 start: Position {
-                    line: start_line,
-                    column: start_column,
+                    line: json::number(start_line)?,
+                    column: json::number(start_column)?,
                 },
                 end: Position {
-                    line: end_line,
-                    column: end_column,
+                    line: json::number(end_line)?,
+                    column: json::number(end_column)?,
                 },
-                module: compact.modules.get(index(module)?)?.clone(),
-                block: compact.blocks.get(index(block)?)?.clone(),
-                part: compact.parts.get(index(part)?)?.clone(),
+                module: json::module_id(entry(modules, module)?)?,
+                block: json::block_id(entry(blocks, block)?)?,
+                part: part(entry(parts, kind)?)?,
             });
         }
         files.push(FileMap {
-            path: file.path,
-            module: file.module,
+            path: json::text(json::field(file, "path")?)?.to_owned(),
+            module: json::maybe_module(file, "module")?,
             ranges,
         });
     }
@@ -174,6 +200,35 @@ pub fn expand(json: &str) -> Option<SourceMap> {
     Some(SourceMap {
         version: crate::facade::SOURCE_MAP_VERSION,
         files,
+    })
+}
+
+/// A [`Part`] in its JSON form (`{"kind": "whole"}`, `{"kind": "field", "name": …}`,
+/// `{"kind": "input", "name": …}`, `{"kind": "tokens", "input": …, "start": …, "end": …}`).
+fn part(value: &Json) -> Option<Part> {
+    let kind = json::text(json::get(value, "kind")?)?;
+    Some(match kind {
+        "whole" => {
+            json::object(value, &["kind"])?;
+            Part::Whole
+        }
+        "field" | "input" => {
+            let name = json::text(json::field(json::object(value, &["kind", "name"])?, "name")?)?.to_owned();
+            if kind == "field" {
+                Part::Field { name }
+            } else {
+                Part::Input { name }
+            }
+        }
+        "tokens" => {
+            let entries = json::object(value, &["kind", "input", "start", "end"])?;
+            Part::Tokens {
+                input: json::text(json::field(entries, "input")?)?.to_owned(),
+                start: json::number(json::field(entries, "start")?)?,
+                end: json::number(json::field(entries, "end")?)?,
+            }
+        }
+        _ => return None,
     })
 }
 

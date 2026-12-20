@@ -742,15 +742,24 @@ describe('the preview pipeline', () => {
       read: readDocument,
       service,
     });
-    void pipeline.runNow();
+    const first = pipeline.runNow();
     await vi.advanceTimersByTimeAsync(0);
     expect(service.calls[0]?.options).toEqual({ indentWidth: 4 });
+    service.calls[0]?.resolve(updateFixture(service.calls[0].json, []));
+    await first;
+    // The applied preview's code has the width its update ran with (worker.md §5).
+    expect(useAppStore.getState().analysis.indentWidth).toBe(4);
 
     useAppStore
       .getState()
       .actions.setSettings({ value: settingsFixture({ codeStyle: { indentWidth: 2 } }) });
     await vi.advanceTimersByTimeAsync(50);
     expect(service.calls[1]?.options).toEqual({ indentWidth: 2 });
+    // Until that preview is applied, the store still has the one at 4.
+    expect(useAppStore.getState().analysis.indentWidth).toBe(4);
+    service.calls[1]?.resolve(updateFixture(service.calls[1].json, []));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useAppStore.getState().analysis.indentWidth).toBe(2);
     pipeline.dispose();
   });
 

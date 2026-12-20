@@ -22,22 +22,36 @@
  * - **Duplicate** is a copy and a paste in memory, leaving both clipboards alone: a statement's
  *   copy goes directly after it, any other block's next to it on the canvas.
  *
+ * The C++ of a copy has the machine's indent width. What the editor already holds about the
+ * document goes along (docs/plans/m3-contracts/worker.md §5): with a copy, the store's applied
+ * preview (its content hash, indent width, files and source map), which the core cuts the C++
+ * from when the canvas is that document at that width; with a paste, the store's scope index
+ * answer at the target, which the core binds references against when the canvas is the indexed
+ * document. Both come from the store only, never built otherwise, and the core checks the content
+ * hash itself; without a match it analyses the document once and keeps that analysis, so a
+ * duplicate analyses at most once.
+ *
  * Every action runs synchronously, so a copy can still fill the DOM event that asked for it. No
  * action throws: problems are reported through the notifier.
  */
 import {
   type BdmBlock,
   type BdmDocument,
+  type ClipboardReuse,
   CoreError,
   CoreTrap,
   type CoreWasm,
   type Diagnostic,
   MAX_DOCUMENT_BYTES,
+  type PasteTarget,
   type UnresolvedRef,
+  type VisibleSymbols,
 } from '@blocks2cpp/b2c-core-wasm';
 import * as Blockly from 'blockly/core';
 
 import type { EditorContext } from '../../app/editor-types';
+import { type AnalysisState, NO_SCOPE } from '../../app/store';
+import { indentWidth } from '../../app/store/selectors';
 import { readModule } from '../sync/workspaceToBdm';
 import {
   anchorForBlock,
@@ -171,7 +185,12 @@ export class ClipboardController {
     if (snapshot === null) {
       return null;
     }
-    const made = this.withCore(action, (core) => core.clipboardMake(snapshot.json, [block.id]));
+    const state = this.options.store.getState();
+    const options = { indentWidth: indentWidth(state) };
+    const reuse = appliedPreview(state.analysis);
+    const made = this.withCore(action, (core) =>
+      core.clipboardMake(snapshot.json, [block.id], options, reuse),
+    );
     if (!made.ok) {
       if (made.invalidArguments) {
         this.options.notify({ kind: 'unavailable', action, reason: 'internal' });
@@ -267,16 +286,18 @@ export class ClipboardController {
     if (seed === null) {
       return { kind: 'failed' };
     }
-    let prepared = this.withCore(action, (core) =>
-      core.pastePrepare(text, snapshot.json, pasteTarget(anchor, snapshot.moduleId), seed),
-    );
+    const prepare = (target: PasteTarget) => {
+      const visible = indexAnswer(this.options.store.getState().analysis, target);
+      return this.withCore(action, (core) =>
+        core.pastePrepare(text, snapshot.json, target, seed, visible),
+      );
+    };
+    let prepared = prepare(pasteTarget(anchor, snapshot.moduleId));
     if (!prepared.ok && prepared.invalidArguments && anchor.kind !== 'canvas') {
       // The target block is not one the core can see (for example inside a placeholder): the
       // canvas always is. The same seed is fine: nothing was pasted with it.
       anchor = { kind: 'canvas', near: anchor.block, at: null };
-      prepared = this.withCore(action, (core) =>
-        core.pastePrepare(text, snapshot.json, pasteTarget(anchor, snapshot.moduleId), seed),
-      );
+      prepared = prepare(pasteTarget(anchor, snapshot.moduleId));
     }
     if (!prepared.ok) {
       if (prepared.invalidArguments) {
@@ -464,6 +485,37 @@ export class ClipboardController {
       console.error('The compiler core could not be restarted', error);
     });
   }
+}
+
+/**
+ * The store's applied preview, for a copy to cut its C++ from (docs/plans/m3-contracts/worker.md
+ * §5), or `null` when there is none with code (none yet, or a document that did not load).
+ */
+function appliedPreview(analysis: AnalysisState): ClipboardReuse | null {
+  const { preview, indentWidth: width } = analysis;
+  const contentHash = preview?.contentHash ?? null;
+  const sourceMap = preview?.sourceMap ?? null;
+  if (preview === null || contentHash === null || sourceMap === null || width === null) {
+    return null;
+  }
+  return { contentHash, indentWidth: width, files: preview.files, sourceMap };
+}
+
+/**
+ * The store's scope index answer at `target`, for a paste to bind against
+ * (docs/plans/m3-contracts/worker.md §5), or `null` without an index: the editor's own core made
+ * the preview (and keeps its analysis), or no index fits the document shown.
+ */
+function indexAnswer(analysis: AnalysisState, target: PasteTarget): VisibleSymbols | null {
+  const { preview, scope } = analysis;
+  const contentHash = preview?.contentHash ?? null;
+  if (contentHash === null || scope === null || scope === NO_SCOPE) {
+    return null;
+  }
+  return {
+    contentHash,
+    symbols: scope.visibleAt(target.module, target.block, target.input),
+  };
 }
 
 /**

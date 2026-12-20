@@ -33,13 +33,19 @@ export interface Glue {
   /** `b2c_core_wasm::conversion_table`. */
   conversion_table(): string;
   /** `b2c_core_wasm::clipboard_make`. */
-  clipboard_make(document_json: string, block_ids_json: string): string;
+  clipboard_make(
+    document_json: string,
+    block_ids_json: string,
+    options_json: string,
+    reuse_json?: string | null,
+  ): string;
   /** `b2c_core_wasm::paste_prepare`. */
   paste_prepare(
     clipboard_text: string,
     document_json: string,
     target_json: string,
     seed_hex: string,
+    visible_json?: string | null,
   ): string;
 }
 

@@ -510,12 +510,46 @@ fn ref_kind(info: &SymbolInfo) -> Option<RefKind> {
     })
 }
 
+/// A symbol visible at a paste target, with only what binding reads: its
+/// ID, its name, its module, the kind a payload names it by, and the owner
+/// of a field or an enumerator. The scope query's answer ([`SymbolInfo`])
+/// gives it ([`Self::of`]), and so does the editor's scope index answer,
+/// read straight from its JSON (`crate::args::visible`); either way binding
+/// follows the same rules (05 §5.12).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct VisibleSymbol {
+    /// The symbol's ID.
+    pub(crate) id: SymbolId,
+    /// The name the user gave it.
+    pub(crate) name: String,
+    /// The module that declares it.
+    pub(crate) module: ModuleId,
+    /// The kind a payload names it by; `None` for a namespace ([`ref_kind`]).
+    pub(crate) kind: Option<RefKind>,
+    /// The struct or enum of a field or an enumerator; `None` for any other
+    /// kind.
+    pub(crate) owner: Option<SymbolId>,
+}
+
+impl VisibleSymbol {
+    /// What binding reads of a symbol the scope query lists.
+    pub(crate) fn of(info: SymbolInfo) -> Self {
+        Self {
+            kind: ref_kind(&info),
+            owner: member_owner(&info).cloned(),
+            id: info.id,
+            name: info.name,
+            module: info.module,
+        }
+    }
+}
+
 /// The symbols visible at a paste target, with what decides which one a
 /// recorded name binds to: the namespaces of each (from the target
 /// document's [`declarations`]) and the target's module.
 pub(crate) struct Target<'a> {
     /// What the scope query lists there.
-    pub(crate) visible: &'a [SymbolInfo],
+    pub(crate) visible: &'a [VisibleSymbol],
     /// The target document's declarations.
     pub(crate) declared: &'a BTreeMap<SymbolId, Declared>,
     /// The module pasted into.
@@ -525,15 +559,15 @@ pub(crate) struct Target<'a> {
 impl Target<'_> {
     /// Whether a visible symbol is the one a payload's `refs` entry names:
     /// the same kind and the same qualified name (see the module docs).
-    fn names(&self, reference: &ClipboardRef, info: &SymbolInfo) -> bool {
+    fn names(&self, reference: &ClipboardRef, info: &VisibleSymbol) -> bool {
         self.named(&reference.name, reference.kind, info)
     }
 
     /// Whether a visible symbol has the qualified name `name` and the kind
     /// `kind`. A field or an enumerator is never matched by name alone: it
     /// is bound again through its owner ([`bind_member`]).
-    fn named(&self, name: &str, kind: RefKind, info: &SymbolInfo) -> bool {
-        if ref_kind(info) != Some(kind) {
+    fn named(&self, name: &str, kind: RefKind, info: &VisibleSymbol) -> bool {
+        if info.kind != Some(kind) {
             return false;
         }
         match kind {
@@ -558,8 +592,8 @@ impl Target<'_> {
     /// none, the only one. Another module's shared definition is among
     /// `found` beside the module's own one only when their namespaces differ
     /// (a global's recorded name has none), as the scope query lists it.
-    fn pick<'s>(&self, found: &[&'s SymbolInfo]) -> Option<&'s SymbolInfo> {
-        let own: Vec<&SymbolInfo> = found
+    fn pick<'s>(&self, found: &[&'s VisibleSymbol]) -> Option<&'s VisibleSymbol> {
+        let own: Vec<&VisibleSymbol> = found
             .iter()
             .copied()
             .filter(|info| info.module == *self.module)
@@ -611,9 +645,9 @@ fn bind_member(sym: &SymbolId, reference: &ClipboardRef, target: &Target<'_>) ->
     };
     let own_owner = visible
         .iter()
-        .find(|info| info.id == *sym && ref_kind(info) == Some(reference.kind))
-        .and_then(member_owner);
-    let owners: Vec<&SymbolInfo> = visible
+        .find(|info| info.id == *sym && info.kind == Some(reference.kind))
+        .and_then(|info| info.owner.as_ref());
+    let owners: Vec<&VisibleSymbol> = visible
         .iter()
         .filter(|info| target.named(owner_name, owner_kind(reference.kind), info))
         .collect();
@@ -626,10 +660,10 @@ fn bind_member(sym: &SymbolId, reference: &ClipboardRef, target: &Target<'_>) ->
     if own_owner == Some(owner) {
         return Member::Keep;
     }
-    let members: Vec<&SymbolInfo> = visible
+    let members: Vec<&VisibleSymbol> = visible
         .iter()
         .filter(|info| {
-            ref_kind(info) == Some(reference.kind) && member_owner(info) == Some(owner) && info.name == member
+            info.kind == Some(reference.kind) && info.owner.as_ref() == Some(owner) && info.name == member
         })
         .collect();
     match members.as_slice() {
@@ -681,7 +715,7 @@ pub(crate) fn rebind(
             }
             continue;
         }
-        let named: Vec<&SymbolInfo> = visible
+        let named: Vec<&VisibleSymbol> = visible
             .iter()
             .filter(|info| target.names(reference, info))
             .collect();
@@ -692,8 +726,7 @@ pub(crate) fn rebind(
             Some(only) => {
                 binding.rebound.insert(sym.clone(), only.id.clone());
             }
-            None if named.is_empty() && itself.is_some_and(|info| ref_kind(info) == Some(reference.kind)) => {
-            }
+            None if named.is_empty() && itself.is_some_and(|info| info.kind == Some(reference.kind)) => {}
             None => binding.unresolved.push(Unresolved {
                 sym: sym.clone(),
                 name: Some(reference.name.clone()),
@@ -910,7 +943,7 @@ mod tests {
             declared: &declared,
             module: &module,
         };
-        target.names(reference, info)
+        target.names(reference, &VisibleSymbol::of(info.clone()))
     }
 
     /// [`rebind`] in module `m`, every symbol at global scope.
@@ -921,11 +954,12 @@ mod tests {
     ) -> Binding {
         let declared = BTreeMap::new();
         let module = module();
+        let visible: Vec<VisibleSymbol> = visible.iter().cloned().map(VisibleSymbol::of).collect();
         rebind(
             outside,
             refs,
             &Target {
-                visible,
+                visible: &visible,
                 declared: &declared,
                 module: &module,
             },
@@ -1027,7 +1061,10 @@ mod tests {
             module: &module,
         };
         let matches = |recorded: &str, id: &str| {
-            target.names(&reference(recorded, RefKind::Function), &function(id, "area"))
+            target.names(
+                &reference(recorded, RefKind::Function),
+                &VisibleSymbol::of(function(id, "area")),
+            )
         };
         for (recorded, expected) in [
             ("::area", "f"),
@@ -1044,7 +1081,7 @@ mod tests {
         assert!(!matches("geo::", "g"));
 
         // A member binds through its namespaced owner.
-        let visible = [user_type("sh", "Shape"), field("w", "width", "sh")];
+        let visible = [user_type("sh", "Shape"), field("w", "width", "sh")].map(VisibleSymbol::of);
         let target = Target {
             visible: &visible,
             declared: &table,

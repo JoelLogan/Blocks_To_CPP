@@ -39,7 +39,7 @@ const PAIRWISE_LIMIT: usize = 16;
 
 /// A parsed JSON value.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Json {
+pub enum Json {
     /// `null`.
     Null,
     /// `true` or `false`.
@@ -543,6 +543,38 @@ impl<'a> Parser<'a> {
     }
 }
 
+/// Where [`parse_json`] stopped in a text it refused: a 1-based line and a
+/// 1-based column counted in characters. It says nothing else about the
+/// text, so a message built from it never repeats untrusted input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JsonError {
+    /// 1-based line.
+    pub line: usize,
+    /// 1-based column, in characters.
+    pub column: usize,
+}
+
+/// Parses one JSON value that makes up the whole text, with the loader's
+/// rules: nesting and the number of values are limited, and a key repeated
+/// in an object is refused like a syntax error. For the small JSON
+/// arguments that the editor passes to the core beside a document
+/// (`b2c-core-wasm`'s clipboard arguments), which are read with
+/// hand-written readers over [`Json`] rather than `serde` derives.
+///
+/// # Errors
+/// [`JsonError`] at the first syntax error, limit or repeated key.
+pub fn parse_json(text: &str) -> Result<Json, JsonError> {
+    let offset = match parse(text) {
+        Ok(parsed) => match parsed.duplicates.first() {
+            None => return Ok(parsed.value),
+            Some(duplicate) => duplicate.offset,
+        },
+        Err(error) => error.offset,
+    };
+    let (line, column) = line_columns(text, &[offset]).first().copied().unwrap_or((1, 1));
+    Err(JsonError { line, column })
+}
+
 /// Converts byte offsets to 1-based (line, column) pairs, where the column
 /// counts characters. Runs in one pass over the text, however many offsets.
 pub(crate) fn line_columns(text: &str, offsets: &[usize]) -> Vec<(usize, usize)> {
@@ -597,6 +629,18 @@ mod tests {
 
     fn err(text: &str) -> ParseError {
         parse(text).unwrap_err()
+    }
+
+    #[test]
+    fn parse_json_refuses_repeated_keys_and_says_only_where() {
+        assert_eq!(parse_json(r#"{"a": [1, "x"]}"#), Ok(ok(r#"{"a": [1, "x"]}"#)));
+        assert_eq!(
+            parse_json("{\"a\": 1,\n \"a\": 2}"),
+            Err(JsonError { line: 2, column: 2 })
+        );
+        assert_eq!(parse_json("[1, <script>]"), Err(JsonError { line: 1, column: 5 }));
+        assert_eq!(parse_json(""), Err(JsonError { line: 1, column: 1 }));
+        assert!(parse_json(&"[".repeat(MAX_JSON_DEPTH + 1)).is_err());
     }
 
     #[test]

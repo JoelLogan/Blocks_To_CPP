@@ -86,6 +86,8 @@ fn copy(document: &str, ids: &[&str]) -> String {
     let made = parse(&b2c_core_wasm::clipboard_make(
         document,
         &serde_json::to_string(ids).unwrap(),
+        r#"{"indentWidth": 4}"#,
+        None,
     ));
     assert_eq!(made["ok"], true, "{made}");
     made["payload"].as_str().unwrap().to_owned()
@@ -110,6 +112,7 @@ fn paste_after(payload: &str, document: &str, after: &str) -> Value {
         document,
         &target,
         &format!("{:064x}", 7),
+        None,
     ));
     assert_eq!(pasted["ok"], true, "{pasted}");
     pasted

@@ -31,10 +31,12 @@
 //! [`update`] keeps the analysis of the document it previewed, and
 //! [`symbols_in_scope`] answers from it, so opening a dropdown never re-runs
 //! the pipeline. The editor asks only after its own update has finished, so
-//! the answer is about the document it shows. The clipboard exports use the
-//! kept analysis when it belongs to the document they are given, and
-//! analyse that document otherwise. Each WebAssembly instance has one such
-//! [`Session`]; a fresh instance starts without one.
+//! the answer is about the document it shows. The clipboard exports use
+//! what the editor passes about the document they are given (its applied
+//! preview, its scope index's answer at a paste target) when it belongs to
+//! that document, else the kept analysis when it does, and otherwise analyse
+//! that document and keep that one analysis. Each WebAssembly instance has
+//! one such [`Session`]; a fresh instance starts without one.
 //!
 //! # One load per edit
 //!
@@ -67,6 +69,7 @@ pub mod compact;
 mod cut;
 pub mod error;
 pub mod facade;
+mod json;
 pub mod options;
 pub mod scope;
 mod scope_index;
@@ -78,7 +81,7 @@ use std::cell::RefCell;
 
 use wasm_bindgen::prelude::wasm_bindgen;
 
-pub use args::PasteTarget;
+pub use args::{PasteTarget, Reuse, Visible};
 pub use clipboard::{NOT_DECLARED, Unresolved};
 pub use compact::PREVIEW_SOURCE_MAP_VERSION;
 pub use error::{FacadeError, Failure};
@@ -229,19 +232,46 @@ pub fn conversion_table() -> String {
 /// Copies blocks of a document (05 §5.12).
 ///
 /// `block_ids_json` is a JSON list of distinct block IDs of the document,
-/// in copy order. Returns `{"ok": true, "payload": "<canonical clipboard
-/// JSON>", "text": "<their C++>", "diagnostics": []}`, where `text` is
-/// absent when none of the blocks produce code. A document that does not
-/// load gives `{"ok": false, "diagnostics": [...]}`; a malformed list or an
-/// ID that is not a block of the document gives
+/// in copy order; `options_json` is the preview options,
+/// `{"indentWidth": 2 | 4}`, the indent width of the C++ on `text/plain`.
+/// `reuse_json` is `null` (absent) or the editor's applied preview,
+/// `{"contentHash", "indentWidth", "files", "sourceMap"}` with the files
+/// and the compact source map as `update` returned them: when the
+/// document's content hash and the indent width equal these, the C++ is cut
+/// from them and nothing is analysed; otherwise they are ignored
+/// (docs/plans/m3-contracts/worker.md §5).
+///
+/// Returns `{"ok": true, "payload": "<canonical clipboard JSON>", "text":
+/// "<their C++>", "diagnostics": []}`, where `text` is absent when none of
+/// the blocks produce code. A document that does not load gives
+/// `{"ok": false, "diagnostics": [...]}`; invalid options give
+/// `{"error": {"kind": "invalidOptions", …}}`; a malformed list or
+/// `reuse_json`, or an ID that is not a block of the document, gives
 /// `{"error": {"kind": "invalidArguments", …}}`. See
 /// [`Session::clipboard_make`].
 #[wasm_bindgen]
-pub fn clipboard_make(document_json: &str, block_ids_json: &str) -> String {
-    match args::block_ids(block_ids_json) {
-        Ok(ids) => with_session(|session| wire::clipboard_made(&session.clipboard_make(document_json, &ids))),
-        Err(error) => wire::error(&error),
-    }
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen passes an optional string by value"
+)]
+pub fn clipboard_make(
+    document_json: &str,
+    block_ids_json: &str,
+    options_json: &str,
+    reuse_json: Option<String>,
+) -> String {
+    let made = || -> Result<String, FacadeError> {
+        let ids = args::block_ids(block_ids_json)?;
+        let options = PreviewOptions::from_json(options_json)?;
+        let reuse = match reuse_json.as_deref() {
+            Some(text) => Some(args::reuse(text)?),
+            None => None,
+        };
+        Ok(with_session(|session| {
+            wire::clipboard_made(&session.clipboard_make(document_json, &ids, &options, reuse.as_ref()))
+        }))
+    };
+    made().unwrap_or_else(|error| wire::error(&error))
 }
 
 /// Prepares a clipboard payload for pasting (05 §5.12).
@@ -270,18 +300,46 @@ pub fn clipboard_make(document_json: &str, block_ids_json: &str) -> String {
 /// in `blocks` and no block has a `stack`, so the list can be inserted into
 /// the statement list as it is.
 ///
+/// `visible_json` is `null` (absent) or the editor's scope index answer at
+/// the target, `{"contentHash", "symbols"}` (its `visibleAt`): when the
+/// document's content hash equals `contentHash`, references are bound
+/// against these symbols and nothing is analysed; otherwise it is ignored
+/// (docs/plans/m3-contracts/worker.md §5). The binding rules are the same
+/// either way.
+///
 /// A payload or document that does not load gives `{"ok": false,
 /// "unresolved": [], "diagnostics": [...]}` with the loader's codes; a
-/// malformed target or seed, or a target the document does not have, gives
-/// `{"error": {"kind": "invalidArguments", …}}`. See
+/// malformed target, seed or `visible_json`, or a target the document does
+/// not have, gives `{"error": {"kind": "invalidArguments", …}}`. See
 /// [`Session::paste_prepare`].
 #[wasm_bindgen]
-pub fn paste_prepare(clipboard_text: &str, document_json: &str, target_json: &str, seed_hex: &str) -> String {
-    let arguments = args::paste_target(target_json).and_then(|target| Ok((target, args::seed(seed_hex)?)));
-    match arguments {
-        Ok((target, seed)) => with_session(|session| {
-            wire::pasted(&session.paste_prepare(clipboard_text, document_json, &target, seed))
-        }),
-        Err(error) => wire::error(&error),
-    }
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen passes an optional string by value"
+)]
+pub fn paste_prepare(
+    clipboard_text: &str,
+    document_json: &str,
+    target_json: &str,
+    seed_hex: &str,
+    visible_json: Option<String>,
+) -> String {
+    let pasted = || -> Result<String, FacadeError> {
+        let target = args::paste_target(target_json)?;
+        let seed = args::seed(seed_hex)?;
+        let visible = match visible_json.as_deref() {
+            Some(text) => Some(args::visible(text)?),
+            None => None,
+        };
+        Ok(with_session(|session| {
+            wire::pasted(&session.paste_prepare(
+                clipboard_text,
+                document_json,
+                &target,
+                seed,
+                visible.as_ref(),
+            ))
+        }))
+    };
+    pasted().unwrap_or_else(|error| wire::error(&error))
 }

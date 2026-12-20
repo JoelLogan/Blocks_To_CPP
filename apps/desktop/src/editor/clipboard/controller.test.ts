@@ -16,12 +16,15 @@ import {
   type CoreWasm,
   MAX_DOCUMENT_BYTES,
   type PastePrepareResult,
+  type PreviewResult,
+  type ScopeIndex,
 } from '@blocks2cpp/b2c-core-wasm';
+import type { SymbolInfo } from '@blocks2cpp/ipc-types';
 import * as Blockly from 'blockly/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { resetAppStore, useAppStore } from '../../app/store';
-import { diagnosticFixture, projectFixture } from '../../app/testing/fixtures';
+import { NO_SCOPE, resetAppStore, useAppStore } from '../../app/store';
+import { diagnosticFixture, projectFixture, settingsFixture } from '../../app/testing/fixtures';
 import { guessingGame } from '../diagnostics/testing';
 import { loadModule } from '../sync/bdmToWorkspace';
 import { readTopBlocks } from '../sync/workspaceToBdm';
@@ -133,13 +136,19 @@ describe('with a working core', () => {
     const scripted = scriptedCore();
     const clipboard = controller({ core: () => scripted.core });
     expect(clipboard.copy(block('b004'))).toEqual({ payload: 'PAYLOAD', text: 'f();\n' });
-    expect(scripted.clipboardMake).toHaveBeenCalledWith(expect.any(String), ['b004']);
+    expect(scripted.clipboardMake).toHaveBeenCalledWith(
+      expect.any(String),
+      ['b004'],
+      { indentWidth: 4 },
+      null,
+    );
     expect(memory.get()).toEqual({ payload: 'PAYLOAD', text: 'f();\n' });
 
     const outcome = clipboard.paste(null, anchorForBlock(block('b004')));
     expect(outcome).toMatchObject({ kind: 'pasted', attached: true });
-    const [text, , target, seed] = scripted.pastePrepare.mock.calls[0] ?? [];
+    const [text, , target, seed, visible] = scripted.pastePrepare.mock.calls[0] ?? [];
     expect(text).toBe('PAYLOAD');
+    expect(visible).toBeNull();
     expect(target).toEqual({ module: 'mod_main', block: 'b004', input: null });
     expect(seed).toBe(SEED);
     expect(workspace.getBlockById(PRINT.id)?.getPreviousBlock()?.id).toBe('b004');
@@ -162,6 +171,129 @@ describe('with a working core', () => {
     expect(clipboard.canCopy(slot)).toBe(false);
     expect(clipboard.canCopy(null)).toBe(false);
     expect(clipboard.paste(null, ON_CANVAS)).toEqual({ kind: 'nothing' });
+  });
+});
+
+describe('what the editor holds about the document (worker.md §5)', () => {
+  const HASH = 'cd'.repeat(32);
+  const SOURCE_MAP = { version: 2, modules: [], blocks: [], parts: [], files: [] } as const;
+  const FILES = [{ path: 'main.cpp', kind: 'source', contents: 'int main() {}\n' }] as const;
+  const SECRET: SymbolInfo = {
+    id: 's_secret',
+    name: 'secret',
+    kind: 'variable',
+    isConst: false,
+    type: 'int',
+    module: 'mod_main',
+    declBlock: 'b002',
+  };
+
+  /** An applied preview of the shown document at `indentWidth`, with `scope` beside it. */
+  function applied(indentWidth: 2 | 4, scope: ScopeIndex | typeof NO_SCOPE | null): void {
+    const preview = {
+      stage: 'generate',
+      diagnostics: [],
+      files: [...FILES],
+      sourceMap: SOURCE_MAP,
+      buildable: true,
+      placeholders: 0,
+      contentHash: HASH,
+      blockTypes: {},
+      symbols: [SECRET],
+      slotTypes: {},
+    } as unknown as PreviewResult;
+    useAppStore.getState().actions.setAnalysis({ preview, scope, indentWidth });
+  }
+
+  /** A scope index that answers `visibleAt` with `SECRET` and records what it was asked. */
+  function index() {
+    const visibleAt = vi.fn<ScopeIndex['visibleAt']>(() => [SECRET]);
+    return { scope: { visibleAt } as unknown as ScopeIndex, visibleAt };
+  }
+
+  it("copies at the machine's indent width, with nothing to reuse before a preview", () => {
+    useAppStore.getState().actions.setSettings({
+      value: settingsFixture({ codeStyle: { indentWidth: 2 } }),
+    });
+    const scripted = scriptedCore();
+    controller({ core: () => scripted.core }).copy(block('b004'));
+    expect(scripted.clipboardMake.mock.calls[0]?.slice(2)).toEqual([{ indentWidth: 2 }, null]);
+  });
+
+  it('passes the applied preview with the indent width its code has', () => {
+    useAppStore.getState().actions.setSettings({
+      value: settingsFixture({ codeStyle: { indentWidth: 2 } }),
+    });
+    // The settings changed to 2 since the preview at 4 was applied: the preview says 4.
+    applied(4, null);
+    const scripted = scriptedCore();
+    controller({ core: () => scripted.core }).copy(block('b004'));
+    expect(scripted.clipboardMake.mock.calls[0]?.slice(2)).toEqual([
+      { indentWidth: 2 },
+      { contentHash: HASH, indentWidth: 4, files: FILES, sourceMap: SOURCE_MAP },
+    ]);
+  });
+
+  it('passes nothing to reuse for a preview without code', () => {
+    applied(4, null);
+    const { preview } = useAppStore.getState().analysis;
+    if (preview === null) {
+      throw new Error('no preview');
+    }
+    useAppStore.getState().actions.setAnalysis({
+      preview: { ...preview, contentHash: null, sourceMap: null, files: [] },
+    });
+    const scripted = scriptedCore();
+    controller({ core: () => scripted.core }).copy(block('b004'));
+    expect(scripted.clipboardMake.mock.calls[0]?.[3]).toBeNull();
+  });
+
+  it('passes the scope index answer at the target, only with an index', () => {
+    const { scope, visibleAt } = index();
+    applied(4, scope);
+    const scripted = scriptedCore();
+    const clipboard = controller({ core: () => scripted.core });
+    clipboard.paste('PAYLOAD', anchorForBlock(block('b004')));
+    expect(visibleAt).toHaveBeenCalledWith('mod_main', 'b004', null);
+    expect(scripted.pastePrepare.mock.calls[0]?.[4]).toEqual({
+      contentHash: HASH,
+      symbols: [SECRET],
+    });
+    // The editor's own core made the preview, or no index fits: nothing.
+    for (const none of [null, NO_SCOPE] as const) {
+      useAppStore.getState().actions.setAnalysis({ scope: none });
+      clipboard.paste('PAYLOAD', anchorForBlock(block('b004')));
+      expect(scripted.pastePrepare.mock.lastCall?.[4]).toBeNull();
+    }
+  });
+
+  it('asks the index again for the canvas when the core cannot see the target', () => {
+    const { scope, visibleAt } = index();
+    applied(4, scope);
+    const scripted = scriptedCore();
+    scripted.pastePrepare.mockImplementationOnce(() => {
+      throw new CoreError('invalidArguments', 'pastePrepare: unknown block');
+    });
+    controller({ core: () => scripted.core }).paste('PAYLOAD', anchorForBlock(block('b004')));
+    expect(visibleAt.mock.calls).toEqual([
+      ['mod_main', 'b004', null],
+      ['mod_main', null, null],
+    ]);
+    expect(scripted.pastePrepare).toHaveBeenCalledTimes(2);
+  });
+
+  it('duplicates with the preview for the copy and the index for the paste', () => {
+    const { scope } = index();
+    applied(4, scope);
+    const scripted = scriptedCore();
+    controller({ core: () => scripted.core }).duplicate(block('b004'));
+    expect(scripted.clipboardMake).toHaveBeenCalledOnce();
+    expect(scripted.clipboardMake.mock.calls[0]?.[3]).toMatchObject({ contentHash: HASH });
+    expect(scripted.pastePrepare).toHaveBeenCalledOnce();
+    expect(scripted.pastePrepare.mock.calls[0]?.[4]).toEqual({
+      contentHash: HASH,
+      symbols: [SECRET],
+    });
   });
 });
 

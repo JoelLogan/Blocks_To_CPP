@@ -31,10 +31,15 @@ use serde_json::{Value, json};
 
 // ---------------------------------------------------------------- helpers
 
+/// The preview options at the default indent width.
+const FOUR: &str = r#"{"indentWidth": 4}"#;
+
 fn make(document: &str, ids: &[&str]) -> Value {
     parse(&b2c_core_wasm::clipboard_make(
         document,
         &serde_json::to_string(ids).unwrap(),
+        FOUR,
+        None,
     ))
 }
 
@@ -58,7 +63,9 @@ fn target(module: &str, block: Option<&str>, input: Option<&str>) -> String {
 }
 
 fn paste(payload: &str, document: &str, target: &str, seed_hex: &str) -> Value {
-    parse(&b2c_core_wasm::paste_prepare(payload, document, target, seed_hex))
+    parse(&b2c_core_wasm::paste_prepare(
+        payload, document, target, seed_hex, None,
+    ))
 }
 
 /// `paste_prepare` that must succeed.
@@ -379,44 +386,46 @@ fn a_reference_whose_declaration_is_gone_gets_no_entry() {
 }
 
 #[test]
-fn the_code_comes_from_the_last_preview_or_is_generated() {
+fn the_code_has_the_options_indent_width() {
     let game = example("guessing_game");
     let mut session = Session::new();
     let ids = [b2c_ir::BlockId::new("b009").unwrap()];
-    // No preview yet: generated at the default indent width.
-    let four = session.clipboard_make(&game, &ids).unwrap().text.unwrap();
+    let two_spaces = PreviewOptions {
+        indent_width: b2c_core_wasm::IndentWidth::Two,
+    };
+    let four_spaces = PreviewOptions::default();
+    let text = |session: &mut Session, document: &str, options: &PreviewOptions| {
+        session
+            .clipboard_make(document, &ids, options, None)
+            .unwrap()
+            .text
+            .unwrap()
+    };
+    // No preview yet: generated at the options' width.
+    let four = text(&mut session, &game, &four_spaces);
     assert!(four.contains("\n    std::cout"), "{four}");
-    // After a preview at width 2, from that preview.
-    session.update(
-        &game,
-        &PreviewOptions {
-            indent_width: b2c_core_wasm::IndentWidth::Two,
-        },
-    );
-    let two = session.clipboard_make(&game, &ids).unwrap().text.unwrap();
+    let two = text(&mut session, &game, &two_spaces);
     assert!(two.contains("\n  std::cout"), "{two}");
     assert!(!two.contains("\n    std::cout"), "{two}");
-    // Another document: generated, at the last preview's width.
+    // After a preview at width 2, from that preview's analysis, still at the
+    // options' width.
+    session.update(&game, &two_spaces);
+    let analyses = session.clipboard_analyses();
+    assert_eq!(text(&mut session, &game, &two_spaces), two);
+    assert_eq!(text(&mut session, &game, &four_spaces), four);
+    assert_eq!(session.clipboard_analyses(), analyses);
+    // Another document: generated at the options' width.
     let mut value: Value = serde_json::from_str(&game).unwrap();
     let print = find_mut(&mut value, "b006").unwrap();
     print["inputs"]["ITEM0"] = json!({"expr": [{"str": "Higher!"}]});
-    let other = session
-        .clipboard_make(&value.to_string(), &ids)
-        .unwrap()
-        .text
-        .unwrap();
+    let other = text(&mut session, &value.to_string(), &two_spaces);
     assert!(other.contains("\n  std::cout << \"Higher!\""), "{other}");
     // Layout-only changes keep the content hash: the kept analysis is used.
     let mut moved: Value = serde_json::from_str(&game).unwrap();
     moved["modules"][0]["workspace"]["blocks"][0]["x"] = json!(400);
-    assert_eq!(
-        session
-            .clipboard_make(&moved.to_string(), &ids)
-            .unwrap()
-            .text
-            .unwrap(),
-        two
-    );
+    let analyses = session.clipboard_analyses();
+    assert_eq!(text(&mut session, &moved.to_string(), &two_spaces), two);
+    assert_eq!(session.clipboard_analyses(), analyses);
 }
 
 #[test]
@@ -439,11 +448,11 @@ fn copy_refuses_bad_arguments_and_reports_bad_documents() {
         r#"["b005", "b005"]"#,
         r#"["nope"]"#,
     ] {
-        let result = parse(&b2c_core_wasm::clipboard_make(&game, ids));
+        let result = parse(&b2c_core_wasm::clipboard_make(&game, ids, FOUR, None));
         assert_eq!(result["error"]["kind"], "invalidArguments", "{ids}");
         assert_eq!(result.as_object().unwrap().len(), 1);
     }
-    let unknown = parse(&b2c_core_wasm::clipboard_make(&game, r#"["nope"]"#));
+    let unknown = parse(&b2c_core_wasm::clipboard_make(&game, r#"["nope"]"#, FOUR, None));
     assert!(
         unknown["error"]["message"]
             .as_str()
@@ -1084,13 +1093,15 @@ fn fresh_ids_never_collide_with_the_document() {
 #[test]
 fn repeated_duplicates_keep_the_document_loadable() {
     let mut document = example("guessing_game");
-    let session = Session::new();
+    let mut session = Session::new();
     let (payload, _) = copy(&document, &["b005"]);
     let target = b2c_core_wasm::args::paste_target(&target("mod_main", Some("b005"), None)).unwrap();
     for n in 0..300_u64 {
         let mut seed = [0u8; 32];
         seed[..8].copy_from_slice(&n.to_be_bytes());
-        let pasted = session.paste_prepare(&payload, &document, &target, seed).unwrap();
+        let pasted = session
+            .paste_prepare(&payload, &document, &target, seed, None)
+            .unwrap();
         assert!(pasted.unresolved.is_empty());
         let blocks = serde_json::to_value(&pasted.blocks).unwrap();
         document = insert(&document, 0, Some("b005"), None, &blocks);
@@ -1234,7 +1245,7 @@ fn the_malicious_clipboard_suite_is_refused_with_the_loader_codes() {
     for (name, expected) in clipboard_cases() {
         let bytes = std::fs::read(clipboard_suite().join(&name)).unwrap();
         let text = String::from_utf8(bytes).unwrap();
-        let output = b2c_core_wasm::paste_prepare(&text, &game, &at, &seed(12));
+        let output = b2c_core_wasm::paste_prepare(&text, &game, &at, &seed(12), None);
         if expected.is_none() {
             // An accepted payload may nest deeper than serde_json's default
             // parsing limit once it is wrapped in the result.
@@ -1301,6 +1312,367 @@ fn generated_attacks_are_refused() {
     assert_eq!(refused(&wrong), ["B2C-E0138"]);
     assert_eq!(refused(&game), ["B2C-E0138"]);
     assert_eq!(refused(""), ["B2C-E0103"]);
+}
+
+// ------------------------------------- what the editor passes (worker.md §5)
+
+/// The `reuse_json` the editor builds from its applied preview of
+/// `document` at `indent_width`.
+fn reuse_json(document: &str, indent_width: u8) -> String {
+    let preview = update(document, indent_width);
+    assert!(preview["contentHash"].is_string(), "the document does not load");
+    json!({
+        "contentHash": preview["contentHash"],
+        "indentWidth": indent_width,
+        "files": preview["files"],
+        "sourceMap": preview["sourceMap"],
+    })
+    .to_string()
+}
+
+fn options(indent_width: u8) -> PreviewOptions {
+    PreviewOptions {
+        indent_width: b2c_core_wasm::IndentWidth::from_spaces(u64::from(indent_width)).unwrap(),
+    }
+}
+
+fn block_id(id: &str) -> b2c_ir::BlockId {
+    b2c_ir::BlockId::new(id).unwrap()
+}
+
+/// The examples, with documents of several modules and namespaces.
+fn documents() -> Vec<(String, String)> {
+    let mut all: Vec<(String, String)> = examples().into_iter().map(|e| (e.name, e.text)).collect();
+    all.push((String::from("two namespaces"), two_namespaces(false)));
+    all.push((String::from("two namespaces, swapped"), two_namespaces(true)));
+    all
+}
+
+#[test]
+fn a_matching_preview_gives_the_same_copy_and_nothing_is_analysed() {
+    for (name, text) in documents() {
+        let value: Value = serde_json::from_str(&text).unwrap();
+        let mut ids = Vec::new();
+        block_ids(&value, &mut ids);
+        for width in [2, 4] {
+            let reuse = b2c_core_wasm::args::reuse(&reuse_json(&text, width)).unwrap();
+            let options = options(width);
+            let mut reusing = Session::new();
+            let mut analysing = Session::new();
+            let mut previewed = Session::new();
+            previewed.update(&text, &options);
+            for id in &ids {
+                let blocks = [block_id(id)];
+                let expected = analysing.clipboard_make(&text, &blocks, &options, None);
+                assert!(expected.is_ok(), "{name} {id}: {expected:?}");
+                assert_eq!(
+                    reusing.clipboard_make(&text, &blocks, &options, Some(&reuse)),
+                    expected,
+                    "{name} {id} at {width}"
+                );
+                // An instance that never previewed gives what one that did gives.
+                assert_eq!(
+                    previewed.clipboard_make(&text, &blocks, &options, None),
+                    expected,
+                    "{name} {id} at {width}"
+                );
+            }
+            // Every copy of one document at one width analysed once.
+            assert_eq!(reusing.clipboard_analyses(), 0, "{name}");
+            assert_eq!(analysing.clipboard_analyses(), 1, "{name}");
+            assert_eq!(previewed.clipboard_analyses(), 0, "{name}");
+        }
+    }
+}
+
+#[test]
+fn the_export_reuses_the_preview_it_is_given() {
+    let game = example("guessing_game");
+    let ids = r#"["b009", "b004"]"#;
+    for width in [2_u8, 4] {
+        let options = format!(r#"{{"indentWidth": {width}}}"#);
+        let expected = b2c_core_wasm::clipboard_make(&game, ids, &options, None);
+        assert!(expected.starts_with(r#"{"ok":true,"#), "{expected}");
+        let reuse = reuse_json(&game, width);
+        assert_eq!(
+            b2c_core_wasm::clipboard_make(&game, ids, &options, Some(reuse)),
+            expected
+        );
+    }
+}
+
+#[test]
+fn a_preview_of_another_document_or_width_is_ignored() {
+    let game = example("guessing_game");
+    let mut value: Value = serde_json::from_str(&game).unwrap();
+    find_mut(&mut value, "b006").unwrap()["inputs"]["ITEM0"] = json!({"expr": [{"str": "Higher!"}]});
+    let changed = value.to_string();
+    let blocks = [block_id("b009")];
+    let game_at_four = b2c_core_wasm::args::reuse(&reuse_json(&game, 4)).unwrap();
+
+    // Another document: its own code.
+    let mut session = Session::new();
+    let made = session
+        .clipboard_make(&changed, &blocks, &options(4), Some(&game_at_four))
+        .unwrap();
+    assert!(made.text.as_deref().unwrap().contains("\"Higher!\""), "{made:?}");
+    assert_eq!(session.clipboard_analyses(), 1);
+    assert_eq!(
+        Session::new().clipboard_make(&changed, &blocks, &options(4), None),
+        Ok(made)
+    );
+
+    // Another indent width: generated at the options' width.
+    let mut session = Session::new();
+    let made = session
+        .clipboard_make(&game, &blocks, &options(2), Some(&game_at_four))
+        .unwrap();
+    assert!(
+        made.text.as_deref().unwrap().contains("\n  std::cout"),
+        "{made:?}"
+    );
+    assert_eq!(session.clipboard_analyses(), 1);
+
+    // A preview whose code is not this document's but whose content hash is:
+    // the code is cut from what was given (the editor passes only its applied
+    // preview, so this cannot happen there).
+    let mut foreign = b2c_core_wasm::args::reuse(&reuse_json(&changed, 4)).unwrap();
+    foreign.content_hash = game_at_four.content_hash;
+    let made = Session::new()
+        .clipboard_make(&game, &blocks, &options(4), Some(&foreign))
+        .unwrap();
+    assert!(made.text.as_deref().unwrap().contains("\"Higher!\""), "{made:?}");
+}
+
+#[test]
+fn a_duplicate_and_repeated_pastes_analyse_once() {
+    let game = example("guessing_game");
+    let other = other_document();
+    let mut session = Session::new();
+    let seed = [7; 32];
+    let at = |block: Option<&str>, input: Option<&str>| {
+        b2c_core_wasm::args::paste_target(&target("mod_main", block, input)).unwrap()
+    };
+    // A duplicate: a copy and a paste of one document.
+    let made = session
+        .clipboard_make(&game, &[block_id("b009")], &options(4), None)
+        .unwrap();
+    assert_eq!(session.clipboard_analyses(), 1);
+    for (block, input) in [(Some("b009"), None), (None, None), (Some("b005"), Some("BODY"))] {
+        let pasted = session.paste_prepare(&made.payload, &game, &at(block, input), seed, None);
+        assert!(pasted.is_ok(), "{pasted:?}");
+    }
+    assert_eq!(session.clipboard_analyses(), 1);
+    // Another document is analysed, and replaces the one kept.
+    session
+        .paste_prepare(&made.payload, &other, &at(None, None), seed, None)
+        .unwrap();
+    assert_eq!(session.clipboard_analyses(), 2);
+    session
+        .paste_prepare(&made.payload, &game, &at(None, None), seed, None)
+        .unwrap();
+    assert_eq!(session.clipboard_analyses(), 3);
+    // A copy at another indent width than the one kept analyses again.
+    session
+        .clipboard_make(&game, &[block_id("b009")], &options(2), None)
+        .unwrap();
+    assert_eq!(session.clipboard_analyses(), 4);
+    session
+        .clipboard_make(&game, &[block_id("b009")], &options(2), None)
+        .unwrap();
+    session
+        .paste_prepare(&made.payload, &game, &at(None, None), seed, None)
+        .unwrap();
+    assert_eq!(session.clipboard_analyses(), 4);
+    // A preview of the document answers both from then on.
+    session.update(&other, &options(4));
+    session
+        .clipboard_make(&other, &[block_id("c1")], &options(2), None)
+        .unwrap();
+    session
+        .paste_prepare(&made.payload, &other, &at(None, None), seed, None)
+        .unwrap();
+    assert_eq!(session.clipboard_analyses(), 4);
+}
+
+#[test]
+fn the_index_answer_binds_as_the_analysis_does() {
+    let mut pastes = 0;
+    for (name, text) in documents() {
+        let preview = update(&text, 4);
+        let index: Value = serde_json::from_str(&b2c_core_wasm::scope_index()).unwrap();
+        let lookup = common::lookup::Lookup::new(index, &preview);
+        let value: Value = serde_json::from_str(&text).unwrap();
+        // Two payloads: the first and the last top-level block of each module.
+        let mut payloads = Vec::new();
+        for module in value["modules"].as_array().unwrap() {
+            let tops = module["workspace"]["blocks"].as_array().unwrap();
+            for top in [tops.first(), tops.last()].into_iter().flatten() {
+                let (payload, _) = copy(&text, &[top["id"].as_str().unwrap()]);
+                payloads.push(payload);
+            }
+        }
+        let mut targets: Vec<(String, Option<String>, Option<String>)> = value["modules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|module| (module["id"].as_str().unwrap().to_owned(), None, None))
+            .collect();
+        for (block, inputs) in common::lookup::blocks_of(&value) {
+            let (_, module) = module_of(&value, &block);
+            targets.push((module.to_owned(), Some(block.clone()), None));
+            for input in inputs {
+                targets.push((module.to_owned(), Some(block.clone()), Some(input)));
+            }
+        }
+        let mut analysing = Session::new();
+        let mut knowing = Session::new();
+        for payload in &payloads {
+            for (module, block, input) in &targets {
+                let at =
+                    b2c_core_wasm::args::paste_target(&target(module, block.as_deref(), input.as_deref()))
+                        .unwrap();
+                let visible = json!({
+                    "contentHash": preview["contentHash"],
+                    "symbols": lookup.visible_at(module, block.as_deref(), input.as_deref()),
+                });
+                let visible = b2c_core_wasm::args::visible(&visible.to_string()).unwrap();
+                let seed = [3; 32];
+                assert_eq!(
+                    knowing.paste_prepare(payload, &text, &at, seed, Some(&visible)),
+                    analysing.paste_prepare(payload, &text, &at, seed, None),
+                    "{name}: {module} {block:?} {input:?}"
+                );
+                pastes += 1;
+            }
+        }
+        assert_eq!(knowing.clipboard_analyses(), 0, "{name}");
+        assert_eq!(analysing.clipboard_analyses(), 1, "{name}");
+    }
+    assert!(pastes > 1000, "{pastes}");
+}
+
+#[test]
+fn an_index_answer_of_another_document_is_ignored() {
+    let game = example("guessing_game");
+    let other = other_document();
+    let (payload, _) = copy(&game, &["b009"]);
+    let at = b2c_core_wasm::args::paste_target(&target("mod_main", None, None)).unwrap();
+    // The game's answer, with no symbols at all: a paste into the game binds
+    // nothing, a paste into another document ignores it.
+    let preview = update(&game, 4);
+    let nothing = b2c_core_wasm::args::visible(
+        &json!({"contentHash": preview["contentHash"], "symbols": []}).to_string(),
+    )
+    .unwrap();
+    let mut session = Session::new();
+    let pasted = session
+        .paste_prepare(&payload, &game, &at, [1; 32], Some(&nothing))
+        .unwrap();
+    assert!(!pasted.unresolved.is_empty());
+    assert_eq!(session.clipboard_analyses(), 0);
+    let pasted = session
+        .paste_prepare(&payload, &other, &at, [1; 32], Some(&nothing))
+        .unwrap();
+    assert_eq!(session.clipboard_analyses(), 1);
+    assert_eq!(
+        Ok(pasted),
+        Session::new().paste_prepare(&payload, &other, &at, [1; 32], None)
+    );
+}
+
+#[test]
+fn malformed_editor_arguments_are_refused() {
+    let game = example("guessing_game");
+    let reuse: Value = serde_json::from_str(&reuse_json(&game, 4)).unwrap();
+    let hash = reuse["contentHash"].as_str().unwrap().to_owned();
+    let with = |key: &str, value: Value| {
+        let mut changed = reuse.clone();
+        changed[key] = value;
+        changed.to_string()
+    };
+    let without = |key: &str| {
+        let mut changed = reuse.clone();
+        changed.as_object_mut().unwrap().remove(key);
+        changed.to_string()
+    };
+    let mut map = reuse["sourceMap"].clone();
+    map["files"][0]["ranges"].as_array_mut().unwrap().pop();
+    let mut out_of_range = reuse["sourceMap"].clone();
+    out_of_range["files"][0]["ranges"][5] = json!(100_000);
+    let other_hash = "0".repeat(64);
+    let bad_reuse = [
+        String::new(),
+        String::from("null"),
+        String::from("[]"),
+        String::from("{}"),
+        with("contentHash", json!("abc")),
+        with("contentHash", json!(null)),
+        with("indentWidth", json!(3)),
+        with("indentWidth", json!("4")),
+        with("files", json!({})),
+        with("files", json!([{"path": "main.cpp"}])),
+        with(
+            "files",
+            json!([{"path": "main.cpp", "kind": "script", "contents": ""}]),
+        ),
+        with("sourceMap", json!(null)),
+        with("sourceMap", json!({"version": 1, "files": []})),
+        with("sourceMap", map),
+        with("sourceMap", out_of_range),
+        with("extra", json!(true)),
+        without("files"),
+        // Refused even when the content hash is another document's.
+        with("contentHash", json!(other_hash)).replace("\"indentWidth\":4", "\"indentWidth\":5"),
+        format!("{}{}", reuse, " ".repeat(b2c_core_wasm::args::MAX_KNOWN_BYTES)),
+    ];
+    for (at, text) in bad_reuse.iter().enumerate() {
+        let result = parse(&b2c_core_wasm::clipboard_make(
+            &game,
+            r#"["b009"]"#,
+            FOUR,
+            Some(text.clone()),
+        ));
+        assert_eq!(result["error"]["kind"], "invalidArguments", "{at}: {result}");
+        let message = result["error"]["message"].as_str().unwrap();
+        assert!(
+            message.contains("the preview to reuse should be"),
+            "{at}: {message}"
+        );
+        assert!(!message.contains(&hash), "{at}: the message repeats the input");
+    }
+    let bad_visible = [
+        String::new(),
+        String::from("{}"),
+        json!({"contentHash": hash}).to_string(),
+        json!({"contentHash": "xyz", "symbols": []}).to_string(),
+        json!({"contentHash": hash, "symbols": {}}).to_string(),
+        json!({"contentHash": hash, "symbols": [{"id": "s1", "name": "x"}]}).to_string(),
+        json!({"contentHash": hash, "symbols": [], "extra": 1}).to_string(),
+        json!({"contentHash": other_hash, "symbols": [1]}).to_string(),
+    ];
+    let canvas = target("mod_main", None, None);
+    let (payload, _) = copy(&game, &["b009"]);
+    for (at, text) in bad_visible.iter().enumerate() {
+        let result = parse(&b2c_core_wasm::paste_prepare(
+            &payload,
+            &game,
+            &canvas,
+            &seed(1),
+            Some(text.clone()),
+        ));
+        assert_eq!(result["error"]["kind"], "invalidArguments", "{at}: {result}");
+        assert!(
+            result["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("the symbols visible at the paste target should be"),
+            "{at}: {result}"
+        );
+    }
+    // Invalid options are invalid options.
+    let result = parse(&b2c_core_wasm::clipboard_make(&game, r#"["b009"]"#, "{}", None));
+    assert_eq!(result["error"]["kind"], "invalidOptions");
 }
 
 // ------------------------------------------------------------- properties

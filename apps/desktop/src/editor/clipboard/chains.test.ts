@@ -228,7 +228,9 @@ describe.skipIf(!WITH_CORE)('on a rendered canvas', () => {
     editor = opened;
     await settle();
     const before = state(opened.session);
-    const made = core.clipboardMake(JSON.stringify(opened.document()), ['b010']);
+    const made = core.clipboardMake(JSON.stringify(opened.document()), ['b010'], {
+      indentWidth: 4,
+    });
     if (!made.ok) {
       throw new Error('the copy failed');
     }

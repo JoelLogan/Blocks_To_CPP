@@ -12,24 +12,32 @@
 //! update whose document does not load keeps it, just as the editor keeps
 //! showing the last good preview then (06 §6.13), so the scope query answers
 //! about the document on screen; before the first good update it has no
-//! answer (`None`, `null` from the export). The clipboard functions are
-//! given the document they work on; they use the kept analysis only when
-//! that document has the same content hash (05 §5.11) as the previewed one,
-//! and otherwise analyse it themselves, so they are always right about the
-//! document they were given.
-
-use std::borrow::Cow;
+//! answer (`None`, `null` from the export).
+//!
+//! The clipboard functions are given the document they work on, and are
+//! always right about it (docs/plans/m3-contracts/worker.md §5). While the
+//! preview runs in its worker this instance previews nothing, so the editor
+//! also passes what it already holds about the document: for a copy, the
+//! applied preview's code ([`Reuse`]), which the copy cuts its text from
+//! when the content hash (05 §5.11) and the indent width match; for a
+//! paste, the scope index's answer at the target ([`Visible`]), which the
+//! paste binds against when the content hash matches. Either way nothing is
+//! analysed. Otherwise a function uses the kept preview's analysis when
+//! that preview has the document's content hash, and else analyses the
+//! document and keeps that one analysis, keyed by content hash and indent
+//! width, so a duplicate (a copy and a paste of one document), or several
+//! pastes into an unchanged document, analyse once.
 
 use b2c_codegen::CodegenOptions;
 use b2c_ir::{BlockId, Diagnostic, SymbolInfo};
 use b2c_lang::Analysis;
 use b2c_model::{Block, Document};
 
-use crate::args::PasteTarget;
-use crate::clipboard::{self, Unresolved};
+use crate::args::{PasteTarget, Reuse, Visible};
+use crate::clipboard::{self, Unresolved, VisibleSymbol};
 use crate::error::{FacadeError, Failure};
 use crate::facade::{self, Preview, Update};
-use crate::options::PreviewOptions;
+use crate::options::{IndentWidth, PreviewOptions};
 use crate::scope;
 
 /// What a session keeps from the last update whose document loaded.
@@ -39,7 +47,23 @@ struct LastPreview {
     content_hash: [u8; 32],
     /// The analysis of the resolved document.
     analysis: Analysis,
-    /// The options its code was generated with.
+    /// The options its code was generated with, for the clipboard's code:
+    /// a copy sets their indent width to its own (the analysis does not
+    /// depend on it).
+    codegen_options: CodegenOptions,
+}
+
+/// The analysis the clipboard functions made themselves, for a document no
+/// preview matched.
+#[derive(Debug, Clone)]
+struct ClipboardAnalysis {
+    /// The content hash of the analysed document.
+    content_hash: [u8; 32],
+    /// The indent width of [`Self::codegen_options`].
+    indent_width: IndentWidth,
+    /// The analysis of the resolved document.
+    analysis: Analysis,
+    /// The options to generate its code with, at that indent width.
     codegen_options: CodegenOptions,
 }
 
@@ -48,9 +72,14 @@ struct LastPreview {
 #[derive(Debug, Clone, Default)]
 pub struct Session {
     last: Option<LastPreview>,
-    /// The indent width of the last preview, for code generated when the
-    /// kept analysis does not match a document (the default before any
-    /// preview).
+    /// The one analysis the clipboard functions keep (see the module docs);
+    /// dropped by an update whose document loads, whose analysis is kept
+    /// instead.
+    clipboard: Option<ClipboardAnalysis>,
+    /// How many documents the clipboard functions have analysed.
+    analyses: u64,
+    /// The indent width of the last preview: the key of an analysis a paste
+    /// makes (the default before any preview).
     options: PreviewOptions,
 }
 
@@ -105,6 +134,7 @@ impl Session {
         self.options = *options;
         match facade::run_update(document_json.as_bytes(), *options) {
             Ok((run, text_hash)) => {
+                self.clipboard = None;
                 self.last = Some(LastPreview {
                     content_hash: run.content_hash,
                     analysis: run.analysis,
@@ -156,20 +186,55 @@ impl Session {
         last.analysis.scope_at(&block, input)
     }
 
-    /// The analysis of a loaded document, and the options to generate its
-    /// code with: the kept ones when the content hashes match, otherwise
-    /// new ones.
-    fn analysis_for(&self, document: &Document) -> (Cow<'_, Analysis>, Cow<'_, CodegenOptions>) {
-        let hash = b2c_model::content_hash(document);
-        if let Some(last) = self.last.as_ref().filter(|last| last.content_hash == hash) {
-            return (
-                Cow::Borrowed(&last.analysis),
-                Cow::Borrowed(&last.codegen_options),
-            );
+    /// How many documents the clipboard functions ([`Self::clipboard_make`],
+    /// [`Self::paste_prepare`]) have analysed since the session was made:
+    /// neither analyses when the editor's [`Reuse`] or [`Visible`] matches,
+    /// or the kept preview or the clipboard's own analysis has the
+    /// document's content hash.
+    pub fn clipboard_analyses(&self) -> u64 {
+        self.analyses
+    }
+
+    /// The analysis of a loaded document whose content hash is `hash`, and
+    /// the options to generate its code with at `indent_width`: the kept
+    /// preview's when it has that content hash (at that width), else
+    /// the clipboard's own when it has that content hash and, if
+    /// `indent_width` is given, that width; otherwise the document is
+    /// analysed and that analysis is kept instead, keyed by `hash` and the
+    /// width (the last preview's when none is given).
+    fn analysis_for(
+        &mut self,
+        document: &Document,
+        hash: [u8; 32],
+        indent_width: Option<IndentWidth>,
+    ) -> (&Analysis, &CodegenOptions) {
+        let wanted = indent_width.unwrap_or(self.options.indent_width);
+        if let Some(last) = self.last.as_mut().filter(|last| last.content_hash == hash) {
+            last.codegen_options.indent_width = wanted.spaces();
+            return (&last.analysis, &last.codegen_options);
         }
-        let (resolved, _, analysis) = facade::analyse(document);
-        let options = facade::codegen_options(&resolved.project.name, self.options);
-        (Cow::Owned(analysis), Cow::Owned(options))
+        let kept = match self.clipboard.take() {
+            Some(kept)
+                if kept.content_hash == hash
+                    && indent_width.is_none_or(|width| kept.indent_width == width) =>
+            {
+                kept
+            }
+            _ => {
+                let (resolved, _, analysis) = facade::analyse(document);
+                let codegen_options =
+                    facade::codegen_options(&resolved.project.name, PreviewOptions { indent_width: wanted });
+                self.analyses = self.analyses.saturating_add(1);
+                ClipboardAnalysis {
+                    content_hash: hash,
+                    indent_width: wanted,
+                    analysis,
+                    codegen_options,
+                }
+            }
+        };
+        let kept = self.clipboard.insert(kept);
+        (&kept.analysis, &kept.codegen_options)
     }
 
     /// Copies blocks: the clipboard payload and the blocks' C++.
@@ -182,11 +247,16 @@ impl Session {
     /// checked with [`b2c_model::load_clipboard`] before it is returned, so
     /// what is copied can always be pasted.
     ///
-    /// The C++ is the last preview's code when that preview shows this
-    /// document (generated again from its kept analysis and options, so the
-    /// text is the same), and otherwise code generated now for this
-    /// document at the last preview's indent width; it is cut by whole
-    /// blocks (see `cut.rs`).
+    /// The C++ is the document's code at `options`' indent width, cut by
+    /// whole blocks (see `cut.rs`). With a `reuse` of this document's
+    /// content hash at that indent width (the editor's applied preview) it
+    /// is cut from `reuse`'s files and source map, and nothing is analysed or
+    /// generated; a range that does not fit the files is skipped. Otherwise
+    /// `reuse` is ignored and the code is generated again from the kept
+    /// preview's analysis when that preview has this content hash, and
+    /// otherwise from the clipboard's own analysis of the document, made
+    /// once per content hash and indent width (see the module docs). The
+    /// same document and width always give the same text.
     ///
     /// # Errors
     /// [`Failure::Diagnostics`] when the document does not load, or when the
@@ -194,16 +264,31 @@ impl Session {
     /// near the 32 MiB limit, whose payload is larger); [`Failure::Error`]
     /// with [`FacadeError::InvalidArguments`] when an ID is not a block of the
     /// document.
-    pub fn clipboard_make(&self, document_json: &str, blocks: &[BlockId]) -> Result<ClipboardMade, Failure> {
+    pub fn clipboard_make(
+        &mut self,
+        document_json: &str,
+        blocks: &[BlockId],
+        options: &PreviewOptions,
+        reuse: Option<&Reuse>,
+    ) -> Result<ClipboardMade, Failure> {
         let document = b2c_model::load(document_json.as_bytes())?;
         let copies = clipboard::select(&document, blocks)?;
         let top: Vec<BlockId> = copies.iter().map(|block| block.id.clone()).collect();
         let payload = b2c_model::to_canonical_clipboard_json(&clipboard::payload(&document, copies));
         b2c_model::load_clipboard(payload.as_bytes())?;
 
-        let (analysis, options) = self.analysis_for(&document);
-        let generation = b2c_codegen::generate_with_report(&analysis.program, &options);
-        let text = crate::cut::cut_blocks(&generation.project.files, &generation.project.source_map, &top);
+        let hash = b2c_model::content_hash(&document);
+        let generated;
+        let (files, source_map) = if let Some(reuse) =
+            reuse.filter(|reuse| reuse.content_hash == hash && reuse.indent_width == options.indent_width)
+        {
+            (&reuse.files, &reuse.source_map)
+        } else {
+            let (analysis, codegen_options) = self.analysis_for(&document, hash, Some(options.indent_width));
+            generated = b2c_codegen::generate_with_report(&analysis.program, codegen_options).project;
+            (&generated.files, &generated.source_map)
+        };
+        let text = crate::cut::cut_blocks(files, source_map, &top);
         Ok(ClipboardMade { payload, text })
     }
 
@@ -227,6 +312,14 @@ impl Session {
     /// whose original symbol is visible at the target with the same kind
     /// keeps it, even if it was renamed since the copy.
     ///
+    /// The symbols visible at `target` are `visible`'s when it was made for
+    /// a document with this content hash (the editor's scope index answered
+    /// for this target), and nothing is analysed; otherwise `visible` is
+    /// ignored and they come from the kept preview's analysis when that
+    /// preview has this content hash, and else from the clipboard's own
+    /// analysis of the document, made once per content hash (see the module
+    /// docs).
+    ///
     /// For a target in or after a block (`target.block` set), each block
     /// with a loose `stack` is followed by its stacked blocks and loses the
     /// `stack`, so the result can be inserted into a statement list as it is;
@@ -238,11 +331,12 @@ impl Session {
     /// the target's module or block is not in the document, or
     /// [`FacadeError::Internal`] when no fresh IDs could be made.
     pub fn paste_prepare(
-        &self,
+        &mut self,
         clipboard_text: &str,
         document_json: &str,
         target: &PasteTarget,
         seed: [u8; 32],
+        visible: Option<&Visible>,
     ) -> Result<Pasted, Failure> {
         let payload = b2c_model::load_clipboard(clipboard_text.as_bytes())?;
         let document = b2c_model::load(document_json.as_bytes())?;
@@ -290,20 +384,33 @@ impl Session {
         let upgrade = b2c_catalog::upgrade_clipboard(&mut copied, b2c_catalog::core_catalog());
         let mut blocks = copied.blocks;
 
-        let (analysis, _) = self.analysis_for(&document);
-        let visible = scope::visible_at(
-            &analysis,
-            &target.module,
-            target.block.as_ref(),
-            target.input.as_deref(),
-        );
+        let hash = b2c_model::content_hash(&document);
+        let analysed: Vec<VisibleSymbol>;
+        let visible: &[VisibleSymbol] =
+            if let Some(known) = visible.filter(|visible| visible.content_hash == hash) {
+                &known.symbols
+            } else {
+                let (analysis, _) = self.analysis_for(&document, hash, None);
+                let symbols = scope::visible_at(
+                    analysis,
+                    &target.module,
+                    target.block.as_ref(),
+                    target.input.as_deref(),
+                );
+                let mut lean = Vec::with_capacity(symbols.len());
+                for info in symbols {
+                    lean.push(VisibleSymbol::of(info));
+                }
+                analysed = lean;
+                &analysed
+            };
         let outside = b2c_model::outside_refs(&blocks);
         let declared = clipboard::declarations(&document);
         let binding = clipboard::rebind(
             &outside,
             &payload.refs,
             &clipboard::Target {
-                visible: &visible,
+                visible,
                 declared: &declared,
                 module: &target.module,
             },

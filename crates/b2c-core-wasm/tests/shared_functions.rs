@@ -77,7 +77,12 @@ fn a_pasted_call_binds_to_the_module_s_own_function_before_another_module_s_shar
             area("src_area", "s_src_area", false)
         ]),
     )]);
-    let made = parse(&b2c_core_wasm::clipboard_make(&source, r#"["src_print"]"#));
+    let made = parse(&b2c_core_wasm::clipboard_make(
+        &source,
+        r#"["src_print"]"#,
+        r#"{"indentWidth": 4}"#,
+        None,
+    ));
     assert_eq!(made["ok"], true, "{made}");
     let payload = made["payload"].as_str().unwrap();
     // The target: `main` has an `area` of its own (which is `B2C-E0213`
@@ -112,6 +117,7 @@ fn a_pasted_call_binds_to_the_module_s_own_function_before_another_module_s_shar
             &target,
             &at,
             &format!("{:064x}", 7),
+            None,
         ));
         assert_eq!(pasted["ok"], true, "{pasted}");
         assert_eq!(pasted["unresolved"], json!([]), "{pasted}");

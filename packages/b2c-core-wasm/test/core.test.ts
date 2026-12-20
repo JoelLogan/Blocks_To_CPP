@@ -138,12 +138,41 @@ describe('createCore', () => {
     expect(glue.symbols_in_scope).toHaveBeenNthCalledWith(1, 'b005', null);
     expect(glue.symbols_in_scope).toHaveBeenNthCalledWith(2, 'b010', 'BODY');
     expect(core.conversionTable()).toEqual([{ from: 'int', to: 'double', conversion: 'widening' }]);
-    expect(core.clipboardMake('{"doc":1}', ['b1', 'b2'])).toEqual({
+    expect(core.clipboardMake('{"doc":1}', ['b1', 'b2'], { indentWidth: 2 })).toEqual({
       ok: true,
       payload: '{}',
       diagnostics: [],
     });
-    expect(glue.clipboard_make).toHaveBeenCalledWith('{"doc":1}', '["b1","b2"]');
+    expect(glue.clipboard_make).toHaveBeenLastCalledWith(
+      '{"doc":1}',
+      '["b1","b2"]',
+      '{"indentWidth":2}',
+      null,
+    );
+    // The applied preview crosses with its known keys only (worker.md §5).
+    const sourceMap = { version: 2, modules: [], blocks: [], parts: [], files: [] } as const;
+    const reuse = {
+      contentHash: 'ab'.repeat(32),
+      indentWidth: 4,
+      files: [
+        { path: 'main.cpp', kind: 'source', module: 'mod_main', contents: 'int x;\n', size: 7 },
+        { path: 'b2c_support.hpp', kind: 'header', contents: '' },
+      ],
+      sourceMap,
+      buildable: true,
+    } as const;
+    core.clipboardMake('{"doc":1}', ['b1'], { indentWidth: 4 }, reuse);
+    expect(vi.mocked(glue.clipboard_make).mock.lastCall?.[3]).toBe(
+      JSON.stringify({
+        contentHash: 'ab'.repeat(32),
+        indentWidth: 4,
+        files: [
+          { path: 'main.cpp', kind: 'source', module: 'mod_main', contents: 'int x;\n' },
+          { path: 'b2c_support.hpp', kind: 'header', contents: '' },
+        ],
+        sourceMap,
+      }),
+    );
     // Only the known keys of the target cross, whatever else the object carries.
     const target = {
       module: 'mod_main',
@@ -162,6 +191,22 @@ describe('createCore', () => {
       'doc',
       '{"module":"mod_main","block":null,"input":null}',
       'ab'.repeat(32),
+      null,
+    );
+    // So does the scope index's answer.
+    const symbol = {
+      id: 's_x',
+      name: 'x',
+      kind: 'variable',
+      isConst: false,
+      type: 'int',
+      module: 'mod_main',
+      declBlock: 'b1',
+    } as const;
+    const visible = { contentHash: 'cd'.repeat(32), symbols: [symbol], extra: 1 };
+    core.pastePrepare('payload', 'doc', target, 'ab'.repeat(32), visible);
+    expect(vi.mocked(glue.paste_prepare).mock.lastCall?.[4]).toBe(
+      JSON.stringify({ contentHash: 'cd'.repeat(32), symbols: [symbol] }),
     );
   });
 
@@ -183,7 +228,7 @@ describe('createCore', () => {
         message: 'conversionTable: the core returned something other than a list',
       }) as Error,
     );
-    expect(() => core.clipboardMake('{}', [])).toThrow(
+    expect(() => core.clipboardMake('{}', [], { indentWidth: 4 })).toThrow(
       expect.objectContaining({ kind: 'invalidArguments' }) as Error,
     );
     expect(() => core.pastePrepare('', '', { module: 'm', block: null, input: null }, '')).toThrow(
@@ -224,8 +269,36 @@ describe('createCore', () => {
       MAX_DOCUMENT_BYTES + 1,
       MAX_DOCUMENT_BYTES + 1,
     ]);
-    core.clipboardMake(text, []);
+    core.clipboardMake(text, [], { indentWidth: 4 });
     expect(vi.mocked(glue.clipboard_make).mock.calls[0]?.[0].length).toBe(MAX_DOCUMENT_BYTES + 1);
+    // What the editor holds about a document is not passed when it is too long: the core
+    // analyses the document instead.
+    const huge = { path: 'main.cpp', kind: 'source', contents: text } as const;
+    const sourceMap = { version: 2, modules: [], blocks: [], parts: [], files: [] } as const;
+    const hash = 'ab'.repeat(32);
+    core.clipboardMake(
+      '{}',
+      [],
+      { indentWidth: 4 },
+      {
+        contentHash: hash,
+        indentWidth: 4,
+        files: [huge],
+        sourceMap,
+      },
+    );
+    expect(vi.mocked(glue.clipboard_make).mock.lastCall?.[3]).toBeNull();
+    const target = { module: 'm', block: null, input: null };
+    const named = {
+      id: 's_x',
+      name: text,
+      kind: 'loopVariable',
+      type: 'int',
+      module: 'm',
+      declBlock: 'b',
+    } as const;
+    core.pastePrepare('', '{}', target, hash, { contentHash: hash, symbols: [named] });
+    expect(vi.mocked(glue.paste_prepare).mock.lastCall?.[4]).toBeNull();
     core.symbolsInScope(text, text);
     const [block, input] = vi.mocked(glue.symbols_in_scope).mock.calls[0] ?? [];
     expect([block?.length, input?.length]).toEqual([

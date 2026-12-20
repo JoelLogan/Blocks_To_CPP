@@ -21,6 +21,7 @@ const repo = (path: string) => fileURLToPath(new URL(`../../../${path}`, import.
 const builtModule = fileURLToPath(new URL('../pkg/b2c_core_wasm_bg.wasm', import.meta.url));
 const built = existsSync(builtModule);
 const required = (process.env['B2C_REQUIRE_WASM'] ?? '') !== '';
+const FOUR = { indentWidth: 4 } as const;
 
 if (!built && !required) {
   console.warn(
@@ -312,24 +313,29 @@ describe.skipIf(!built && !required)('the scope index with the real core', () =>
     const index = ScopeIndex.parse(handle.raw.scopeIndex(), result);
     const document = JSON.parse(text) as Json;
     const module = ((document['modules'] as Json[])[0]?.['id'] as string | undefined) ?? '';
-    const copied = handle.core.clipboardMake(text, ['b005']);
+    const copied = handle.core.clipboardMake(text, ['b005'], FOUR);
     expect(copied.ok).toBe(true);
     if (!copied.ok) {
       return;
     }
     for (const { id } of blocksOf(document)) {
-      const pasted = handle.core.pastePrepare(
-        copied.payload,
-        text,
-        { module, block: id, input: null },
-        '00'.repeat(32),
-      );
+      const target = { module, block: id, input: null };
+      const pasted = handle.core.pastePrepare(copied.payload, text, target, '00'.repeat(32));
+      // With the index's answer (worker.md §5), the same result, the core analysing nothing.
+      const visible = {
+        contentHash: result.contentHash ?? '',
+        symbols: index.visibleAt(module, id, null),
+      };
+      expect(
+        handle.core.pastePrepare(copied.payload, text, target, '00'.repeat(32), visible),
+        id,
+      ).toEqual(pasted);
       if (!pasted.ok) {
         continue;
       }
-      const visible = index.visibleAt(module, id, null).map((info) => info.name);
+      const names = index.visibleAt(module, id, null).map((info) => info.name);
       const bound = pasted.unresolved.length === 0;
-      expect(bound, id).toBe(visible.includes('guess'));
+      expect(bound, id).toBe(names.includes('guess'));
     }
     expect(index.visibleAt(module, null, null)).toEqual(index.parkedScope(module));
   });

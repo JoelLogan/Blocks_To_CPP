@@ -155,6 +155,33 @@ export type ClipboardMakeResult =
   | { ok: false; diagnostics: Diagnostic[] };
 
 /**
+ * What the editor's applied preview holds, for `CoreWasm.clipboardMake()`
+ * (docs/plans/m3-contracts/worker.md §5): the document's content hash, the indent width its code
+ * was generated with, and its files and compact source map, as `update()` returned them. When the
+ * copied document has this content hash and the copy this indent width, the core cuts the copy's
+ * C++ from these and analyses nothing; otherwise it ignores them. Pass only a preview the editor
+ * applied, never one built otherwise.
+ */
+export interface ClipboardReuse {
+  readonly contentHash: string;
+  readonly indentWidth: 2 | 4;
+  readonly files: readonly GeneratedFile[];
+  readonly sourceMap: CompactSourceMap;
+}
+
+/**
+ * What the editor's scope index answers at a paste target, for `CoreWasm.pastePrepare()`
+ * (docs/plans/m3-contracts/worker.md §5): the content hash of the document it was made for and
+ * its `visibleAt` for the target. When the pasted-into document has this content hash, the core
+ * binds references against these symbols and analyses nothing; otherwise it ignores them. The
+ * binding rules are the same either way.
+ */
+export interface VisibleSymbols {
+  readonly contentHash: string;
+  readonly symbols: readonly SymbolInfo[];
+}
+
+/**
  * Where pasted blocks go, and so which symbols their references can bind to (05 §5.12):
  * - `block: null`: the module's canvas, where the pasted blocks are parked: the parked scope,
  *   what is visible at the end of the module's `main` body (its functions alone without one);
@@ -261,9 +288,19 @@ export interface CoreWasm {
   conversionTable(): ConversionRow[];
   /**
    * Copies blocks of a document: `blockIds` in copy order (a listed block inside another listed
-   * block is copied once, as part of it; a top-level block keeps its loose stack).
+   * block is copied once, as part of it; a top-level block keeps its loose stack). `options` is
+   * the machine's code style, the indent width of the C++ for `text/plain`. With `reuse`, the
+   * editor's applied preview, the C++ is cut from its code when it is of this document at this
+   * width; otherwise the core analyses the document, and keeps that one analysis for the next
+   * copy or paste of it (a duplicate analyses once). A `reuse` whose JSON is longer than
+   * `MAX_DOCUMENT_BYTES` characters is not passed: the core analyses instead.
    */
-  clipboardMake(documentJson: string, blockIds: readonly string[]): ClipboardMakeResult;
+  clipboardMake(
+    documentJson: string,
+    blockIds: readonly string[],
+    options: PreviewOptions,
+    reuse?: ClipboardReuse | null,
+  ): ClipboardMakeResult;
   /**
    * Validates a clipboard payload like a project file and prepares its blocks for insertion at
    * `target` in the document. `seedHex` is 64 hex digits of fresh randomness (see
@@ -275,11 +312,17 @@ export interface CoreWasm {
    * was renamed since the copy; so projects that share symbol IDs (copies of one example) bind
    * such references silently, whatever the symbol is called in the target. Otherwise (no match,
    * or several) the reference is listed in `unresolved` with a `B2C-E0201` (06 §6.14.11).
+   *
+   * With `visible`, the editor's scope index answer at `target`, references bind against those
+   * symbols when it is of this document; otherwise the core analyses the document (once for an
+   * unchanged document: it keeps that analysis). A `visible` whose JSON is longer than
+   * `MAX_DOCUMENT_BYTES` characters is not passed.
    */
   pastePrepare(
     clipboardText: string,
     documentJson: string,
     target: PasteTarget,
     seedHex: string,
+    visible?: VisibleSymbols | null,
   ): PastePrepareResult;
 }

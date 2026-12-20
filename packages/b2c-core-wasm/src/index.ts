@@ -22,6 +22,7 @@
 export type {
   CanonicalResult,
   ClipboardMakeResult,
+  ClipboardReuse,
   CompactSourceMap,
   ConversionRow,
   CoreVersion,
@@ -35,6 +36,7 @@ export type {
   StaticConversion,
   UnresolvedRef,
   UpdateResult,
+  VisibleSymbols,
 } from './api';
 export type {
   BdmBlock,

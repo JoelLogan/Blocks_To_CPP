@@ -54,14 +54,12 @@ import {
 import type { AnalysisNotice, useAppStore } from '../../app/store';
 import { recordSpan, startSpan, timed } from '../../lib/timing';
 import { NO_SCOPE } from '../../app/store';
+import { indentWidth } from '../../app/store/selectors';
 import type { CoreHost } from './coreHost';
 import { mainThreadPreviewService, type PreviewAnswer, type PreviewService } from './service';
 
 /** How long the pipeline waits after the last change before it runs (02 §2.4.1). */
 export const PREVIEW_DEBOUNCE_MS = 50;
-
-/** The indent width when the settings have not been read. */
-const DEFAULT_INDENT_WIDTH = 4;
 
 /** What the pipeline works with. */
 export interface PreviewPipelineOptions {
@@ -325,7 +323,7 @@ export class PreviewPipeline {
       const accepted = answer;
       const readDoc = read;
       const apply = (): void => {
-        if (this.applyAnswer(seq, readDoc, accepted, trapped)) {
+        if (this.applyAnswer(seq, readDoc, accepted, previewOptions, trapped)) {
           run.end();
         }
       };
@@ -377,6 +375,7 @@ export class PreviewPipeline {
     seq: number,
     read: ReadDocument,
     answer: PreviewAnswer,
+    options: PreviewOptions,
     trapped: boolean,
   ): boolean {
     const result: UpdateResult = answer.result;
@@ -395,6 +394,7 @@ export class PreviewPipeline {
       actions.setAnalysis({
         preview: result,
         scope: answer.scope,
+        indentWidth: options.indentWidth,
         notice: trapped
           ? 'trapRecovered'
           : analysis.notice === 'syncFailed'
@@ -540,8 +540,6 @@ export class PreviewPipeline {
   }
 
   private indentWidth(): 2 | 4 {
-    return (
-      this.options.store.getState().settings.value?.codeStyle.indentWidth ?? DEFAULT_INDENT_WIDTH
-    );
+    return indentWidth(this.options.store.getState());
   }
 }
