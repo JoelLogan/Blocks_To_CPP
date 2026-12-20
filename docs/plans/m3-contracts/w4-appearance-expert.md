@@ -421,6 +421,10 @@ the tests.
   visual diff's Windows dark scenes with the Appearance setting.
 * [10 §10.1](../../spec/10-roadmap.md#101-milestones) M3: what landed.
 
+*Done on 2026-12-20* (`34c0644`): every section above but 09 §9.2, since
+the visual diff has no Windows dark scenes yet. The project settings page
+has no control for `options.showAdvanced` (W4A-2), which the editor reads.
+
 ## 9. Decisions for the owner
 
 | ID | Question | Recommendation |

@@ -603,3 +603,7 @@ The developer guide (`desktop-architecture.md`, `desktop-security.md`,
 `testing.md`), the benchmarks' README (N4's target moves to
 `webview.preview-1000.update-p95`; the redefined `webview.preview-1000.p95`
 loses it) and the package README describe the worker with the same work.
+
+*Done on 2026-12-20* (`c05b14f`): every section above but 08 §8.13, whose
+nightly security case for the worker is not built yet; the developer
+guide's `desktop-architecture.md` and `desktop-security.md`.
