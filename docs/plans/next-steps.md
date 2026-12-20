@@ -573,7 +573,8 @@ main thread's preview task is often shorter than the 4 ms it looked for;
 - **WebAssembly size:** the core is 1,994,569 bytes after `wasm-opt`
   (after M3-4). The owner decided on 2026-11-24 to raise the budget to
   2,100,000 bytes (ADR-0003 and ADR-0010 amended) and to follow with a
-  saving pass on the core as its own package (§3.10).
+  saving pass on the core as its own package (§3.10). After the saving
+  pass (§3.10 item 4, 2026-12-20) it is 1,898,253 bytes.
 - **Analysis time:** it grows faster than linearly with the module count
   when every module has globals: 128 modules take 0.56 s and 256 take
   1.5 s (the layout of 64 modules sharing structs, functions and globals is
@@ -716,7 +717,21 @@ agent and a review):
 4. **A saving pass on the WebAssembly core** (owner decision of
    2026-11-24, with the budget raised to 2,100,000 bytes): measure what
    the module spends its bytes on and trim it, so the budget can come back
-   down.
+   down. _Done on 2026-12-20_ (`cb5ef75`): the core is 1,898,253 bytes
+   after wasm-opt -Oz (2,099,182 before, -200,929; gzip -9 713,163, from
+   777,873). twiggy on a build kept with names put `core_catalog` first:
+   it retained ~322 KB, ~269 KB of it the `toml` crate's parser and the
+   catalog schema's `serde` derives instantiated for its several
+   deserializers. A build script now converts `catalog/core/*.toml` to
+   JSON, which the core reads with `b2c-model`'s strict parser through a
+   small deserializer, the derives unchanged; a test checks that the JSON
+   gives the catalog the TOML gives. Left in the ledger (shallow bytes with
+   names): `BTreeMap` code for ~150 key and value types (~335 KB), the
+   stable sort's copies, many from collecting into a `BTreeMap` or
+   `BTreeSet` (~153 KB), data (~314 KB, of it the std-name tables ~50 KB
+   and the catalog JSON), the other `serde` derives and `serde_json`
+   (~114 KB) and `b2c-lang`'s lowering (~354 KB); wasm-opt `--converge`
+   would save ~1.5 KB. The budget is the owner's to lower.
 5. **W5's leftovers** (w5-worker.md §11, w5-performance.md §14): the
    clipboard arguments with their copy, paste and duplicate measurements
    (ADR-0016 §1; done as R10 and R11), `coreMemory()` and the nightly security case of
