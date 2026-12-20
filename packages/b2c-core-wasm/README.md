@@ -22,16 +22,16 @@ if (loaded.ok) {
 }
 ```
 
-| Function                                            | Result                                                                                                                                                                                              |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version()`                                         | `{app, catalog, formatVersion, sourceMapVersion}`                                                                                                                                                   |
-| `load(bytes)`                                       | `{ok: true, document, diagnostics}` (migrated, blocks upgraded (05 §5.7), not resolved, canonical key order; a `B2C-E0603` for each block that could not be upgraded) or `{ok: false, diagnostics}` |
-| `canonical(documentJson)`                           | `{ok: true, text, hash, textHash, diagnostics: []}`: what a save writes (05 §5.2), the content hash (05 §5.11) and the SHA-256 of the text                                                          |
-| `update(documentJson, { indentWidth })`             | `{stage, diagnostics, files, sourceMap, buildable, placeholders, contentHash, blockTypes, symbols, slotTypes, textHash}`: the preview and the hash of the canonical text, from one load             |
-| `symbolsInScope(blockId, input)`                    | `SymbolInfo[]` or `null`: what a block may refer to (06 §6.5), from the **last update's** analysis                                                                                                  |
-| `conversionTable()`                                 | `[{from, to, conversion}]` for every pair of static types: the analyser's rule (06 §6.6)                                                                                                            |
-| `clipboardMake(documentJson, blockIds)`             | `{ok: true, payload, text?, diagnostics: []}`: the clipboard payload (05 §5.12) and the blocks' C++                                                                                                 |
-| `pastePrepare(text, documentJson, target, seedHex)` | `{ok: true, blocks, unresolved, diagnostics}`: a payload's blocks ready to insert at `target`                                                                                                       |
+| Function                                                      | Result                                                                                                                                                                                              |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version()`                                                   | `{app, catalog, formatVersion, sourceMapVersion}`                                                                                                                                                   |
+| `load(bytes)`                                                 | `{ok: true, document, diagnostics}` (migrated, blocks upgraded (05 §5.7), not resolved, canonical key order; a `B2C-E0603` for each block that could not be upgraded) or `{ok: false, diagnostics}` |
+| `canonical(documentJson)`                                     | `{ok: true, text, hash, textHash, diagnostics: []}`: what a save writes (05 §5.2), the content hash (05 §5.11) and the SHA-256 of the text                                                          |
+| `update(documentJson, { indentWidth })`                       | `{stage, diagnostics, files, sourceMap, buildable, placeholders, contentHash, blockTypes, symbols, slotTypes, textHash}`: the preview and the hash of the canonical text, from one load             |
+| `symbolsInScope(blockId, input)`                              | `SymbolInfo[]` or `null`: what a block may refer to (06 §6.5), from the **last update's** analysis                                                                                                  |
+| `conversionTable()`                                           | `[{from, to, conversion}]` for every pair of static types: the analyser's rule (06 §6.6)                                                                                                            |
+| `clipboardMake(documentJson, blockIds, options, reuse?)`      | `{ok: true, payload, text?, diagnostics: []}`: the clipboard payload (05 §5.12) and the blocks' C++                                                                                                 |
+| `pastePrepare(text, documentJson, target, seedHex, visible?)` | `{ok: true, blocks, unresolved, diagnostics}`: a payload's blocks ready to insert at `target`                                                                                                       |
 
 - **Every document that enters the editor goes through `load()` first.** Never build editor state
   from a plain `JSON.parse` of untrusted text, and never merge loaded objects into others with
@@ -86,17 +86,23 @@ enumerators of each struct and enum it lists (milestone M3), each with its `owne
 The editor uses the DOM `copy`, `cut` and `paste` events with `application/x-blocks2cpp+json`
 (the payload) and `text/plain` (the C++), and an in-memory copy inside the app (05 §5.12).
 
-- `clipboardMake(documentJson, blockIds)` copies blocks, in the given order. A listed block inside
-  another listed block is copied once, as part of it; a top-level block keeps its loose `stack`.
-  Copies have no canvas position. `refs` names each symbol the blocks use but do not declare:
-  variables, parameters and loop counters by their plain name (`score`), functions with the
-  global qualifier (`::area`), because milestone M2 has no namespaces. The payload is checked
-  with the same loader as a paste before it is returned. `text` is the blocks' C++, cut from the
-  last preview when it shows this document (otherwise generated at the last preview's indent
-  width), as whole blocks: whole lines without their indentation for statements and
-  definitions, the exact expression for value blocks. It is absent when none of the blocks
-  produce code (loose or disabled blocks).
-- `pastePrepare(text, documentJson, target, seedHex)` loads the payload with the **same parser,
+- `clipboardMake(documentJson, blockIds, options, reuse?)` copies blocks, in the given order. A
+  listed block inside another listed block is copied once, as part of it; a top-level block keeps
+  its loose `stack`. Copies have no canvas position. `refs` names each symbol the blocks use but
+  do not declare: variables, parameters and loop counters by their plain name (`score`), functions
+  with the global qualifier (`::area`), because milestone M2 has no namespaces. The payload is
+  checked with the same loader as a paste before it is returned. `text` is the blocks' C++ at
+  `options`' indent width, as whole blocks: whole lines without their indentation for statements
+  and definitions, the exact expression for value blocks. It is absent when none of the blocks
+  produce code (loose or disabled blocks). `reuse` is the editor's applied preview,
+  `{contentHash, indentWidth, files, sourceMap}` as `update()` returned them: when the document has
+  that content hash and `options` that indent width, `text` is cut from it and nothing is
+  analysed; otherwise it is ignored, and the core analyses the document (or uses the analysis of
+  its own last `update()` of it) and keeps that one analysis for the next copy or paste
+  ([worker.md §5](../../docs/plans/m3-contracts/worker.md#5-the-clipboard-arguments)). A malformed
+  `reuse` is `invalidArguments`; one whose JSON is longer than `MAX_DOCUMENT_BYTES` characters is
+  not passed.
+- `pastePrepare(text, documentJson, target, seedHex, visible?)` loads the payload with the **same parser,
   limits and `B2C-E01xx` codes as a project file** (a payload that is not clipboard data is
   `B2C-E0138`), gives every block and every symbol the blocks declare a fresh ID that the document
   does not use, and binds the other references again by qualified name and kind among the symbols
@@ -119,6 +125,9 @@ The editor uses the DOM `copy`, `cut` and `paste` events with `application/x-blo
   - `seedHex` is 64 hex digits of fresh randomness; use `randomSeedHex()` (from
     `crypto.getRandomValues`) for every paste or duplicate. The core itself uses no randomness, so
     the same seed always gives the same IDs.
+  - `visible` is the editor's scope index answer at `target`, `{contentHash, symbols}` (its
+    `visibleAt`): when the document has that content hash, references bind against these symbols
+    by the same rules and nothing is analysed; otherwise it is ignored, as `reuse` is.
 
 ### Errors
 

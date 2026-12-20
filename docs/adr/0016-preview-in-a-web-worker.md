@@ -142,9 +142,17 @@ again, rejected; **the page posts its compiled `WebAssembly.Module`**
   (for a copy, also the indent width) matches; otherwise it analyses and
   keeps that one analysis, so a duplicate analyses once. `clipboard_make`
   takes the preview options, so `text/plain` has the machine's indent width.
-  The spike of §2 measures copy, paste and duplicate at 1,000 blocks on both
-  webviews, with and without the reuse, and the result is written here
-  before the owner decides (*owner to confirm*).
+  The two arguments are read with the loader's strict JSON parser and
+  hand-written readers, not `serde` derives, which would have taken the
+  module about 80 KB over its budget (ADR-0003); a paste binds against a lean
+  record of each visible symbol, by the same rules. Measured on the
+  1,000-block document on Linux (2026-12-20): the core's copy and paste of
+  one block take 17 and 15 ms with the reuse instead of 32 and 29 ms when
+  they analyse (Node); in the app (WebKitGTK, preview worker on, a 20-block
+  stack) the longest task of a copy is 40 ms (53 ms before), and of a paste
+  and a duplicate about 1.2 and 1.3 s (1.4 s before), almost all of it
+  Blockly re-rendering `main`, which the render patch (M3-2) addresses. The owner decided on 2026-12-20 to keep the reuse, and that the
+  three metrics are reported, not gated.
 * **Fallback.** When the worker fails (§3) or a webview refuses to clone a
   `Module`, the preview runs on the main instance as in M2 for the rest of
   the session and calls `scope_index()` after each `update()`, so the editor
@@ -360,6 +368,8 @@ both webviews.
 1. Every module previews in the worker ([§1](#1-what-runs-where)).
 2. Copy and paste reuse the applied preview and analyse on the main instance
    otherwise, decided after the spike's measurement ([§1](#1-what-runs-where)).
+   *Decided on 2026-12-20: kept, with the arguments read without `serde`;
+   copy, paste and duplicate at 1,000 blocks reported, not gated.*
 3. `canonical` stays on the main thread ([§1](#1-what-runs-where)).
 4. A worker that fails for good falls back to the main thread with a log
    entry and no banner ([§1](#1-what-runs-where)).

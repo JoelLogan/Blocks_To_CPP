@@ -732,8 +732,10 @@ includes Raw C++ – review before running."*
   event's `DataTransfer`, with an in-memory copy as the fallback inside the
   app. There is no clipboard plugin and no backend command.
 * The payload is made and checked by the WASM core: `clipboard_make` builds
-  it from the selected blocks (and cuts their C++ from the last preview,
-  whole blocks only, for `text/plain`), and `paste_prepare` loads it with
+  it from the selected blocks (and cuts their C++, whole blocks only, at the
+  machine's indent width, for `text/plain`: from the editor's applied
+  preview when it is of this document at that width, else from code
+  generated for it), and `paste_prepare` loads it with
   `b2c_model::load_clipboard`, which uses the same strict JSON parser, limits,
   text rules and block decoder as `load`, with the same `B2C-E01xx` codes. A
   payload whose `format` is not `blocks2cpp/clipboard` is refused

@@ -158,7 +158,14 @@ project, build, run, toolchain, settings, trust and recovery services:
   changes nothing and lists the loader's codes. One paste is one undo step. A paste must also keep
   the saved (canonical) project text within 32 MiB. Paste, duplicate and cut are all or nothing:
   Blockly's undo events serialise statement chains recursively, so a chain too long for the
-  engine's stack is refused with a notice and nothing changes (`clipboard/chains.ts`).
+  engine's stack is refused with a notice and nothing changes (`clipboard/chains.ts`). The
+  `text/plain` C++ has the machine's indent width. A copy passes the store's applied preview
+  (`analysis.preview` with `analysis.indentWidth`, the width its code has) and a paste the store's
+  scope index answer at its target (`ScopeIndex.visibleAt`), and nothing else: the core cuts the
+  copy's C++ from that preview, or binds the paste against those symbols, when the canvas is that
+  document (the content hash, and for a copy the indent width, match), and otherwise analyses the
+  document once and keeps that analysis, so a duplicate analyses at most once (ADR-0016,
+  `docs/plans/m3-contracts/worker.md` §5).
 - **Menus** (`menus/`, the `menusPlugin`): Blockly's own block and canvas menu items without
   _Inline Inputs_ (never saved), and a _Delete N blocks_ that counts the blocks it deletes (not
   their expression slots), asks with _Cancel_ as the default and deletes in one undo step; _Clean

@@ -1300,6 +1300,17 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   another module shares, which they left out although the toolbox offered
   its _new … with_, and they follow a definition moved into or out of a
   namespace.
+- Copy, paste and duplicate no longer analyse the document on the main
+  thread when the editor already holds what they need: a copy cuts its C++
+  from the applied preview, and a paste binds its references against the
+  scope index's answer at its target, when the canvas is the previewed
+  document; otherwise the core analyses it once and keeps that analysis, so
+  a duplicate analyses at most once. The C++ on `text/plain` has the
+  machine's indent width, even before a preview at that width. Binding
+  follows the same rules. Locally the core's part of a copy or a paste at
+  1,000 blocks takes about 15 ms instead of 30, and a copy's longest task
+  about 40 ms; a paste or a duplicate still takes over a second, Blockly
+  re-rendering `main`.
 
 ### Removed
 
