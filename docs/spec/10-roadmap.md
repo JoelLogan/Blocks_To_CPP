@@ -281,7 +281,8 @@ the getting-started guide describe the polished editor.
   sub-namespaces done after wave W4, as W3's contract has them, and *use
   header of module* after them.)
 * The expert-mode switch (Q8): Friendly/C++ block labels and *Show advanced
-  blocks*. Toolbox search. A project settings dialog (standard, options,
+  blocks* (done in wave W4, on the Settings page,
+  [04 §4.12](04-user-interface.md#412-settings-page)). Toolbox search. A project settings dialog (standard, options,
   build configurations, defines) and run options (arguments, working
   directory, stdin from a file, run in an external terminal).
 * Ending a program's input: in pipe mode, where Ctrl+D is an ordinary byte, a
@@ -327,7 +328,8 @@ the getting-started guide describe the polished editor.
   * lowering parked stacks for the scope query and block types
     ([ADR-0012](../adr/0012-parked-blocks.md));
   * the Appearance setting (System, Light, Dark) after a `[data-theme]`
-    token refactor, with the console's colours following it, and, if still
+    token refactor, with the console's colours following it (done in wave
+    W4, [04 §4.8](04-user-interface.md#48-accessibility)), and, if still
     wanted, *Clear the console when a run starts*;
   * `pnpm doctor`, and a weekly job that follows `BUILDING.md`'s Debian
     steps in Debian 12 and 13 containers;

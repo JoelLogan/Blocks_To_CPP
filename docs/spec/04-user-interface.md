@@ -231,11 +231,22 @@
   Blockly's events off. A block taken out of the flyout gets IDs of its
   own, for itself and every block and shadow in it.
 * **Beginner / Advanced.** Advanced categories and rarely used blocks are
-  hidden until *Show advanced blocks* is enabled (per project, defaulting to
-  the user preference). The gating service that decides this also filters
-  dropdown options: its first gated options are *change*'s bitwise forms,
-  which its menu lists only with *Show advanced blocks* (and always the
-  option a block already has).
+  hidden until *Show advanced blocks* is on: the machine setting on the
+  Settings page (§4.12) or the project's `options.showAdvanced`
+  ([05 §5.3](05-project-format.md#53-top-level-structure)) turns it on. The
+  gating service that decides this also hides what the project's C++
+  standard or the selected toolchain cannot compile: a category, block,
+  dropdown option or type whose catalog `requires` names a newer standard,
+  or a capability the toolchain was probed not to have
+  ([06 §6.10](06-compiler-pipeline.md#610-includes-and-support-helpers)).
+  Something with a fallback, which the generator writes in an older form,
+  is never hidden for the standard or the toolchain, and while no toolchain
+  is known nothing is hidden for it. A change of mode, standard or toolchain rebuilds the toolbox once,
+  outside a drag. Its first gated options are *change*'s bitwise forms,
+  which its menu lists only with *Show advanced blocks*. Gating decides only
+  what is offered: a block or option already in a project is kept, shown and
+  generated as it is, and the build reports what the standard or the
+  compiler cannot do (`E0703`).
 * Toolbox search filters the flyout live (the same fuzzy index as Quick
   Insert).
 * The categories, their order, icons, colours and entries come from
@@ -639,6 +650,11 @@ console and selected text.
   [the M2 accessibility checklist](../manual-tests/m2-accessibility.md). The
   High Contrast themes, the checked colour-blind-safe palette, UI scaling,
   24 px splitter targets and non-drag alternatives come in M5.
+* **In M3** (wave W4) the *Appearance* setting (§4.12) chooses *Follow the
+  system*, *Light* or *Dark*, and the whole window changes at once: the
+  app, the blocks and the console, which is light in the light theme and
+  keeps every text colour at a contrast of at least 4.5:1 in both. The
+  window's title bar follows the system.
 * **In M2** the app and the blocks follow the system's light or dark setting;
   the console is dark in both. Controls the webview draws itself, such as the
   Debug/Release drop-down, are styled explicitly, so their contrast holds in
@@ -742,6 +758,12 @@ The Settings page edits the machine settings
 once and applies to every project on this computer; nothing on the page is
 stored in a project.
 
+* **Appearance:** the colours, *Follow the system* (light or dark as the
+  computer is set, and changing when it does), *Light* or *Dark* (§4.8).
+* **Blocks:** the *Expert mode* switch, *Block labels* (*Friendly* or *C++*,
+  [03 §3.5.2](03-block-language.md#352-friendly-and-c-display-modes)) and
+  *Show advanced blocks* (§4.2). Blocks already in a project stay as they
+  are.
 * **Code style:** the indent width of the generated C++, 2 or 4 spaces (§4.3).
 * **Run on errors:** *Disable Run* or *Show problems* (§4.4).
 * **Console:** the scrollback, 1,000 to 100,000 lines.

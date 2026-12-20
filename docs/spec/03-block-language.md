@@ -277,8 +277,14 @@ Types are **fields, not blocks**. Clicking a type field opens a popover with:
 
 ### 3.5.2 Friendly and C++ display modes
 
-A global toggle (**View → Block labels: Friendly | C++**) switches how types
-and block labels read. Both modes generate identical code.
+A machine setting, *Block labels: Friendly | C++* in the Settings page's
+*Blocks* section ([04 §4.12](04-user-interface.md#412-settings-page)),
+switches how types and block labels read in every project on the computer.
+The *Expert mode* switch above it turns the C++ labels and *Show advanced
+blocks* ([§3.7](#37-block-catalog-by-category)) on or off together, and
+shows a mixed state while only one of them is on. Both modes generate
+identical code, and a change rebuilds the blocks shown without an undo step
+and without changing the project.
 
 | Friendly | C++ |
 | ---------- | ----- |
@@ -288,7 +294,8 @@ and block labels read. Both modes generate identical code.
 | `add (x) to [v]` | `v.push_back(x)` |
 | `read-only reference to Player` | `const Player&` |
 
-**In M2** only the Friendly labels exist; the C++ mode arrives in M3. Type
+**In M2** only the Friendly labels exist; the C++ mode arrived in M3
+(wave W4). Type
 dropdowns show `int`, `double`, `bool`, `char`, `string` and `auto`, with
 `std::string` displayed as `string`. The stored values are the catalog's type
 names (`std::string`), so files do not change when the C++ mode arrives. A
@@ -446,8 +453,10 @@ test in `b2c-catalog` keeps the icons to an allowlist of such characters.
 A new icon joins only after three checks: its DejaVu Sans glyph is checked
 with fontTools, it falls in a Unicode block that Microsoft documents for
 Segoe UI or Segoe UI Symbol, and it is seen drawn in the Windows visual-diff
-candidates. Categories marked *(Adv)* are hidden until **View → Show
-advanced blocks** is enabled, which keeps the beginner toolbox small.
+candidates. Categories marked *(Adv)* are hidden until *Show advanced
+blocks* is on (the Settings page's machine setting, or the project's
+`options.showAdvanced`; [04 §4.2](04-user-interface.md#42-toolbox)), which
+keeps the beginner toolbox small.
 
 | Category | Icon | Contents |
 | ---------- | ------ | ---------- |
