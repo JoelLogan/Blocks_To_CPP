@@ -2,8 +2,10 @@
 //! "resolve" pipeline stage that checks a project against them (spec §6.3).
 //!
 //! CONTRACT (implemented in milestone M1):
-//! * [`core_catalog`] parses the TOML files under `catalog/core/` (embedded
-//!   with `include_str!`), validates them (unique IDs, field/input/extra
+//! * [`core_catalog`] reads the TOML files under `catalog/core/` (embedded
+//!   as the JSON the build script makes of them, so that the WebAssembly
+//!   core carries no TOML parser; a test checks that the JSON gives the
+//!   catalog the TOML gives), validates them (unique IDs, field/input/extra
 //!   definitions consistent, dropdown defaults among the options, repeat and
 //!   `when` keys refer to declared extras, default tokens well-formed) and
 //!   caches the result. A broken built-in catalog is a bug: tests must load it.
@@ -65,6 +67,7 @@
 
 mod codes;
 mod definitions;
+mod json_de;
 mod migrate;
 mod resolve;
 pub mod schema;
@@ -167,7 +170,7 @@ impl Catalog {
 /// that use them, instead of panicking.
 pub fn core_catalog() -> &'static Catalog {
     static CORE: OnceLock<Catalog> = OnceLock::new();
-    CORE.get_or_init(|| definitions::build(&definitions::CORE_FILES).0)
+    CORE.get_or_init(|| definitions::build_core().0)
 }
 
 /// The built-in toolbox (`catalog/toolbox.toml`), parsed and checked against

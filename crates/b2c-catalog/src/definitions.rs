@@ -16,9 +16,11 @@ use crate::schema::{
 };
 use crate::{CATALOG_VERSION, Catalog, signature};
 
-/// The built-in catalog files, embedded at compile time. Milestone M3's
-/// second wave adds `collections`, `errors`, `files` and `types`, empty
-/// until its packages fill them (w2.md §3.1).
+/// The built-in catalog files, embedded at compile time, as the TOML the
+/// catalog tests read. Milestone M3's second wave adds `collections`,
+/// `errors`, `files` and `types`, empty until its packages fill them (w2.md
+/// §3.1).
+#[cfg(test)]
 pub(crate) const CORE_FILES: [(&str, &str); 12] = [
     (
         "collections.toml",
@@ -43,6 +45,15 @@ pub(crate) const CORE_FILES: [(&str, &str); 12] = [
     ),
 ];
 
+/// The same files as JSON, which the build script makes of the TOML
+/// (`build.rs`), each under its TOML file's name: [`core_catalog`] reads
+/// these, with `b2c-model`'s JSON parser, so that the WebAssembly core
+/// carries no TOML parser (ADR-0003's size budget). A test checks that they
+/// give the catalog the TOML gives (`core_json_is_the_toml`).
+///
+/// [`core_catalog`]: crate::core_catalog
+pub(crate) const CORE_JSON: [(&str, &str); 12] = include!(concat!(env!("OUT_DIR"), "/core_files.rs"));
+
 /// The parameter pass modes a `params` row may use.
 pub(crate) const PARAM_MODES: [&str; 3] = ["copy", "editable", "read_only"];
 
@@ -57,11 +68,37 @@ pub(crate) struct Problem {
 
 /// Parses catalog files into a catalog. Files that do not parse and blocks
 /// whose ID is already taken are left out and reported.
+#[cfg(test)]
 pub(crate) fn build(files: &[(&str, &str)]) -> (Catalog, Vec<Problem>) {
+    assemble(files.iter().map(|(name, text)| {
+        (
+            *name,
+            toml::from_str::<CatalogFile>(text).map_err(|error| error.to_string()),
+        )
+    }))
+}
+
+/// [`build`] for the JSON files of [`CORE_JSON`].
+pub(crate) fn build_core() -> (Catalog, Vec<Problem>) {
+    assemble(CORE_JSON.iter().map(|(name, text)| {
+        let file = b2c_model::parse_json(text)
+            .map_err(|error| format!("not JSON at line {}, column {}", error.line, error.column))
+            .and_then(|json| {
+                crate::json_de::from_json::<CatalogFile>(&json).map_err(|error| error.to_string())
+            });
+        (*name, file)
+    }))
+}
+
+/// The catalog of the parsed files, with the problems of those that did not
+/// parse and of the blocks whose ID is already taken.
+fn assemble<'a>(
+    files: impl Iterator<Item = (&'a str, Result<CatalogFile, String>)>,
+) -> (Catalog, Vec<Problem>) {
     let mut blocks = BTreeMap::new();
     let mut problems = Vec::new();
-    for (name, text) in files {
-        match toml::from_str::<CatalogFile>(text) {
+    for (name, file) in files {
+        match file {
             Ok(file) => {
                 for def in file.block {
                     if blocks.contains_key(&def.id) {
@@ -902,6 +939,27 @@ mod tests {
         let mut sorted = names.clone();
         sorted.sort_unstable();
         assert_eq!(names, sorted, "the files are listed by name");
+    }
+
+    /// The JSON that `build.rs` makes of the catalog files, which
+    /// `core_catalog` reads, gives the catalog the TOML gives, file by file,
+    /// and with no problems.
+    #[test]
+    fn core_json_is_the_toml() {
+        let names = |files: &[(&'static str, &str)]| files.iter().map(|(name, _)| *name).collect::<Vec<_>>();
+        assert_eq!(names(&CORE_JSON), names(&CORE_FILES));
+        for ((name, json), (_, toml)) in CORE_JSON.iter().zip(&CORE_FILES) {
+            let from_json = b2c_model::parse_json(json)
+                .ok()
+                .and_then(|json| crate::json_de::from_json::<CatalogFile>(&json).ok());
+            let from_toml = toml::from_str::<CatalogFile>(toml).ok();
+            assert!(from_toml.is_some(), "{name}");
+            assert_eq!(from_json, from_toml, "{name}");
+        }
+        let (from_json, problems) = build_core();
+        assert_eq!(problems, []);
+        assert_eq!(from_json, build(&CORE_FILES).0);
+        assert_eq!(&from_json, crate::core_catalog());
     }
 
     #[test]
