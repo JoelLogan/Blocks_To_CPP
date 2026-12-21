@@ -2,7 +2,9 @@
  * Visual diff of the window's chrome (docs/spec/09-quality-and-delivery.md §9.2, the M2 polish
  * plan's W7-1): the scenes of scenes.ts, in the smallest window (800×560), each compared with this
  * system's baseline like the block canvas (baselines.ts `checkShot`). One launch of the app per
- * theme: light on both systems, and dark on Linux (`GTK_THEME=Adwaita:dark`).
+ * theme, light and dark on both systems (scenes.ts `themeLaunch`): on Linux through GTK's theme
+ * (`GTK_THEME=Adwaita:dark`), on Windows dark through the Appearance setting, written into the
+ * profile's settings.json before the launch.
  *
  * In each launch: a new project from the Empty template with a program that prints three lines; the
  * Program category chosen in the toolbox; the whole window; the toolbar with its Debug/Release
@@ -20,6 +22,9 @@
  * failures. A page that does not come to rest stops the test at once, since every later scene
  * would wait as long.
  */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { By, Key, type WebDriver } from 'selenium-webdriver';
 import { describe, expect, it } from 'vitest';
 
@@ -45,12 +50,12 @@ import {
   CHROME_WINDOW,
   consoleScrollProblem,
   CONSOLE_SCROLL_LINES,
-  GTK_THEMES,
   PROGRAM_LINES,
   STRIP_MODULES,
   STRIP_SCENES,
   type Theme,
-  themesOf,
+  themeLaunch,
+  THEMES,
   TOOLBOX_CATEGORIES,
   toolboxSceneId,
 } from './scenes';
@@ -94,7 +99,7 @@ async function shootScene(
   if (dark !== (theme === 'dark')) {
     throw new Error(
       `The ${theme} scenes need the page to prefer ${theme === 'dark' ? 'the dark' : 'the light'} theme, but it does not` +
-        (settings.os === 'linux' ? ` (GTK_THEME=${GTK_THEMES[theme]})` : ''),
+        ` (${themeLaunch(settings.os, theme).how})`,
     );
   }
   await waitUntilStill(driver);
@@ -242,22 +247,32 @@ async function addModulesUntil(driver: WebDriver, count: number): Promise<void> 
   );
 }
 
-/** Launches the app for `theme`, in the scenes' window, and checks the page's theme. */
+/**
+ * Launches the app for `theme`, in the scenes' window: WebKitGTK follows GTK's theme for
+ * prefers-color-scheme, WebView2 follows Windows', and a profile whose settings.json says *Dark*
+ * draws the window dark on either (scenes.ts `themeLaunch`). Each scene checks the page's theme.
+ */
 async function launch(
   context: Parameters<typeof startFlow>[0],
   settings: VisualSettings,
   theme: Theme,
 ): Promise<FlowApp> {
-  return startFlow(context).launch({
-    windowSize: CHROME_WINDOW,
-    // WebKitGTK follows GTK's theme for prefers-color-scheme; WebView2 follows Windows'.
-    ...(settings.os === 'linux' ? { env: { GTK_THEME: GTK_THEMES[theme] } } : {}),
-  });
+  const plan = themeLaunch(settings.os, theme);
+  const flow = startFlow(context);
+  if (plan.settings !== null) {
+    // The profile's config folder (B2C_E2E_ROOT/config), which the app makes private when it starts.
+    const config = path.join(flow.folders.profile, 'config');
+    mkdirSync(config, { recursive: true, mode: 0o700 });
+    writeFileSync(path.join(config, 'settings.json'), `${JSON.stringify(plan.settings)}\n`, {
+      mode: 0o600,
+    });
+  }
+  return flow.launch({ windowSize: CHROME_WINDOW, env: plan.env });
 }
 
 describe('visual diff: the chrome', () => {
   const settings = visualSettings();
-  for (const theme of themesOf(settings.os)) {
+  for (const theme of THEMES) {
     it(
       `draws the chrome in the ${theme} theme as this system’s baselines do`,
       async (context) => {

@@ -688,7 +688,8 @@ jobs:
       # §9.2, apps/desktop/e2e/visual): after the other tests, whatever they found, so a failure
       # there still shows how the app looks. Its screenshots are uploaded below as candidates. On
       # Linux it launches the app once per theme and sets GTK_THEME for each launch itself (light,
-      # then dark), so one step takes both; on Windows it takes the light theme only.
+      # then dark), so one step takes both; on Windows it does the same, the dark launch with the
+      # Appearance setting Dark in the profile's settings.json (e2e/visual/scenes.ts themeLaunch).
       - name: Run the visual diff (Linux)
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.app-build.outcome == 'success' }}
         env:

@@ -15,13 +15,15 @@ import {
   CODE_HEADER_MASK,
   consoleScrollProblem,
   CONSOLE_SCROLL_LINES,
+  DARK_SETTINGS,
   ELAPSED_MASK,
   GTK_THEMES,
   PROGRAM_LINES,
   sceneRunsOn,
   STRIP_MODULES,
   STRIP_SCENES,
-  themesOf,
+  themeLaunch,
+  THEMES,
   TOOLBOX_CATEGORIES,
   TOOLCHAIN_MASK,
   toolboxSceneId,
@@ -81,6 +83,7 @@ describe('the scenes', () => {
     }
     expect(chromeShotNames('linux')).toContain('chrome-modules-five-dark');
     expect(chromeShotNames('windows')).toContain('chrome-modules-two');
+    expect(chromeShotNames('windows')).toContain('chrome-modules-five-dark');
   });
 
   it('take a toolbox scene for each category of the catalog, in toolbox order', () => {
@@ -135,10 +138,46 @@ describe('the scenes', () => {
 });
 
 describe('themes and names', () => {
-  it('take light on both systems and dark on Linux only', () => {
-    expect(themesOf('linux')).toEqual(['light', 'dark']);
-    expect(themesOf('windows')).toEqual(['light']);
+  it('take light, then dark, on both systems', () => {
+    expect(THEMES).toEqual(['light', 'dark']);
     expect(GTK_THEMES).toEqual({ light: 'Adwaita', dark: 'Adwaita:dark' });
+  });
+
+  it('choose Linux’s theme through GTK, and Windows’ dark one through the Appearance setting', () => {
+    for (const theme of THEMES) {
+      expect(themeLaunch('linux', theme)).toEqual({
+        env: { GTK_THEME: GTK_THEMES[theme] },
+        settings: null,
+        how: `GTK_THEME=${GTK_THEMES[theme]}`,
+      });
+    }
+    // Windows' light scenes start with no settings.json, as their baselines were made.
+    expect(themeLaunch('windows', 'light')).toEqual({
+      env: {},
+      settings: null,
+      how: 'Windows’ own setting',
+    });
+    expect(themeLaunch('windows', 'dark')).toEqual({
+      env: {},
+      settings: DARK_SETTINGS,
+      how: 'the Appearance setting Dark in settings.json',
+    });
+  });
+
+  it('write a settings.json the store reads as the Appearance setting Dark (05 §5.9)', () => {
+    const store = readFileSync(
+      path.join(REPOSITORY_ROOT, 'crates', 'b2c-store', 'src', 'settings.rs'),
+      'utf8',
+    );
+    const format = /pub const SETTINGS_FORMAT: &str = "([^"]+)";/.exec(store)?.[1];
+    const version = /pub const SETTINGS_FORMAT_VERSION: u64 = (\d+);/.exec(store)?.[1];
+    expect(DARK_SETTINGS).toEqual({
+      format,
+      formatVersion: Number(version),
+      appearance: { theme: 'dark' },
+    });
+    // Only the appearance section: every other setting keeps its default.
+    expect(Object.keys(DARK_SETTINGS)).toEqual(['format', 'formatVersion', 'appearance']);
   });
 
   it('name each scene per theme, as a screenshot name', () => {
@@ -153,10 +192,11 @@ describe('themes and names', () => {
         expect(name).not.toBe('canvas-guessing-game');
       }
     }
-    expect(chromeShotNames('linux')).toHaveLength(CHROME_SCENES.length * 2);
-    expect(chromeShotNames('windows')).toHaveLength(CHROME_SCENES.length);
-    expect(chromeShotNames('windows').some((name) => name.endsWith('-dark'))).toBe(false);
-    expect(chromeShotNames('linux')).toContain('chrome-toolbox-functions-dark');
+    for (const os of ['linux', 'windows'] as const) {
+      expect(chromeShotNames(os), os).toHaveLength(CHROME_SCENES.length * 2);
+      expect(chromeShotNames(os), os).toContain('chrome-toolbox-functions-dark');
+    }
+    expect(chromeShotNames('windows')).toEqual(chromeShotNames('linux'));
   });
 
   it('runs a scene on the systems it names, or on both', () => {

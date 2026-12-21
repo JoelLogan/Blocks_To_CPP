@@ -41,13 +41,19 @@ modules are added:
 | `chrome-modules-two`          | the module strip           | after ⊕ _Add module_ named `utils`: `main.cpp` and `utils.cpp`, the new one shown                                                                                         |
 | `chrome-modules-five`         | the module strip           | after three more (`shapes`, `scores`, `menu`): five modules, the last one shown                                                                                           |
 
-The themes: light on both systems, and on Linux dark too, as separate scenes with their own
-baselines (`…-dark`): the app is started with `GTK_THEME=Adwaita:dark`, which WebKitGTK reports
-as `prefers-color-scheme: dark` (the light launch sets `GTK_THEME=Adwaita`, so a dark GTK theme
-of the desktop does not carry over). WebView2 follows Windows' own setting, which a CI runner
-cannot change for one app; the dark scenes on Windows come with the Appearance setting (M3). Each
-scene checks that the page prefers the theme it is taken in, so a desktop that asks GTK for dark
-applications fails the light scenes instead of making wrong candidates.
+The themes: light and dark on both systems, as separate scenes with their own baselines
+(`…-dark`), one launch each ([`scenes.ts`](scenes.ts) `themeLaunch`). On Linux the app is started
+with `GTK_THEME=Adwaita:dark`, which WebKitGTK reports as `prefers-color-scheme: dark` (the light
+launch sets `GTK_THEME=Adwaita`, so a dark GTK theme of the desktop does not carry over). WebView2
+follows Windows' own setting, which a CI runner cannot change for one app, so on Windows the dark
+launch starts with the Appearance setting _Dark_: a `settings.json` holding only
+`"appearance": { "theme": "dark" }` is written into the test's profile before the app starts
+([05 §5.9](../../../../docs/spec/05-project-format.md#59-machine-local-data)); the light launch
+starts without one, as Windows is set (the runners' light). On Linux both ways give the same
+pixels: the dark scenes taken with the setting instead of `GTK_THEME` matched those taken with
+`GTK_THEME`, byte for byte, on 2026-12-21. Each scene checks that the page shows the theme it is
+taken in, so a desktop that asks for dark applications fails the light scenes instead of making
+wrong candidates.
 
 What makes a scene the same from run to run:
 
@@ -148,7 +154,7 @@ differing pixels in red and the changed tiles in blue when there is a baseline, 
   `desktop.yml` by hand with _visual-baselines_ checked. Its e2e job then only writes candidates
   (`B2C_VISUAL_UPDATE=1`) and compares nothing. Review the images in `visual-candidates-<os>` and
   commit them under `baselines/linux/` and `baselines/windows/` with the names they have there
-  (`canvas-guessing-game.png`, `chrome-<scene>.png` and, on Linux, `chrome-<scene>-dark.png`).
+  (`canvas-guessing-game.png`, `chrome-<scene>.png` and `chrome-<scene>-dark.png`).
 
 ## Running it locally (Linux)
 
