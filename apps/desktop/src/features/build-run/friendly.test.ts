@@ -1,7 +1,10 @@
 /**
- * The friendly g++ messages (docs/plans/m3-contracts/w4-editor-tools.md §2.6), against messages
- * recorded from GCC 13 (`LC_ALL=C`, straight quotes), with the curly quotes of a UTF-8 locale and
- * GCC 11's wording where they differ.
+ * The friendly g++ messages (docs/plans/m3-contracts/w4-editor-tools.md §2.6), against the
+ * messages recorded from each compiler in `./fixtures/` (`gcc-<major>-<platform>.json`, written by
+ * b2c-build's `friendly_fixtures` test, `B2C_FRIENDLY_FIXTURES=write`: each case built as a build
+ * builds it, its diagnostics as the backend sends them), and against hand-written forms the
+ * recordings do not hold: g++'s plain-text output (`-Werror=` in the option, no function
+ * heading) and the curly quotes of a UTF-8 locale.
  */
 import type { Diagnostic } from '@blocks2cpp/ipc-types';
 import { describe, expect, it } from 'vitest';
@@ -27,7 +30,101 @@ function gxx(code: string, raw: string, severity: Diagnostic['severity'] = 'warn
   });
 }
 
-const RECORDED: readonly (readonly [Diagnostic, RegExp])[] = [
+/** One recorded diagnostic of a fixture file. */
+interface RecordedCase {
+  readonly case: string;
+  readonly code: string;
+  readonly severity: Diagnostic['severity'];
+  readonly source: 'compiler' | 'linker';
+  readonly raw: string;
+}
+
+/** The fixture files, by name. */
+const FIXTURES: Readonly<Record<string, { readonly cases: readonly RecordedCase[] }>> =
+  import.meta.glob<{ readonly cases: readonly RecordedCase[] }>('./fixtures/*.json', {
+    import: 'default',
+    eager: true,
+  });
+
+/** A missing header's text, which is not a bug in Blocks2Cpp. */
+const NOT_INSTALLED = {
+  text: 'The header “nothere.h” was not found. Check the name in the “use header” block, or install the library that has it.',
+  notGeneratorBug: true,
+};
+
+/**
+ * What each recorded case's first diagnostic reads (its text, or the whole friendly message), and
+ * what the case's later ones read (`null`: no rule has a text for them). A case a compiler builds
+ * without the message (C++20's `<format>` on GCC 13 and newer) is not in its file.
+ */
+const EXPECTED: Readonly<
+  Record<
+    string,
+    {
+      readonly first: RegExp | { readonly text: string; readonly notGeneratorBug: boolean };
+      readonly later?: null;
+    }
+  >
+> = {
+  conversion: { first: /^A long long int value is changed to int here, and may lose/u },
+  'float-conversion': { first: /^A double value is changed to int here, and may lose/u },
+  'sign-conversion': { first: /^A whole number that may be negative is mixed here/u },
+  'sign-compare': { first: /^A whole number that may be negative is mixed here with a size/u },
+  shadow: { first: /^The name “shadowed” here hides another one/u },
+  'shadow-as-error': { first: /^The name “x” here hides another one/u },
+  'unused-variable': { first: /^“unused” is created but never used\.$/u },
+  'unused-but-set-variable': { first: /^“set” is created but never used\.$/u },
+  'maybe-uninitialized': { first: /^“m” may be used before it has a value/u },
+  uninitialized: { first: /^“u” may be used before it has a value/u },
+  'div-by-zero': { first: /^This divides by zero/u },
+  overflow: { first: /^A number here is too large for its type/u },
+  'double-promotion': { first: /^A decimal number is widened to a double here/u },
+  'implicit-fallthrough': { first: /^One case runs on into the next one/u },
+  'null-dereference': { first: /^This may use a null pointer/u },
+  'missing-header': { first: NOT_INSTALLED },
+  'format-cxx20': { first: /^This compiler has no std::format/u },
+  'format-cxx17': { first: /^This compiler has no std::format/u },
+  'print-unprintable': { first: /^This value cannot be printed as it is/u },
+  // The linker's summary (`ld returned 1 exit status`) follows the message.
+  'undefined-reference': {
+    first: {
+      text: '“f” is declared but has no body. Check its “define” block.',
+      notGeneratorBug: false,
+    },
+    later: null,
+  },
+};
+
+describe.each(Object.entries(FIXTURES))('the messages recorded in %s', (_file, fixture) => {
+  it('are all expected cases', () => {
+    const names = new Set(fixture.cases.map((recorded) => recorded.case));
+    const required = Object.keys(EXPECTED).filter((name) => name !== 'format-cxx20');
+    expect([...names].filter((name) => !(name in EXPECTED))).toEqual([]);
+    expect(required.filter((name) => !names.has(name))).toEqual([]);
+  });
+
+  it.each(Object.keys(EXPECTED))('read %s', (name) => {
+    const recorded = fixture.cases.filter((entry) => entry.case === name);
+    const expected = EXPECTED[name];
+    if (recorded.length === 0 || expected === undefined) {
+      return;
+    }
+    recorded.forEach((entry, index) => {
+      const friendly = friendlyCompilerMessage(gxx(entry.code, entry.raw, entry.severity));
+      if (index > 0) {
+        expect(expected.later, `${name}'s diagnostic ${String(index + 1)}`).toBe(null);
+        expect(friendly).toBeNull();
+      } else if (expected.first instanceof RegExp) {
+        expect(friendly?.text).toMatch(expected.first);
+      } else {
+        expect(friendly).toEqual(expected.first);
+      }
+    });
+  });
+});
+
+/** Forms the recordings do not hold: g++'s plain text, curly quotes. */
+const HAND_WRITTEN: readonly (readonly [Diagnostic, RegExp])[] = [
   [
     gxx(
       'C:-Wfloat-conversion',
@@ -111,7 +208,7 @@ const RECORDED: readonly (readonly [Diagnostic, RegExp])[] = [
 ];
 
 describe('the rules', () => {
-  it.each(RECORDED)('explain %#', (diagnostic, expected) => {
+  it.each(HAND_WRITTEN)('explain %#', (diagnostic, expected) => {
     expect(friendlyCompilerMessage(diagnostic)?.text).toMatch(expected);
   });
 
@@ -161,13 +258,15 @@ describe('the rules', () => {
     ).toBe('x');
     expect(quotedNames("from ‘int’ to 'char' and `f(int)'")).toEqual(['int', 'char', 'f(int)']);
     expect(warningOption('C:-Werror=conversion')).toBe('-Wconversion');
+    expect(warningOption('C:-Wimplicit-fallthrough=')).toBe('-Wimplicit-fallthrough');
+    expect(warningOption('C:-Werror=implicit-fallthrough=')).toBe('-Wimplicit-fallthrough');
     expect(warningOption('C:error')).toBeNull();
   });
 });
 
 describe('in the build output', () => {
   it('reads a warning as g++ warns and the friendly text, keeping the raw text', () => {
-    const warning = RECORDED[3]?.[0];
+    const warning = HAND_WRITTEN[3]?.[0];
     expect(warning).toBeDefined();
     if (warning === undefined) {
       return;
