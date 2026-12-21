@@ -574,7 +574,8 @@ main thread's preview task is often shorter than the 4 ms it looked for;
   (after M3-4). The owner decided on 2026-11-24 to raise the budget to
   2,100,000 bytes (ADR-0003 and ADR-0010 amended) and to follow with a
   saving pass on the core as its own package (§3.10). After the saving
-  pass (§3.10 item 4, 2026-12-20) it is 1,898,253 bytes.
+  pass (§3.10 item 4, 2026-12-20) it is 1,898,253 bytes, and the owner
+  lowered the budget to 1,950,000 bytes on 2026-12-21.
 - **Analysis time:** it grows faster than linearly with the module count
   when every module has globals: 128 modules take 0.56 s and 256 take
   1.5 s (the layout of 64 modules sharing structs, functions and globals is
@@ -731,7 +732,8 @@ agent and a review):
    `BTreeSet` (~153 KB), data (~314 KB, of it the std-name tables ~50 KB
    and the catalog JSON), the other `serde` derives and `serde_json`
    (~114 KB) and `b2c-lang`'s lowering (~354 KB); wasm-opt `--converge`
-   would save ~1.5 KB. The budget is the owner's to lower.
+   would save ~1.5 KB. The owner lowered the budget to 1,950,000 bytes on
+   2026-12-21 (ADR-0003 and ADR-0010 amended).
 5. **W5's leftovers** (w5-worker.md §11, w5-performance.md §14): the
    clipboard arguments with their copy, paste and duplicate measurements
    (ADR-0016 §1; done as R10 and R11), `coreMemory()` and the nightly security case of

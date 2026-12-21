@@ -1037,7 +1037,7 @@ severity: `W0510` set to `error` is still `W0510`.
   worker's script, under `workers/`, is served with its own policy, which
   allows compiling WebAssembly and nothing else
   ([08 §8.8](08-security.md#88-webview-and-ipc-hardening)).
-* **Size budget:** at most 2,100,000 bytes after `wasm-opt -Oz` (ADR-0003, as
+* **Size budget:** at most 1,950,000 bytes after `wasm-opt -Oz` (ADR-0003, as
   amended), checked in CI; the gzip size is reported only.
 * **Freshness:** the core is built from source, not committed, so its build
   records a SHA-256 of its inputs in `pkg/build-info.json` (the crates

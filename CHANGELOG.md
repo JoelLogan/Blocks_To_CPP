@@ -796,7 +796,8 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
 - The WebAssembly core reads its built-in catalog as JSON, which a build
   script makes of `catalog/core/*.toml`, instead of parsing TOML: it is
   1,898,253 bytes after `wasm-opt -Oz` (2,099,182 before). The catalog is
-  unchanged.
+  unchanged. Its size budget is now 1,950,000 bytes (ADR-0003 and ADR-0010
+  amended, owner decision of 2026-12-21).
 - Dependencies on 2026-11-24: `cookie` 0.18.3 in `Cargo.lock`, for
   RUSTSEC-2026-0594 (private-cookie nonces can repeat in a process that
   forks). `cookie` comes in through Tauri. The update keeps `cargo deny` and
