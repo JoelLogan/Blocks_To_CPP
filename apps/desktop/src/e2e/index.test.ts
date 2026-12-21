@@ -357,6 +357,29 @@ describe('the editor’s preview worker', () => {
     await expect(hook.probePreviewWorker()).rejects.toThrow('The editor has no preview worker');
   });
 
+  it('holds the preview’s answers and lets them go, and refuses without an editor', () => {
+    const holdAnswers = vi.fn<(held: boolean) => void>();
+    let open = true;
+    const hook = createE2eHook(
+      deps({
+        previewService: () =>
+          open ? { thread: () => 'worker', client: () => null, holdAnswers } : null,
+      }),
+      new ConsoleTranscript(),
+    );
+    hook.holdPreviewAnswers(true);
+    hook.holdPreviewAnswers(false);
+    expect(holdAnswers.mock.calls).toEqual([[true], [false]]);
+    expect(() => {
+      hook.holdPreviewAnswers('yes' as unknown as boolean);
+    }).toThrow('held must be true or false');
+    open = false;
+    expect(() => {
+      hook.holdPreviewAnswers(true);
+    }).toThrow('The editor is not open');
+    expect(holdAnswers).toHaveBeenCalledTimes(2);
+  });
+
   it('reports the memory of the main thread’s instance and of the worker’s', async () => {
     const core = fakeCore();
     const coreMemoryBytes = vi.fn(() => 1_245_184);

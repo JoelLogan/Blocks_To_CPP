@@ -283,4 +283,34 @@ describe('the worker preview service', () => {
     expect(second.client.disposed).toBe(true);
     expect(client.disposed).toBe(false);
   });
+
+  it('holds the answers while asked, then returns them in order (end-to-end hooks only)', async () => {
+    const { client, service } = setUp();
+    await service.update('first', OPTIONS);
+    client.start();
+    service.holdAnswers(true);
+    service.holdAnswers(true);
+    const ran: string[] = [];
+    const second = service.update('second', OPTIONS).then((answer) => {
+      ran.push('second');
+      return answer;
+    });
+    const third = service.update('third', OPTIONS).then((answer) => {
+      ran.push('third');
+      return answer;
+    });
+    for (let round = 0; round < 5; round += 1) {
+      await Promise.resolve();
+    }
+    // The updates ran in the worker; their answers wait.
+    expect(client.updates).toEqual(['second', 'third']);
+    expect(ran).toEqual([]);
+    service.holdAnswers(false);
+    expect((await second)?.result).toMatchObject({ ran: 'worker', json: 'second' });
+    expect((await third)?.result).toMatchObject({ ran: 'worker', json: 'third' });
+    expect(ran).toEqual(['second', 'third']);
+    // Let go, an answer comes at once; letting go twice changes nothing.
+    service.holdAnswers(false);
+    expect((await service.update('fourth', OPTIONS))?.result).toMatchObject({ json: 'fourth' });
+  });
 });

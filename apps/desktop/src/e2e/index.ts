@@ -71,6 +71,8 @@ export interface E2eHookDeps {
   readonly previewService: () => {
     thread(): 'worker' | 'main';
     client(): CoreWorkerClient | null;
+    /** Holds or lets go of the answers (`holdPreviewAnswers`). */
+    holdAnswers?(held: boolean): void;
   } | null;
 }
 
@@ -243,6 +245,16 @@ export function createE2eHook(deps: E2eHookDeps, transcript: ConsoleTranscript):
         throw new Error('The editor has no preview worker');
       }
       client.kill();
+    },
+    holdPreviewAnswers: (held: boolean) => {
+      if (typeof held !== 'boolean') {
+        throw new Error('held must be true or false');
+      }
+      const service = deps.previewService();
+      if (service?.holdAnswers === undefined) {
+        throw new Error('The editor is not open');
+      }
+      service.holdAnswers(held);
     },
     probePreviewWorker: async () => {
       const client = deps.previewService()?.client() ?? null;

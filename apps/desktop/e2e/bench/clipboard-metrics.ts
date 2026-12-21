@@ -2,8 +2,16 @@
  * The metrics of the clipboard benchmarks (clipboard.bench.e2e.ts, docs/plans/m3-contracts/
  * worker.md §9), and the checks that each timed paste or duplicate did what it should: the
  * longest main-thread task of one copy, paste or duplicate of a 20-block stack at 1,000 blocks
- * with the preview worker on, one action per sample, reported against N12's 100 ms and not gated
- * (`webview.copy-1000.max-task`, `webview.paste-1000.max-task`, `webview.duplicate-1000.max-task`).
+ * with the preview worker on, one action per sample, reported against N12's 100 ms and not gated,
+ * with and without a matching applied preview:
+ *
+ * - `webview.copy-1000.max-task`, `webview.paste-1000.max-task`, `webview.duplicate-1000.max-task`:
+ *   with the preview of the document applied, so a copy cuts its C++ from it and a paste binds
+ *   against the scope index's answer, and the core analyses nothing (worker.md §5);
+ * - `webview.copy-1000.unmatched.max-task`, `webview.paste-1000.unmatched.max-task`,
+ *   `webview.duplicate-1000.unmatched.max-task`: right after an edit (a rename) whose preview has
+ *   not been applied, so the core analyses the document once, on the main thread in the key
+ *   press's task, and keeps that analysis (a duplicate's paste uses it).
  */
 import { countBlocks, type Json, MAIN_ID } from './document';
 import type { SpanTimes } from './interaction';
@@ -26,10 +34,30 @@ export const CLIPBOARD_ACTIONS = [
 /** A clipboard action. */
 export type ClipboardAction = (typeof CLIPBOARD_ACTIONS)[number]['action'];
 
-/** The metric's name of `action`. */
-export function clipboardMetricName(action: ClipboardAction): string {
-  return `webview.${action}-${String(CLIPBOARD_BLOCKS)}.max-task`;
+/**
+ * Whether the store's applied preview matched the document when the action ran (`matched`), or
+ * was that of the document before an edit whose preview had not been applied (`unmatched`).
+ */
+export type ClipboardCase = 'matched' | 'unmatched';
+
+/** The cases, in the order the benchmark takes them. */
+export const CLIPBOARD_CASES: readonly ClipboardCase[] = ['matched', 'unmatched'];
+
+/** The metric's name of `action` in `kase`. */
+export function clipboardMetricName(
+  action: ClipboardAction,
+  kase: ClipboardCase = 'matched',
+): string {
+  const middle = kase === 'matched' ? '' : `.${kase}`;
+  return `webview.${action}-${String(CLIPBOARD_BLOCKS)}${middle}.max-task`;
 }
+
+/** What each case is, for the metrics' descriptions and the summary. */
+export const CASE_WHAT: Readonly<Record<ClipboardCase, string>> = {
+  matched: 'with the preview of the document applied (the core analyses nothing)',
+  unmatched:
+    'right after a rename whose preview was not applied yet (the core analyses the document once)',
+};
 
 /** What each action is, for the metrics' descriptions. */
 const WHAT: Readonly<Record<ClipboardAction, string>> = {
@@ -38,19 +66,32 @@ const WHAT: Readonly<Record<ClipboardAction, string>> = {
   duplicate: 'duplicating (Ctrl+D)',
 };
 
-/** The metric of `action` from the longest task of each of its actions, the warm-up first. */
-export function clipboardMetric(action: ClipboardAction, longest: readonly number[]): BenchMetric {
+/** Each case in a metric's one-line description. */
+const CASE_NOTE: Readonly<Record<ClipboardCase, string>> = {
+  matched: 'its preview applied',
+  unmatched: 'its preview stale (a rename)',
+};
+
+/**
+ * The metric of `action` in `kase` from the longest task of each of its actions, the warm-up
+ * first.
+ */
+export function clipboardMetric(
+  action: ClipboardAction,
+  longest: readonly number[],
+  kase: ClipboardCase = 'matched',
+): BenchMetric {
   if (longest.length <= WARM_UP_ACTIONS) {
     throw new Error(
-      `The clipboard benchmark made ${String(longest.length)} ${action} actions; the first ${String(WARM_UP_ACTIONS)} only warms up`,
+      `The clipboard benchmark made ${String(longest.length)} ${action} actions (${kase}); the first ${String(WARM_UP_ACTIONS)} only warms up`,
     );
   }
   return {
-    name: clipboardMetricName(action),
+    name: clipboardMetricName(action, kase),
     unit: 'ms',
     better: 'lower',
     gate: false,
-    description: `Longest main-thread task ${WHAT[action]} a ${String(STACK_BLOCKS)}-block stack at ${String(CLIPBOARD_BLOCKS)} blocks, preview worker on, until the page settled; one action per sample; N12: within ${String(CLIPBOARD_BUDGET_MS)} ms, not gated`,
+    description: `Longest main-thread task ${WHAT[action]} a ${String(STACK_BLOCKS)}-block stack at ${String(CLIPBOARD_BLOCKS)} blocks, preview worker on, ${CASE_NOTE[kase]}, until settled; one action per sample; N12: within ${String(CLIPBOARD_BUDGET_MS)} ms, not gated`,
     samples: longest.slice(WARM_UP_ACTIONS),
   };
 }
@@ -88,6 +129,24 @@ export function requireWorkerPreview(spans: SpanTimes, what: string): void {
       `The preview of ${what} ran on the main thread, not in the preview worker (ADR-0016), so it is not the measurement asked for`,
     );
   }
+}
+
+/**
+ * Checks that no preview was applied while the timed action of the unmatched case (`what`) ran:
+ * the store's preview stayed that of the document before the rename, as the case needs. The
+ * page's `b2c:preview` span ends where an answer is applied.
+ */
+export function requireHeldPreview(spans: SpanTimes, what: string): void {
+  if (spans['b2c:preview'] !== undefined) {
+    throw new Error(
+      `A preview was applied while ${what} ran, so its applied preview may have matched the document`,
+    );
+  }
+}
+
+/** The project's name for round `round` of `action` in the unmatched case: new each time. */
+export function roundName(action: ClipboardAction, round: number): string {
+  return `Clipboard ${action} ${String(round)}`;
 }
 
 /** A JSON object, or `null`. */

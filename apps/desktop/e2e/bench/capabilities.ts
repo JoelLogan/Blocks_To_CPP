@@ -44,8 +44,18 @@ export const BENCH_HOOK_METHODS = {
   // The clicks of `select` and the edits of `preview`, on the guessing game.
   guessing: ['blockElement', 'code', 'scrollCanvasBy', 'grabPoint', 'insertBlocks', 'selectBlock'],
   // Opening the document, clicking the stack (timedClick's reveal), the pasted copies in the
-  // project and deleting them.
-  clipboard: ['blockElement', 'code', 'scrollCanvasBy', 'grabPoint', 'document', 'selectBlock'],
+  // project and deleting them; the unmatched case holds the preview's answers and checks that the
+  // worker previews.
+  clipboard: [
+    'blockElement',
+    'code',
+    'scrollCanvasBy',
+    'grabPoint',
+    'document',
+    'selectBlock',
+    'holdPreviewAnswers',
+    'previewThread',
+  ],
   // Opening each document, the declarations (EDIT_SCRIPT) and deleting them.
   declare: ['blockElement', 'code', 'insertBlocks', 'selectBlock'],
   // The Empty template's `main` (from the document), the program, and the console's transcript.

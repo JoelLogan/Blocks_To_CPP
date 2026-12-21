@@ -216,6 +216,14 @@ export interface E2eHookContract {
    */
   stopPreviewWorker(): void;
   /**
+   * Holds the preview's answers (`true`) or lets them go (`false`), for the clipboard benchmarks'
+   * case without a matching applied preview (docs/plans/m3-contracts/worker.md §9): while held, a
+   * preview still reads the canvas and runs its update, but its answer is not applied, so the
+   * store keeps the preview applied before; letting go applies the newest waiting answer. Throws
+   * when no editor is open.
+   */
+  holdPreviewAnswers(held: boolean): void;
+  /**
    * The probe of the editor's own preview worker: whether `eval` and a request to the IPC
    * endpoint ran there. Waits for the worker to be ready (after the update it runs); rejects when
    * the editor has no worker, or it failed or was replaced meanwhile.

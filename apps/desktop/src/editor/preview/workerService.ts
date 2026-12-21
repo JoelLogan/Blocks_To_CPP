@@ -61,6 +61,14 @@ export interface WorkerPreviewServiceOptions {
 export interface WorkerPreviewService extends PreviewService {
   /** The client, once the first update has started it. */
   readonly client: () => CoreWorkerClient | null;
+  /**
+   * Holds the answers of updates (`true`) or lets them go (`false`), for the clipboard benchmarks
+   * (docs/plans/m3-contracts/worker.md §9: with and without a matching applied preview): while
+   * held, an update runs as before but its answer waits before it is returned, so the pipeline
+   * keeps the preview it applied before; letting go returns the waiting answers in order, and the
+   * pipeline applies the newest. End-to-end hooks only.
+   */
+  holdAnswers(held: boolean): void;
   /** Stops the worker for good. */
   dispose(): void;
 }
@@ -78,6 +86,8 @@ export function workerPreviewService(options: WorkerPreviewServiceOptions): Work
   let fellBack = false;
   /** Where the last `CoreTrap` came from, which decides how `recover()` gets a fresh instance. */
   let trappedIn: PreviewThread = 'main';
+  /** While answers are held: what they wait for, and how to let them go. */
+  let hold: { readonly released: Promise<void>; readonly release: () => void } | null = null;
 
   const thread = (): PreviewThread =>
     client !== null && client.everStarted && client.state !== 'failed' ? 'worker' : 'main';
@@ -103,51 +113,75 @@ export function workerPreviewService(options: WorkerPreviewServiceOptions): Work
     }
   }
 
+  /** Runs `update()` where it runs now, as {@link PreviewService.update} describes. */
+  async function runUpdate(
+    documentJson: string,
+    previewOptions: Parameters<PreviewService['update']>[1],
+  ): Promise<PreviewAnswer | null> {
+    if (thread() === 'main') {
+      const answer = await onMain(documentJson, previewOptions);
+      // Started after the first update, off the path to the first preview.
+      if (client === null && !disposed) {
+        client = options.createClient();
+      }
+      if (client?.state === 'failed') {
+        noteFailed();
+      }
+      return answer;
+    }
+    const worker = client;
+    if (worker === null) {
+      return onMain(documentJson, previewOptions);
+    }
+    try {
+      const answer = await worker.update(documentJson, previewOptions);
+      return answer === null
+        ? null
+        : {
+            result: answer.result,
+            scope: timed('b2c:preview:receive', () =>
+              scopeOf(answer.scopeJson, answer.result, log),
+            ),
+            timing: {
+              startedAt: answer.startedAt,
+              updateMs: answer.updateMs,
+              indexMs: answer.indexMs,
+            },
+          };
+    } catch (error: unknown) {
+      if (error instanceof CoreTrap) {
+        trappedIn = 'worker';
+        throw error;
+      }
+      if (error instanceof CoreError && error.kind === 'init' && !disposed) {
+        // The worker failed for good while this request waited: run it here instead.
+        noteFailed();
+        return onMain(documentJson, previewOptions);
+      }
+      throw error;
+    }
+  }
+
   return {
     thread,
     client: () => client,
     async update(documentJson, previewOptions): Promise<PreviewAnswer | null> {
-      if (thread() === 'main') {
-        const answer = await onMain(documentJson, previewOptions);
-        // Started after the first update, off the path to the first preview.
-        if (client === null && !disposed) {
-          client = options.createClient();
-        }
-        if (client?.state === 'failed') {
-          noteFailed();
-        }
-        return answer;
+      const answered = await runUpdate(documentJson, previewOptions);
+      if (hold !== null) {
+        await hold.released;
       }
-      const worker = client;
-      if (worker === null) {
-        return onMain(documentJson, previewOptions);
-      }
-      try {
-        const answer = await worker.update(documentJson, previewOptions);
-        return answer === null
-          ? null
-          : {
-              result: answer.result,
-              scope: timed('b2c:preview:receive', () =>
-                scopeOf(answer.scopeJson, answer.result, log),
-              ),
-              timing: {
-                startedAt: answer.startedAt,
-                updateMs: answer.updateMs,
-                indexMs: answer.indexMs,
-              },
-            };
-      } catch (error: unknown) {
-        if (error instanceof CoreTrap) {
-          trappedIn = 'worker';
-          throw error;
-        }
-        if (error instanceof CoreError && error.kind === 'init' && !disposed) {
-          // The worker failed for good while this request waited: run it here instead.
-          noteFailed();
-          return onMain(documentJson, previewOptions);
-        }
-        throw error;
+      return answered;
+    },
+    holdAnswers(held) {
+      if (held && hold === null) {
+        let release = (): void => undefined;
+        const released = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        hold = { released, release };
+      } else if (!held && hold !== null) {
+        hold.release();
+        hold = null;
       }
     },
     async recover() {

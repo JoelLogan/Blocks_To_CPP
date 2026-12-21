@@ -20,13 +20,17 @@ import {
 } from './clipboard-document';
 import {
   budgetNote,
+  CASE_WHAT,
   CLIPBOARD_ACTIONS,
   CLIPBOARD_BUDGET_MS,
   clipboardMetric,
+  CLIPBOARD_CASES,
   clipboardMetricName,
   occurrences,
   pastedCopyId,
+  requireHeldPreview,
   requireWorkerPreview,
+  roundName,
   WARM_UP_ACTIONS,
 } from './clipboard-metrics';
 import { countBlocks, generateDocument, type Json, MAIN_ID } from './document';
@@ -152,6 +156,56 @@ describe('the clipboard metrics', () => {
       checkMetric(metric);
     }).not.toThrow();
     expect(() => clipboardMetric('copy', [12])).toThrow('only warms up');
+  });
+
+  it('name the case without a matching applied preview, and describe both cases', () => {
+    expect(CLIPBOARD_CASES).toEqual(['matched', 'unmatched']);
+    expect(CLIPBOARD_ACTIONS.map(({ action }) => clipboardMetricName(action, 'unmatched'))).toEqual(
+      [
+        'webview.copy-1000.unmatched.max-task',
+        'webview.paste-1000.unmatched.max-task',
+        'webview.duplicate-1000.unmatched.max-task',
+      ],
+    );
+    expect(clipboardMetricName('copy', 'matched')).toBe('webview.copy-1000.max-task');
+    const longest = [900, ...Array.from({ length: 10 }, (_, index) => 60 + index)];
+    const unmatched = clipboardMetric('duplicate', longest, 'unmatched');
+    expect(unmatched.name).toBe('webview.duplicate-1000.unmatched.max-task');
+    expect(unmatched.gate).toBe(false);
+    expect(unmatched.samples).toEqual(longest.slice(WARM_UP_ACTIONS));
+    expect(unmatched.description).toContain('its preview stale (a rename)');
+    expect(clipboardMetric('copy', longest).description).toContain('its preview applied');
+    expect(CASE_WHAT.unmatched).toContain('analyses the document once');
+    expect(CASE_WHAT.matched).toContain('analyses nothing');
+    expect(() => {
+      checkMetric(unmatched);
+    }).not.toThrow();
+    expect(() => clipboardMetric('paste', [12], 'unmatched')).toThrow('(unmatched)');
+    // Every metric's description is one short line, as the results file takes it.
+    for (const kase of CLIPBOARD_CASES) {
+      for (const { action } of CLIPBOARD_ACTIONS) {
+        expect(() => {
+          checkMetric(clipboardMetric(action, longest, kase));
+        }, `${action} ${kase}`).not.toThrow();
+      }
+    }
+  });
+
+  it('require that no preview was applied while an unmatched action ran', () => {
+    expect(() => {
+      requireHeldPreview({ 'b2c:preview:read': 4, 'b2c:preview:receive': 2 }, 'Ctrl+C');
+    }).not.toThrow();
+    expect(() => {
+      requireHeldPreview({ 'b2c:preview': 30 }, 'Ctrl+C');
+    }).toThrow('A preview was applied while Ctrl+C ran');
+  });
+
+  it('give each unmatched round a name of its own', () => {
+    const names = CLIPBOARD_ACTIONS.flatMap(({ action }) =>
+      Array.from({ length: 11 }, (_, round) => roundName(action, round)),
+    );
+    expect(new Set(names).size).toBe(names.length);
+    expect(roundName('paste', 3)).toBe('Clipboard paste 3');
   });
 
   it('say how a median compares with N12', () => {

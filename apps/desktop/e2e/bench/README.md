@@ -33,9 +33,12 @@ base's on one runner ([A/B runs](#ab-runs)).
 | `webview.declare-variable.toolbox-refresh`        | The guessing game: the toolbox's refresh (the span `b2c:toolbox-refresh`) after a `create int` is added at the end of `main`; the median of 10 declarations per sample                                                                                                                               | yes   |               |
 | `webview.declare-variable-1000.toolbox-refresh`   | The same on the generated 1,000-block document                                                                                                                                                                                                                                                       | yes   |               |
 | `webview.declare-variable.max-task`               | The guessing game: the longest task after such a declaration, until the page has finished what it started; the median of 10 declarations per sample                                                                                                                                                  | no    |               |
-| `webview.copy-1000.max-task`                      | The longest main-thread task of a copy (`Ctrl+C`) of a 20-block stack in a 1,000-block module, preview worker on, C++ panel folded, until the page has finished what it started; one copy per sample, 10 samples after a warm-up                                                                     | no    | N12: ≤ 100 ms |
+| `webview.copy-1000.max-task`                      | The longest main-thread task of a copy (`Ctrl+C`) of a 20-block stack in a 1,000-block module, preview worker on and its preview of the document applied, C++ panel folded, until the page has finished what it started; one copy per sample, 10 samples after a warm-up                             | no    | N12: ≤ 100 ms |
 | `webview.paste-1000.max-task`                     | The same for a paste (`Ctrl+V`) of that stack after itself, which takes in Blockly's re-rendering of `main` and the paste's preview                                                                                                                                                                  | no    | N12: ≤ 100 ms |
 | `webview.duplicate-1000.max-task`                 | The same for a duplicate (`Ctrl+D`) of that stack                                                                                                                                                                                                                                                    | no    | N12: ≤ 100 ms |
+| `webview.copy-1000.unmatched.max-task`            | The same three without a matching applied preview: right after a rename whose preview has not been applied (its answers held), so the core analyses the document once                                                                                                                                | no    | N12: ≤ 100 ms |
+| `webview.paste-1000.unmatched.max-task`           | The same for a paste                                                                                                                                                                                                                                                                                 | no    | N12: ≤ 100 ms |
+| `webview.duplicate-1000.unmatched.max-task`       | The same for a duplicate                                                                                                                                                                                                                                                                             | no    | N12: ≤ 100 ms |
 
 Every timing of the webview benchmarks is taken inside the page with its own clock
 ([`page.ts`](page.ts)), so WebDriver's round trips are not part of any measurement. A heartbeat (a
@@ -183,9 +186,13 @@ the C++ appeared or after it, which the spans alone do not.
 - **Copy, paste and duplicate** ([`clipboard.bench.e2e.ts`](clipboard.bench.e2e.ts), from
   [worker.md §9](../../../../docs/plans/m3-contracts/worker.md#9-benchmarks) and
   [w5-performance.md §10.2](../../../../docs/plans/m3-contracts/w5-performance.md#102-the-clipboard-arguments-w4s-editorclipboard-this-branchs-core)):
-  while the preview runs in its Web Worker, the main instance of the compiler core keeps no
-  analysis, so the clipboard's `clipboardMake` and `pastePrepare` analyse the document on the main
-  thread, in the key press's task. The document ([`clipboard-document.ts`](clipboard-document.ts))
+  while the preview runs in its Web Worker, the clipboard's `clipboardMake` and `pastePrepare` run
+  on the main thread, in the key press's task, with what the store holds about the document
+  ([worker.md §5](../../../../docs/plans/m3-contracts/worker.md#5-the-clipboard-arguments)): with
+  the preview of the document applied, a copy cuts its C++ from it and a paste binds against the
+  scope index's answer, and the core analyses nothing; without a matching one, the core analyses
+  the document once and keeps that analysis (a duplicate's paste uses it). Both cases are
+  measured. The document ([`clipboard-document.ts`](clipboard-document.ts))
   is the generated document at 980 blocks with, as the last statement of `main`, a 20-block stack:
   an `if` that changes and prints the variables of the first five units, so that a paste binds
   outside references again at its target. With the C++ panel folded, the stack is clicked with
@@ -193,14 +200,21 @@ the C++ appeared or after it, which the spans alone do not.
   or `Ctrl+D` is pressed with real key input, and the page times its tasks from the key's press
   (not `Ctrl`'s) until it has run no long task for 300 ms ([`interaction.ts`](interaction.ts)
   `timedShortcut`); the longest task is the sample. The copies come first, ten of each action
-  after a warm-up one. After a paste or a duplicate, its preview must have been applied by the
-  worker within that time (the spans `b2c:preview` and `b2c:preview:receive`), the C++ must show
-  the stack twice and the copy must be right after the stack in the project; the copy is then
-  deleted with the keyboard, outside the timing. A paste or a duplicate also makes Blockly
+  after a warm-up one, first with a matching preview, then without. With one, after a paste or a
+  duplicate its preview must have been applied by the worker within that time (the spans
+  `b2c:preview` and `b2c:preview:receive`). Without one, before each action the preview's answers
+  are held (the hook's `holdPreviewAnswers`: the worker still runs each update, but its answer is
+  not applied) and the project is renamed in the top bar, to a name of its own each time, so the
+  store's preview is that of the document before the rename and the core has not analysed the
+  renamed one, as for an action right after an edit whose preview has not come back; no preview
+  may be applied while the action is timed (no `b2c:preview` span), and once the answers are let
+  go the worker's preview must name the project. In both cases the C++ must then show the stack
+  twice and the copy must be right after the stack in the project; the copy is then deleted with
+  the keyboard, outside the timing. A paste or a duplicate also makes Blockly
   re-render `main`'s whole statement list, which is part of its longest task, as it is of an
   edit's ([w5-performance.md §13.1](../../../../docs/plans/m3-contracts/w5-performance.md#131-the-worker-on-by-default-24)).
-  The three metrics are reported against N12's 100 ms, not gated, and `bench-ab.yml` does not run
-  them ([`clipboard-metrics.ts`](clipboard-metrics.ts) takes the metrics).
+  The six metrics are reported against N12's 100 ms, not gated (the owner's decision of
+  2026-12-20), and `bench-ab.yml` does not run them ([`clipboard-metrics.ts`](clipboard-metrics.ts) takes the metrics).
 
 The benchmarks turn off the end-to-end harness's long-task recorder (`launchApp`'s
 `recordLongTasks: false`, see [`../README.md`](../README.md)): they time the page's tasks
