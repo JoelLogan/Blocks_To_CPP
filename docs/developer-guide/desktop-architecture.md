@@ -336,8 +336,8 @@ implements:
 - **Quick fixes** (`src/editor/quick-fixes/`): the five fixes, each one undo step, offered in a
   block's menu and, through `src/app/quickFixes.ts`, in the Problems panel.
 - **Friendly g++ messages and _Copy bug report_** (`src/features/build-run/friendly.ts`, its rules
-  tested on messages recorded from GCC 13; `src/features/bug-report/`, the dialog and the report,
-  which nothing sends anywhere).
+  tested on messages recorded from each GCC CI has, in `fixtures/`; `src/features/bug-report/`,
+  the dialog and the report, which nothing sends anywhere).
 - **Appearance** (`src/app/appearance/`): the `data-theme` attribute on `<html>` that the style
   sheets, the Blockly theme and the console follow.
 - **Project settings** (`src/features/project-settings/`): the page's draft, applied as one edit

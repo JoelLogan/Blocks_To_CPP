@@ -37,6 +37,16 @@ and the template they follow; each package has its own tests.
   `pnpm --filter @blocks2cpp/desktop exec vitest run src/editor/sync/drag.test.ts`.
 - `B2C_REQUIRE_WASM=1` makes the tests that need the WebAssembly core fail, rather than skip,
   when it has not been built; CI sets it.
+- The friendly g++ messages (`src/features/build-run/friendly.ts`) are tested on messages
+  recorded from each compiler, in `src/features/build-run/fixtures/gcc-<major>-<platform>.json`.
+  b2c-build's `friendly_fixtures` test records them from the `g++` on `PATH`, each case built as
+  a build builds it. With `B2C_FRIENDLY_FIXTURES=write`, the command
+  `cargo test --locked -p b2c-build --lib friendly_fixtures` writes the file; with
+  `B2C_FRIENDLY_FIXTURES=check`, which CI runs with each GCC it has, it fails when the messages
+  differ and prints the file it should be. To record another installed GCC, put it first on
+  `PATH` as `g++`. A compiler only CI has (GCC 12 and 15 in their containers, MSYS2's on Windows)
+  gets its file from that job's output, between the `----- BEGIN friendly fixture` and
+  `----- END friendly fixture` lines.
 
 ## The isolation hook's tests
 

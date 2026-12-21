@@ -1774,6 +1774,10 @@ fn restrict_permissions(executable: &Path) {
     let _ = executable;
 }
 
+// The friendly rules' fixtures, recorded from the g++ on `PATH`.
+#[cfg(test)]
+mod friendly_fixtures;
+
 #[cfg(test)]
 mod tests {
     use b2c_ir::source_map::{FileMap, MappedRange};

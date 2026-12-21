@@ -42,6 +42,11 @@ function first(quoted: readonly string[], fallback: string): string {
   return quoted[0] ?? fallback;
 }
 
+/** The name a declaration g++ quotes declares (`x` of `int x`, `p` of `int* p`). */
+function declaredName(declaration: string): string {
+  return /[A-Za-z_][A-Za-z0-9_]*$/u.exec(declaration)?.[0] ?? declaration;
+}
+
 /** The rules, in the order they are tried: patterns first, then options. */
 const RULES: readonly Rule[] = [
   {
@@ -98,9 +103,12 @@ const RULES: readonly Rule[] = [
       'A whole number that may be negative is mixed here with a size or a count, which is never negative.',
   },
   {
+    // g++ quotes a local's name (`declaration of 'shadowed' shadows a previous local`) but a
+    // parameter's declaration (`declaration of 'int x' shadows a parameter`): the name is its last
+    // word.
     options: ['-Wshadow'],
     text: (_, quoted) =>
-      `The name “${first(quoted, 'this')}” here hides another one with the same name. Give one of them another name.`,
+      `The name “${declaredName(first(quoted, 'this'))}” here hides another one with the same name. Give one of them another name.`,
   },
   {
     options: ['-Wunused-variable', '-Wunused-but-set-variable'],
@@ -134,13 +142,17 @@ const RULES: readonly Rule[] = [
   },
 ];
 
-/** `-Werror=conversion` and `-Wconversion` alike: the warning's option. */
+/**
+ * `-Werror=conversion` and `-Wconversion` alike: the warning's option. An option that takes a
+ * level is named with its `=` (`-Wimplicit-fallthrough=`, as g++ reports it), which is dropped.
+ */
 export function warningOption(code: string): string | null {
   if (!code.startsWith('C:-W')) {
     return null;
   }
   const option = code.slice('C:'.length);
-  return option.startsWith('-Werror=') ? `-W${option.slice('-Werror='.length)}` : option;
+  const warning = option.startsWith('-Werror=') ? `-W${option.slice('-Werror='.length)}` : option;
+  return warning.endsWith('=') ? warning.slice(0, -1) : warning;
 }
 
 /**
