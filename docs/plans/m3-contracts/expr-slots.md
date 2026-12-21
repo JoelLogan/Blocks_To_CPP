@@ -709,6 +709,12 @@ and the gating table (no block is added).
 
 ## 11. Decisions for the owner
 
+**Decided on 2026-12-21:** the owner accepted every recommendation below
+(EXP-1 to EXP-13) as written. The forms EXP-5 leaves to M4 (`->`, unary
+`*` and `&`, `this`, `nullptr`, template arguments, `<=>`), the number
+suffixes' types (EXP-6) and *Insert as Raw C++* (EXP-10) go into the
+roadmap's M4 list, each with its reason, in R13f.
+
 | ID | Question | Recommendation |
 | --- | --- | --- |
 | EXP-1 | Where text is lexed into tokens | In TypeScript in the editor (`slots/lex.ts`), with the Rust parser checking every token, as for a file: 0 bytes, synchronous colouring, and 03 §3.4's "parsed by our own expression parser (Rust …)" holds. The alternative, a Rust lexer, costs 8–12 KB and does not fit §5 |
@@ -727,5 +733,5 @@ and the gating table (no block is added).
 
 ## 12. Status
 
-Draft, 2026-12-21: the contract, for the owner's decisions (§11). Nothing
-built.
+Agreed, 2026-12-21: the owner decided §11 as recommended. Nothing built
+yet; R13a comes first (§7).
