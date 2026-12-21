@@ -587,6 +587,50 @@ pub enum NumError {
         /// The target type's C++ name.
         ty: &'static str,
     },
+    /// A number with a C++ suffix (`5u`, `10L`, `2.5f`; 08 §8.4.4): read and
+    /// checked, but its type is none that Blocks2Cpp has yet (decision
+    /// EXP-6), so it is refused.
+    #[error("`{text}` is a number of type {ty}")]
+    Suffix {
+        /// The literal as written.
+        text: String,
+        /// The number without its suffix (`5`, `2.5`).
+        plain: String,
+        /// The type C++ gives the number (`unsigned int`, `float`).
+        ty: &'static str,
+    },
+}
+
+/// The type a C++ number suffix gives a number (08 §8.4.4): on a whole
+/// number `u`, `l`, `ll` and `z` (C++23) and their combinations with `u`
+/// (`ul`, `lu`, `ull`, `llu`, `uz`, `zu`), in either case but `ll` not
+/// mixed (`lL`); on a decimal number `f` and `l`. `None` for any other
+/// suffix. `float` tells which kind of number it follows.
+fn suffix_type(suffix: &str, float: bool) -> Option<&'static str> {
+    if float {
+        return match suffix {
+            "f" | "F" => Some("float"),
+            "l" | "L" => Some("long double"),
+            _ => None,
+        };
+    }
+    let (unsigned, size) = match suffix
+        .strip_prefix(['u', 'U'])
+        .or_else(|| suffix.strip_suffix(['u', 'U']))
+    {
+        Some(rest) => (true, rest),
+        None => (false, suffix),
+    };
+    Some(match (unsigned, size) {
+        (true, "") => "unsigned int",
+        (false, "l" | "L") => "long",
+        (true, "l" | "L") => "unsigned long",
+        (false, "ll" | "LL") => "long long",
+        (true, "ll" | "LL") => "unsigned long long",
+        (false, "z" | "Z") => "the signed type of std::size_t",
+        (true, "z" | "Z") => "std::size_t",
+        _ => return None,
+    })
 }
 
 /// A validated numeric literal, printed in a normalised form (spec §8.4.4).
@@ -622,6 +666,9 @@ impl NumLit {
         let syntax = || NumError::Syntax(text.to_owned());
         if text.is_empty() || text.len() > 400 {
             return Err(syntax());
+        }
+        if let Some(error) = Self::suffixed(text) {
+            return Err(error);
         }
         match ty {
             NumType::Int | NumType::LongLong => {
@@ -661,6 +708,28 @@ impl NumLit {
                     ty: ty.cpp_name(),
                 })
             }
+        }
+    }
+
+    /// [`NumError::Suffix`] when `text` is a number followed by a valid C++
+    /// suffix: the number is read as a whole number, or as a decimal one
+    /// when it has a `.` or an exponent and is not hexadecimal, and must be
+    /// valid without its suffix (it may be too large for an `int`).
+    fn suffixed(text: &str) -> Option<NumError> {
+        let hex = text.starts_with("0x") || text.starts_with("0X");
+        let float = !hex && text.contains(['.', 'e', 'E']);
+        let plain = text.trim_end_matches(|c: char| {
+            matches!(c, 'u' | 'U' | 'l' | 'L' | 'z' | 'Z') || (float && matches!(c, 'f' | 'F'))
+        });
+        let ty = suffix_type(&text[plain.len()..], float)?;
+        let number = if float { NumType::Double } else { NumType::LongLong };
+        match Self::parse(plain, number) {
+            Ok(_) | Err(NumError::OutOfRange { .. }) => Some(NumError::Suffix {
+                text: text.to_owned(),
+                plain: plain.to_owned(),
+                ty,
+            }),
+            Err(_) => None,
         }
     }
 
@@ -1062,7 +1131,7 @@ mod tests {
         ));
         assert_eq!(p("2147483648", NumType::LongLong).as_deref(), Ok("2147483648"));
         for bad in [
-            "", "-1", "1.5", "0x", "08", "1''0", "'1", "1e5", "abc", "1u", "0x1G",
+            "", "-1", "1.5", "0x", "08", "1''0", "'1", "1e5", "abc", "1x", "0x1G",
         ] {
             assert!(matches!(p(bad, NumType::Int), Err(NumError::Syntax(_))), "{bad}");
         }
@@ -1072,7 +1141,7 @@ mod tests {
         assert_eq!(p("3", NumType::Double).as_deref(), Ok("3.0"));
         assert_eq!(p("1e-3", NumType::Double).as_deref(), Ok("0.001"));
         assert_eq!(p("2.5E+2", NumType::Double).as_deref(), Ok("250.0"));
-        for bad in [".", "e5", "1e", "1.2.3", "1e+", "-2.0", "1.0f", "inf", "nan"] {
+        for bad in [".", "e5", "1e", "1.2.3", "1e+", "-2.0", "1.0x", "inf", "nan"] {
             assert!(
                 matches!(p(bad, NumType::Double), Err(NumError::Syntax(_))),
                 "{bad}"
@@ -1211,6 +1280,57 @@ mod tests {
     }
 
     /// Integer and literal-length limits, at and one past each bound.
+    #[test]
+    fn suffixes_are_read_and_refused() {
+        let suffix = |text: &str, ty| match NumLit::parse(text, ty) {
+            Err(NumError::Suffix { plain, ty, .. }) => Some((plain, ty)),
+            _ => None,
+        };
+        let whole = |text: &str| suffix(text, NumType::Int);
+        let s = |plain: &str, ty: &'static str| Some((plain.to_owned(), ty));
+        assert_eq!(whole("5u"), s("5", "unsigned int"));
+        assert_eq!(whole("5U"), s("5", "unsigned int"));
+        assert_eq!(whole("10l"), s("10", "long"));
+        assert_eq!(whole("10LL"), s("10", "long long"));
+        assert_eq!(whole("10ul"), s("10", "unsigned long"));
+        assert_eq!(whole("10Lu"), s("10", "unsigned long"));
+        assert_eq!(whole("10ull"), s("10", "unsigned long long"));
+        assert_eq!(whole("10LLU"), s("10", "unsigned long long"));
+        assert_eq!(whole("10z"), s("10", "the signed type of std::size_t"));
+        assert_eq!(whole("10uz"), s("10", "std::size_t"));
+        assert_eq!(whole("10Zu"), s("10", "std::size_t"));
+        assert_eq!(whole("0xFFu"), s("0xFF", "unsigned int"));
+        assert_eq!(whole("0x1fL"), s("0x1f", "long"));
+        assert_eq!(whole("0b101ull"), s("0b101", "unsigned long long"));
+        assert_eq!(whole("1'000u"), s("1'000", "unsigned int"));
+        // Too large for an `int`, but a valid `unsigned long`.
+        assert_eq!(whole("4000000000ul"), s("4000000000", "unsigned long"));
+        let decimal = |text: &str| suffix(text, NumType::Double);
+        assert_eq!(decimal("2.5f"), s("2.5", "float"));
+        assert_eq!(decimal("1e5F"), s("1e5", "float"));
+        assert_eq!(decimal(".5L"), s(".5", "long double"));
+        // Not suffixes: mixed `lL`, doubled letters, `f` on a whole number,
+        // a suffix of no number, an octal-looking number.
+        for text in [
+            "5lL", "5uu", "5ulu", "5lul", "5f", "5x", "u", "017u", "2.5u", "2.5ff", "0x",
+        ] {
+            let ty = if text.contains('.') {
+                NumType::Double
+            } else {
+                NumType::Int
+            };
+            assert!(
+                matches!(NumLit::parse(text, ty), Err(NumError::Syntax(_))),
+                "{text}"
+            );
+        }
+        // No suffix: parsed as before.
+        assert_eq!(
+            NumLit::parse("0x1f", NumType::Int).map(|n| n.as_str().to_owned()),
+            Ok("31".to_owned())
+        );
+    }
+
     #[test]
     fn numeric_limits_are_exact() {
         let p = |s: &str, t| NumLit::parse(s, t).map(|n| n.as_str().to_owned());

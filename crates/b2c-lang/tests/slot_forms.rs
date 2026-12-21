@@ -53,7 +53,7 @@ const MEMBERS: &[&str] = &[
 /// Slot tokens from C++ as the editor's lexer stores them: a name is a
 /// `ref` to `sym_<name>` (a field after `.` too), a keyword of [`KEYWORDS`]
 /// or a library member after `.` is a `kw`, `std::name` is one `kw`, and
-/// `$word` is a `text` token.
+/// `$word` is a `text` token (a `kw` after `.`).
 fn lexed(src: &str) -> Vec<Value> {
     let chars: Vec<char> = src.chars().collect();
     let mut out: Vec<Value> = Vec::new();
@@ -86,7 +86,13 @@ fn lexed(src: &str) -> Vec<Value> {
             }
             let word: String = chars[start..i].iter().collect();
             out.push(if let Some(text) = word.strip_prefix('$') {
-                json!({"text": text})
+                // After `.`, a member outside the library table, as a file
+                // may hold it.
+                if after_dot {
+                    json!({"kw": text})
+                } else {
+                    json!({"text": text})
+                }
             } else if word.starts_with("std::")
                 || KEYWORDS.contains(&word.as_str())
                 || (after_dot && MEMBERS.contains(&word.as_str()))
@@ -345,4 +351,61 @@ fn shifts_are_folded_as_cpp_defines_them() {
         ["B2C-E0316"]
     );
     cpp(program(vec![set("i", slot("-8 >> 1 | 1 << 31"))]));
+}
+
+// --- Number suffixes -------------------------------------------------------------
+
+#[test]
+fn number_suffixes_are_read_and_refused() {
+    assert_eq!(
+        problem("5u"),
+        "B2C-E0310: `5u` is an unsigned number (unsigned int), which Blocks2Cpp doesn't have yet: write `5`."
+    );
+    assert_eq!(
+        problem("i + 10UL"),
+        "B2C-E0310: `10UL` is an unsigned number (unsigned long), which Blocks2Cpp doesn't have yet: write \
+         `10`."
+    );
+    assert_eq!(
+        problem("10zu"),
+        "B2C-E0310: `10zu` is an unsigned number (std::size_t), which Blocks2Cpp doesn't have yet: write `10`."
+    );
+    assert_eq!(
+        problem("10L"),
+        "B2C-E0310: `10L` is a long, which Blocks2Cpp doesn't have yet: write `10` for an int."
+    );
+    assert_eq!(
+        problem("0xFFll"),
+        "B2C-E0310: `0xFFll` is a long long, which Blocks2Cpp doesn't have yet: write `0xFF` for an int."
+    );
+    assert_eq!(
+        problem("2.5f"),
+        "B2C-E0310: `2.5f` is a float, which Blocks2Cpp doesn't have yet: write `2.5` for a double."
+    );
+    assert_eq!(
+        problem("1e3L"),
+        "B2C-E0310: `1e3L` is a long double, which Blocks2Cpp doesn't have yet: write `1e3` for a double."
+    );
+    // A number slot holds a signed number as one token.
+    let a = analysed(
+        "c++20",
+        program(vec![set("d", json!({"expr": [{"num": "-2.5f"}]}))]),
+    );
+    assert_eq!(
+        reported(&a),
+        ["B2C-E0310: `-2.5f` is a float, which Blocks2Cpp doesn't have yet: write `-2.5` for a double."]
+    );
+    // Not a suffix: as before.
+    assert_eq!(
+        problem("5x"),
+        "B2C-E0310: `5x` is not a number. Write whole numbers like 42 and decimal numbers like 3.14."
+    );
+    assert_eq!(
+        problem("5lL"),
+        "B2C-E0310: `5lL` is not a number. Write whole numbers like 42 and decimal numbers like 3.14."
+    );
+    assert_eq!(
+        problem("017"),
+        "B2C-E0310: Write `17`, not `017`: in C++ a number that starts with 0 is octal."
+    );
 }

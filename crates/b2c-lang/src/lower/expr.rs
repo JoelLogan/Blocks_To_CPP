@@ -402,6 +402,30 @@ impl Lowerer<'_> {
                 self.diags.error(codes::BAD_NUMBER, location, message);
                 error_expr(origin)
             }
+            Err(NumError::Suffix { plain, ty, .. }) => {
+                // Read and checked, but no M3 type is unsigned, `long`,
+                // `float` or `std::size_t` (decision EXP-6).
+                let sign = typed.strip_suffix(digits).unwrap_or_default();
+                let write = quoted(&format!("{sign}{plain}"));
+                let message = if ty.starts_with("unsigned") || ty == "std::size_t" {
+                    format!(
+                        "{} is an unsigned number ({ty}), which Blocks2Cpp doesn't have yet: write {write}.",
+                        quoted(typed)
+                    )
+                } else if is_double {
+                    format!(
+                        "{} is a {ty}, which Blocks2Cpp doesn't have yet: write {write} for a double.",
+                        quoted(typed)
+                    )
+                } else {
+                    format!(
+                        "{} is a {ty}, which Blocks2Cpp doesn't have yet: write {write} for an int.",
+                        quoted(typed)
+                    )
+                };
+                self.diags.error(codes::BAD_NUMBER, location, message);
+                error_expr(origin)
+            }
             Err(NumError::OutOfRange { .. }) => {
                 let negative = typed.starts_with('-');
                 let message = if is_double {
