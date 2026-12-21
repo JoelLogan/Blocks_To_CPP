@@ -749,6 +749,16 @@ agent and a review):
        paste 1,031.5 and 1,123 ms, duplicate 1,096.5 and 1,111 ms: the
        analysis adds 10–12 ms to a copy and 36–73 ms to a paste or a
        duplicate, whose longest task stays Blockly's re-rendering of `main`.
+   - **R13, expression slots** (owner decision of 2026-12-21, superseding
+     W4E-4): typing in slots, _Expand into blocks_ and _Collapse to text_,
+     Quick Insert's statement parsing with the Rust parser, and the
+     grammar and number forms that come with them (03 §3.4, §3.14);
+     _Insert as Raw C++_ stays M4's. Contract in
+     [m3-contracts/expr-slots.md](m3-contracts/expr-slots.md): packages
+     R13a (lexer and `slot_parse`), R13b (the slot editor), R13e (the
+     forms), R13s (a saving step, if needed), R13c (_Expand_ and
+     _Collapse_), R13d (Quick Insert) and R13f (the spec), with thirteen
+     decisions for the owner.
 
 4. **A saving pass on the WebAssembly core** (owner decision of
    2026-11-24, with the budget raised to 2,100,000 bytes): measure what
