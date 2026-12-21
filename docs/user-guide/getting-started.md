@@ -1,9 +1,10 @@
 # Getting started
 
 This page takes you from the first start of Blocks2Cpp to a number-guessing
-game you built from blocks and played in the app's console. It describes the
-desktop editor as milestone M2 delivers it: what is not in this version is
-listed [at the end](#what-is-not-here-yet).
+game you built from blocks and played in the app's console, and then shows
+the tools for bigger programs: lists, structs and files, modules, run
+options and export. It describes the desktop editor as milestone M3 delivers
+it: what is not in this version is listed [at the end](#what-is-not-here-yet).
 
 ## What you need
 
@@ -80,13 +81,17 @@ bar.
 Open a project (for example _New project → Empty project_) to see the editor:
 
 - **The toolbar** at the top: the **≡** main menu (_New project…_, _Open…_,
-  _Save_, _Save as…_, _Close project_), the project's name with a **•** while
-  there are unsaved changes, the **Debug / Release** choice, **► Run**,
-  **■ Stop**, **Build** and **Settings**.
+  _Save_, _Save as…_, _Rename project…_, _Project settings…_, _Export as C++
+  project…_, _Undo_, _Redo_ and _Close project_), the project's name with a
+  **•** while there are unsaved changes, the **Debug / Release** choice,
+  **► Run**, **■ Stop**, **Build** and **Settings**.
 - **The toolbox** on the left: the categories Program, Variables, Math,
-  Logic, Text, Control, Loops, Input / Output and Functions. Click a category
-  to scroll the list of blocks beside it to that category, then drag a block
-  onto the canvas.
+  Logic, Text, Control, Loops, Input / Output, Functions, Collections, Types,
+  Files and Errors. Click a category to scroll the list of blocks beside it
+  to that category, then drag a block onto the canvas. To find a block by
+  name, see [Find blocks faster](#find-blocks-faster).
+- **The module strip** above the canvas shows the project's modules (see
+  [Modules and the project settings](#modules-and-the-project-settings)).
 - **The canvas** in the middle, where you snap blocks together: drag a block
   until a grey shadow shows where it will go, then let go. An empty C-block
   (such as _if_ or a loop) dropped on a block wraps that block and the blocks
@@ -95,8 +100,12 @@ Open a project (for example _New project → Empty project_) to see the editor:
   (the button that shows the zoom), and **Show all** scrolls to your blocks
   without zooming; `Ctrl` + the mouse wheel zooms too.
 - **The C++ panel** on the right shows the C++ your blocks become, updated as
-  you edit. Click a line of code to select the block it came from; select a
-  block to highlight its code.
+  you edit; the editor works it out in the background, so editing does not
+  wait for it. Click a line of code to select the block it came from; select
+  a block to highlight its code. Its file list starts with the module's
+  `.cpp` file; a module that shares something with other modules also has a
+  header (`.hpp`), and a project with several modules lists the other
+  modules' files and `b2c_support.hpp` after it.
 - **The bottom panel** has three tabs: **Problems** (what is wrong, and
   where), **Console** (where your program runs) and **Build output** (what
   the compiler said).
@@ -244,14 +253,88 @@ in Restricted Mode again. To take trust back, open **Settings**: its _This
 project_ section says why the open project is trusted and offers **Revoke
 trust**.
 
+## Find blocks faster
+
+- **Search the toolbox.** Press **Ctrl+F** on the canvas, or choose _Search
+  blocks…_ in the canvas's right-click menu. A search field opens over the
+  top of the toolbox: type a few letters, and a _Search results_ category
+  shows the matching blocks, best first, to drag out as from their own
+  category. C++ words work too: `cout` finds _print_, `vector` the list
+  blocks. **Escape** gives the categories back.
+- **Quick Insert.** Press **Ctrl+Space** on the canvas, or choose _Insert a
+  block…_ in its right-click menu. Type a block's name and press **Enter**
+  to insert the block that is chosen in the list, or type a simple line of
+  C++ and Quick Insert makes its block: `int x = 5`, `x += 2`, `x++`,
+  `print "hi"`, `cout << x`, `repeat 10`, `while x < 10`, `if x > 3`,
+  `return x`, `break` or `continue`. The block goes where the keyboard
+  cursor is when it fits there, otherwise after the selected block (or loose
+  on the canvas); one Undo takes it away again. A name in the line must be
+  a variable that exists there. **Escape** closes Quick Insert.
+
+## Types, lists and structs
+
+Click a block's type (such as `int` on a _create … variable_ block) to open
+the **type picker**. It has a search box and three groups: _Common_ (the
+types the block takes, such as `int`, `double` and `string`), _My types_
+(your structs and enums) and _Collections_ (list, deque, set, map,
+queue, stack and priority queue). Choosing a collection asks for the type of
+what it holds, step by step, so _map from ▸ string to ▸ int_ is three
+choices. You can also type the type, in words or in C++: `list of int`,
+`map from string to list of int`, `vector<int>`. **Enter** chooses (for a
+collection, it goes on to the next step), **Escape** closes without a
+change.
+
+The **Collections** category holds the blocks that work on any collection
+(_add_, _item_, _length of_, _sort_, …), and **Loops** has _for each_ over
+a collection. **Types** defines a _struct_ (a record of named fields, such
+as a `Student` with a `name` and a `mark`) or an _enum_ (a list of named
+values); once a struct exists, Types offers a _new Student with …_ block
+for it. **Files** reads and writes text files, and **Errors** throws and
+catches errors. The [block reference](../reference/blocks/README.md) lists
+every block with the C++ it becomes.
+
+The example projects show these blocks at work: `grade_average.b2c` (a
+list), `student_records.b2c` (a struct and sorting), `word_count.b2c` (a
+file), `dice_statistics.b2c` (a map), `bank_menu.b2c` (an enum and _switch
+on_) and `input_validation.b2c` (errors), in the repository's
+[`examples/`](../../examples/README.md) folder.
+
+## Problems and quick fixes
+
+Problems lists every message about your blocks; clicking one selects its
+block. Some problems come with a fix, offered as a **Fix: …** button in the
+problem's row and in the block's right-click menu: _Create variable
+“score”_ for a variable that does not exist yet, _Add a “return” block at
+the end_, _Add cases for …_ for a _switch on_ an enum that leaves some of
+its values out, _Add “when program starts”_, and _Give back a value_ for a
+_return_ block that needs one. A fix is one change: one Undo takes it back.
+
+The common messages of g++ itself are shown in plain words; **Show C++
+compiler message** shows what g++ wrote. If g++ fails on C++ that
+Blocks2Cpp made from blocks without a problem, the message says _This looks
+like a bug in Blocks2Cpp_ and offers **Copy bug report…**: a dialog shows
+the report before anything is copied, and your blocks and the generated C++
+are only included when you tick _Include my blocks and the generated C++_.
+_Copy_ puts the report on the clipboard; Blocks2Cpp sends nothing anywhere.
+
 ## Settings
 
 **Settings** in the toolbar opens a page whose changes are saved at once and
 apply to every project on this computer:
 
+- **Appearance**: the colours, _Follow the system_ (light or dark as your
+  computer is set), _Light_ or _Dark_.
+- **Blocks**: **Expert mode** turns both of the settings below it on or off:
+  _Block labels_, _Friendly_ (plain words, such as “add (x) to [scores]”)
+  or _C++_ (such as `scores.push_back(x)`), and _Show advanced blocks_,
+  which adds the blocks most programs do not need to the toolbox. Both labels give the same
+  C++, and blocks already in a project stay as they are.
 - **Code style**: indent the C++ by 2 or 4 spaces. The C++ panel and your
   builds use the same code.
 - **Run on errors**: _Disable Run_ (the default) or _Show problems_.
+- **Where programs run**: _In the console_ (the default) or _In a separate
+  terminal window_, which opens a terminal window for each run while the
+  Console tab says how it ended.
 - **Console**: how many lines the console keeps (1,000 to 100,000).
 - **Toolchain**: a link to the compiler page.
 - **Build cache**: **Clear build cache** asks first, then deletes the
@@ -272,14 +355,53 @@ Tick _share with other modules_ on a _define_, _struct_, _enum_ or _global_
 to use it from the other modules: Blocks2Cpp writes its declaration into the
 module's header (`<module>.hpp`) and includes that header where it is used.
 
-**≡ → Project settings…** edits what is stored in the project: its name,
-the C++ standard, the build configurations, defines and run options. Under
-_Language_, **Textbook style** writes `using namespace std;` in every `.cpp`
+**≡ → Project settings…** edits what is stored in the project, in five
+sections: _Project_ (its name), _Language_, _Blocks_ (the project's own _Show
+advanced blocks_, for everyone who opens it), _Build_ (the Debug and
+Release configurations: optimisation, warnings, debug information, the
+sanitizers and hardening, and the project's defines) and _Run_ (see
+[Program input and arguments](#program-input-and-arguments)). Compiler flags
+are never stored: Blocks2Cpp makes them from these choices. Under
+_Language_ are the C++ standard (C++17 to C++26), GNU extensions and
+**Textbook style**, which writes `using namespace std;` in every `.cpp`
 that uses the standard library (one that includes a standard header), so
 the code says `cout` instead of `std::cout`, as many textbooks do. A
 struct, enum or namespace named like a part of `std` (such as `list`) then
 shows a problem until you rename it, in a module whose `.cpp` has the line;
-turning Textbook style off removes those problems. _Save changes_ applies the page as one change.
+turning Textbook style off removes those problems. _Save changes_ applies
+the page as one change, and _Cancel_ leaves everything as it was.
+
+## Program input and arguments
+
+The _Run_ section of the project settings says how a program starts:
+
+- **Arguments**: the words the program gets on its command line, one per
+  row, which _with arguments_ on _when program starts_ reads.
+- **Working folder**: _The project's folder_ (where the `.b2c` file is) or
+  _A sandbox folder for this project_, an empty folder of its own. A file
+  block with a relative path, such as `poem.txt`, finds its file there. A
+  project that has never been saved runs in its sandbox folder.
+- **On this computer** (applied at once, never saved in the project):
+  _Choose an input file…_ makes the program read its input from a file
+  instead of the console, and _Type input in the console_ goes back. The
+  console's header then says _Input from “answers.txt”_. _Run programs in
+  a separate terminal window_ is the same setting as on the Settings page;
+  a program with an input file always runs in the console.
+
+While a program runs and reads typed input, **End input** in the console's
+header ends its input, as if a file had ended there: a program that reads
+until there is no more input can then finish.
+
+## Export a C++ project
+
+**≡ → Export as C++ project…** writes your project as an ordinary C++
+project, to build without Blocks2Cpp: the C++ files in `src/`, a
+`CMakeLists.txt`, a `Makefile` and a `README.md` that says how to build it,
+in a folder named after the project inside the folder you choose. When
+that folder holds an earlier export of the project, a dialog asks first:
+_Replace_ rewrites only the files the earlier export wrote and nobody
+changed since, and keeps every other file. Export writes only code, so it
+works in Restricted Mode too.
 
 ## Keyboard
 
@@ -293,6 +415,8 @@ turning Textbook style off removes those problems. _Save changes_ applies the pa
 | Ctrl+V     | Paste                                        |
 | Ctrl+D     | Duplicate the selected block                 |
 | Ctrl+Z / Y | Undo or redo                                 |
+| Ctrl+F     | Search the toolbox (on the canvas)           |
+| Ctrl+Space | Quick Insert (on the canvas)                 |
 | Ctrl+Tab   | Leave the console while a program is running |
 
 The canvas works with the keyboard alone, too: Tab moves through the
@@ -303,14 +427,18 @@ a block, and **Ctrl+Enter** opens the block's menu.
 
 ## What is not here yet
 
-This first version of the editor has the blocks of
+This version of the editor has the blocks of
 [the block reference](../reference/blocks/README.md) and nothing that a later
-milestone adds: you cannot type expressions into slots or use Quick Insert,
-export a C++ project, use collections, structs, files, classes, libraries or
-Raw C++ blocks, set a project's options or a program's arguments, or debug.
-The app has no buttons or menus for those yet;
-[04 §4.13](../spec/04-user-interface.md#413-what-the-m2-editor-includes) lists
-what comes in which milestone.
+milestone adds. You cannot yet type a whole expression (such as
+`price * qty + tax`) into a slot: a slot holds a block or a single value, and
+Quick Insert reads only the simple lines above. There are no blocks for
+classes, lambdas, pointers and memory, templates or threads, no library
+packs or Raw C++ blocks, no blocks that delete files or list a folder, and
+no random seed or clock (milestone M4); no debugger, outline, rename or
+search across the project (M5); and no installers (M6). The app has no
+buttons or menus for those yet; the
+[roadmap](../spec/10-roadmap.md#101-milestones) lists what comes in which
+milestone.
 
 ## Where to go next
 

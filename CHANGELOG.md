@@ -1341,6 +1341,11 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   1,000 blocks takes about 15 ms instead of 30, and a copy's longest task
   about 40 ms; a paste or a duplicate still takes over a second, Blockly
   re-rendering `main`.
+- The README, the user guide and the getting-started guide describe the
+  editor of milestone M3: the new toolbox categories, toolbox search, Quick
+  Insert, the type picker, quick fixes, the friendly g++ messages and _Copy
+  bug report_, the Appearance and expert-mode settings, the project
+  settings page's sections, program input and arguments, and export.
 
 ### Removed
 
