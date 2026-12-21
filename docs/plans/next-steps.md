@@ -762,7 +762,11 @@ agent and a review):
      `93f2c51`): the lexer `lexSlot` in `blockly-ext/src/slots/` and the
      core export `slot_parse` with the analysis's messages; drafts now
      report their first problem. The core is 1,904,076 bytes after
-     wasm-opt -Oz (+5,823), under the R13s trigger of 1,915,000.
+     wasm-opt -Oz (+5,823), under the R13s trigger of 1,915,000. R13b
+     _Done on 2026-12-21_ (`27738fc`): typing into every value and
+     condition slot, coloured by token kind, parsed as you type, one undo
+     step per edit, drafts underlined, the quick fix _Use “score”_, and the
+     flow `expr-slots` at three window sizes; no Rust.
 
 4. **A saving pass on the WebAssembly core** (owner decision of
    2026-11-24, with the budget raised to 2,100,000 bytes): measure what

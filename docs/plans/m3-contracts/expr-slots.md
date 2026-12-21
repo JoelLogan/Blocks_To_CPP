@@ -761,4 +761,31 @@ Agreed, 2026-12-21: the owner decided §11 as recommended.
   * The fuzz target uses `fuzz/b2c.dict`, which gained the request keys,
     the operators and the library names; CI's fuzz job runs it with no
     seeds.
-* Next: R13b, the slot editor.
+* **R13b, the slot editor: done on 2026-12-21** (`27738fc`). No Rust: the
+  core is unchanged by it (1,905,852 bytes after wasm-opt -Oz with
+  `748b7e9`'s standard names). As built, beyond or short of §2:
+  * After an edit a slot shows the shadow a project file with its tokens
+    would show (`exprShadowState`): `"hi"` typed into a number slot gives
+    the text shadow and a several-token slot edited to `5` the number
+    shadow, not the several-token shadow §2.2 names. A reference or
+    keyword slot shows the several-token shadow while its editor is open.
+  * A number slot keeps a typed signed number as one `num` (`-1`), as its
+    number field did (03 §3.4: a `num` may start with one sign).
+  * A printable key opens the editor except the editor's one-key
+    shortcuts (`M` moves the block a slot is in, `T` opens the toolbox),
+    which keep their meaning there; Enter opens the editor.
+  * While the editor is open the slot's live tokens are what the canvas
+    reads (`readExprShadow`), with an event Blockly does not record for
+    undo; the commit is one `SlotEditEvent` in the editor's event group.
+  * The slot is white in both themes, as Zelos draws every editable field,
+    so the Dark token colours are the Light ones (each at 4.5:1 or more).
+  * The squiggles are drawn by blockly-ext's `icons/parts.ts` (every token
+    range of a slot, its messages in the tooltip), not in
+    `editor/diagnostics/`; the app's half is `editor/services/slots.ts`
+    (`slot_parse`, `std`, namespaces, label, announcements) and
+    `editor/slots/quickFix.ts`.
+  * The quick fix reads *Use “score”*, quoted as the other fixes are.
+  * A problem is announced when typing pauses (700 ms), once per message.
+  * The context-menu key's *Expand into blocks* is R13c's; the benchmark
+    `webview.slot-typing-1000.max-task` of §6 is not built.
+* Next: R13e, the grammar and number forms.

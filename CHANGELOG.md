@@ -716,6 +716,15 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   slot on its own with the analysis's parser and messages. A slot marked
   as a draft now reports its first problem (`B2C-E0440`, …) at its tokens;
   only a draft that parses is `B2C-E0441` over the whole slot.
+- Typing into expression slots: every value and condition slot takes typed
+  C++ (a click, Enter, a printable key, or _Type an expression…_ in a
+  variable slot's menu), coloured by token kind in both themes, parsed by
+  the compiler core as you type, and kept as one undo step on Enter, Tab or
+  a click elsewhere (Escape restores the slot). What does not parse is kept
+  as a draft, underlined with its message in the tooltip and Problems; a
+  misspelt name one or two letters from a variable offers the quick fix
+  _Use “score”_. Number, text and character slots keep their look and open
+  the same editor.
 
 ### Changed
 

@@ -169,6 +169,20 @@ C++, and clicking a line selects its block. The connection checker helps
 too: a block that does not fit a slot (text where a number must go, for
 example) does not snap into it.
 
+**Typing into a slot.** Instead of a block, you can type C++ into any value
+or condition slot: click it (or reach it with the keyboard and press
+**Enter**, or just start typing) and write, say, `guess - secret` or
+`score * 2 + bonus`. The text is coloured as you type (numbers, text,
+variables, functions and operators each have their own colour), and names
+are looked up among the variables and functions that exist there. **Enter**,
+**Tab** or a click elsewhere keeps what you typed, as one step that
+**Ctrl+Z** takes back; **Escape** puts the slot back as it was. On a slot
+that shows a variable menu, choose _Type an expression…_ at the top of the
+menu. Something the editor cannot understand yet, such as a misspelt name,
+is kept as you typed it and underlined with a wavy line; its message is in
+the slot's tooltip and in Problems, and for a name that is one or two
+letters off Problems offers a fix such as _Fix: Use “score”_.
+
 ## Run it
 
 Press **► Run** (or **F5**). Blocks2Cpp builds the program first (the
@@ -429,9 +443,9 @@ a block, and **Ctrl+Enter** opens the block's menu.
 
 This version of the editor has the blocks of
 [the block reference](../reference/blocks/README.md) and nothing that a later
-milestone adds. You cannot yet type a whole expression (such as
-`price * qty + tax`) into a slot: a slot holds a block or a single value, and
-Quick Insert reads only the simple lines above. There are no blocks for
+milestone adds. A typed expression stays text in its slot: turning it into
+blocks and back (_Expand into blocks_, _Collapse to text_) is not here yet,
+and Quick Insert reads only the simple lines above. There are no blocks for
 classes, lambdas, pointers and memory, templates or threads, no library
 packs or Raw C++ blocks, no blocks that delete files or list a folder, and
 no random seed or clock (milestone M4); no debugger, outline, rename or
