@@ -208,7 +208,7 @@ jobs:
           - gcc: "11"
             image: gcc:11@sha256:63aaebc5db8930a70241051619cba77781a5466fb3e4dc99d2ff3b752cb715f2 # 11.5.0
           - gcc: "12"
-            image: gcc:12@sha256:b6ab190a6791e8d310ff90af98c399cca705949cc017d96b3ecf32bb9e3b8c4a # 12.5.0
+            image: gcc:12.4.0@sha256:fa4be2f0a762fb14cc745289227d29aa32f0b55057c301d0d61a5eba46c85d99 # 12.4.0 (12.5 images are under 7 days old)
           - gcc: "14"
             image: gcc:14.3.0@sha256:4e2d22617a3b4af1ad0150ba6ca3cb8a975c44c1abac6f9a09870b93cb5c363b # 14.3.0
           - gcc: "15"

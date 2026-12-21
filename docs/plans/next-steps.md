@@ -887,8 +887,8 @@ _Closing them, 2026-12-21_ (owner: close them now; `afcbba1`, `ea9a543`,
 2. **The standard-name table against GCC 16**: the Windows b2c-build part
    runs `gen-std-names.py --check --print` with MSYS2's g++. _Waiting for
    CI's output_: if it fails, its list goes to `--merge`.
-3. **Golden examples with GCC 12 and 14**: the gcc job has `gcc:12`
-   (12.5.0) and `gcc:14.3.0` beside 11 and 15. _Waiting for CI._
+3. **Golden examples with GCC 12 and 14**: the gcc job has `gcc:12.4.0`
+   (12.5 was under 7 days old) and `gcc:14.3.0` beside 11 and 15. _Waiting for CI._
 
 **(c) Docs and the getting-started guide** (`44a6dd2`, `f6ac6d1`): the
 README's status and _What works today (M3)_, the user guide's index and the
