@@ -865,6 +865,31 @@ GCC 11 to 14 and checked against GCC 15 in CI; no job checks it against
 GCC 16, MSYS2's compiler. Linux CI has no GCC 16, and no CI job builds the
 golden examples with GCC 12 or 14.
 
+_Closing them, 2026-12-21_ (owner: close them now; `afcbba1`, `ea9a543`,
+`a3ce8d2`):
+
+1. **The friendly rules' fixtures.** b2c-build's `friendly_fixtures` test
+   builds one program per rule as a build does and records the diagnostics
+   the editor gets, one file per GCC major and system in
+   `apps/desktop/src/features/build-run/fixtures/`, which
+   `friendly.test.ts` replays. Recorded here from GCC 11.5.0, 13.3.0 and
+   14.2.0: done. The recordings found two rules that never matched a real
+   build, both fixed for every version: g++ names the fallthrough warning
+   `-Wimplicit-fallthrough=` (the `=` is now dropped), and `-Wshadow` on a
+   parameter quotes the declaration (`'int x'`, now read as `x`). The
+   program-still-running message has no recording (it needs a running
+   program on Windows) and keeps its hand-written fixture. Every GCC job
+   and the b2c-build part of the test job now check the recordings. GCC 12,
+   15 and 16 (MSYS2): _waiting for CI's output_; each job prints its file
+   between `----- BEGIN friendly fixture` and `----- END friendly fixture`,
+   to be committed as it is (GCC 14's job uses 14.3.0, so it may print a
+   file too).
+2. **The standard-name table against GCC 16**: the Windows b2c-build part
+   runs `gen-std-names.py --check --print` with MSYS2's g++. _Waiting for
+   CI's output_: if it fails, its list goes to `--merge`.
+3. **Golden examples with GCC 12 and 14**: the gcc job has `gcc:12`
+   (12.5.0) and `gcc:14.3.0` beside 11 and 15. _Waiting for CI._
+
 **(c) Docs and the getting-started guide** (`44a6dd2`, `f6ac6d1`): the
 README's status and _What works today (M3)_, the user guide's index and the
 getting-started guide describe M3's editor: the thirteen toolbox
@@ -899,7 +924,9 @@ M6 against the code at `1f2ba17`. No session has been run.
 - the toolchain matrix's manual cells: run L1 (and any others) or record
   them as deferred, as for M2;
 - the gaps of (b): whether to record the friendly rules' fixtures from
-  GCC 11, 14 and 16 and to check the standard-name table against GCC 16;
+  GCC 11, 14 and 16 and to check the standard-name table against GCC 16.
+  _Decided on 2026-12-21_: close them now; done above, but for CI's GCC 12,
+  15 and 16 output;
 - the roadmap's M3 list still names _Expression slots_ (typing into a
   slot, _Expand_ and _Collapse_): they were not built in M3 (decision W4E-4
   of [w4-editor-tools.md](m3-contracts/w4-editor-tools.md) left the slots
