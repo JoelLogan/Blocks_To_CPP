@@ -740,6 +740,17 @@ agent and a review):
    worker.md, RD-15, and the first run of `building.yml` (M3-7), which runs
    weekly and has not run yet: GitHub dispatches only a workflow that is on
    the default branch, so it first runs after the merge into `main`.
+   _Done on 2026-12-21_, but for that first run, which still waits for the
+   merge: `coreMemory()`, with `probePreviewWorker()`, the other hook of
+   worker.md §7 that did not exist (`3ba521d`; the worker answers an
+   end-to-end-only `measure` request); the nightly security case
+   `e2e/specs/security/worker.e2e.ts` and 08 §8.13 (`c8083f0`), run here on
+   WebKitGTK only; `tests/consistency.rs` checking `WORKER_CSP` against
+   08 §8.8 (`90e0598`); and RD-15 (`72850b9`): on Windows the flood flow
+   holds the page for 24 s instead of 3 s, so the console falls behind the
+   pseudoconsole and the "… N lines skipped" marker shows, and a backend
+   test floods an unacknowledging console through ConPTY. Both Windows
+   checks are first run by CI.
 6. **The spec sections** still owed: worker.md §11 and 08 §8.8's
    `WORKER_CSP`, w4-appearance-expert.md §8, w4-editor-tools.md §9, and
    w3-export-run.md §10 (listed in §3.9). _Done on 2026-12-20_ (`c05b14f`,
@@ -747,10 +758,11 @@ agent and a review):
    preview worker, Appearance and expert mode, the editor tools, and export,
    run options and the runtime items as built, with R1 to R11. Not changed,
    because what they describe is not built: 08 §8.13's nightly security
-   case for the worker (item 5) and 09 §9.2's Windows dark scenes. For the
-   owner: `tests/consistency.rs` does not check `WORKER_CSP` against
-   08 §8.8 (worker.md §8), and the project settings page has no control for
-   the project's `options.showAdvanced`, which the editor reads (W4A-2).
+   case for the worker (item 5; since built, `c8083f0`) and 09 §9.2's
+   Windows dark scenes. For the owner: `tests/consistency.rs` did not check
+   `WORKER_CSP` against 08 §8.8 (worker.md §8; it does since `90e0598`),
+   and the project settings page has no control for the project's
+   `options.showAdvanced`, which the editor reads (W4A-2).
 7. **W6, the close-out** (§3.4).
 
 **For the owner:** W4A-4 (the title bar) and W4A-5 (the _View_ menu) from

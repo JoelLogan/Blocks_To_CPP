@@ -47,7 +47,11 @@ These implement
   _"added the preview worker's policy"_ at debug level. The page creates the worker through the
   `b2c-core-worker` Trusted Types policy (`src/lib/trustedTypes.ts`), which accepts only the
   worker's URL, and the worker's entry freezes `Object.prototype` first
-  ([08 §8.8](../spec/08-security.md#88-webview-and-ipc-hardening)).
+  ([08 §8.8](../spec/08-security.md#88-webview-and-ipc-hardening)). `tests/consistency.rs` checks
+  `WORKER_CSP` against 08 §8.8, and the nightly security spec
+  [`e2e/specs/security/worker.e2e.ts`](../../apps/desktop/e2e/specs/security/worker.e2e.ts)
+  checks on both webviews that the page cannot start `blob:` or `data:` workers and that the
+  editor's worker refuses `eval` and cannot reach the IPC endpoint.
 
 ## Windows hardening
 

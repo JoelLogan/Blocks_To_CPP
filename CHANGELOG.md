@@ -684,6 +684,18 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   stack at 1,000 blocks with the preview worker on, against N12's 100 ms.
   Locally a copy takes about 45 ms; a paste or a duplicate about 1.2 s,
   most of it Blockly re-rendering `main`'s statement list.
+- The nightly E2E security tests' eighth case (08 §8.13): script in the
+  page cannot start a worker from a `blob:` or `data:` URL while the app's
+  own worker script starts, and the preview worker refuses `eval` and cannot
+  reach the IPC endpoint on either webview. The consistency test checks the
+  preview worker's policy (`WORKER_CSP`) against 08 §8.8, as it checks the
+  page's.
+- The E2E hooks `coreMemory()` (the linear memory of the main thread's core
+  and of the preview worker's) and `probePreviewWorker()`; the preview
+  worker flow reports both instances' memory at 1,000 blocks.
+- The output flood flow checks the "… N lines skipped" marker on Windows too
+  (RD-15), and a backend test floods a console that never acknowledges
+  through each system's pseudo-terminal, ConPTY on Windows.
 
 ### Changed
 

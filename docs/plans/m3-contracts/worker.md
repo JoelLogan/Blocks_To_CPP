@@ -607,3 +607,11 @@ loses it) and the package README describe the worker with the same work.
 *Done on 2026-12-20* (`c05b14f`): every section above but 08 §8.13, whose
 nightly security case for the worker is not built yet; the developer
 guide's `desktop-architecture.md` and `desktop-security.md`.
+
+*Done on 2026-12-21*: 08 §8.13 with the nightly security case
+(`c8083f0`), and the last hooks of §7's table, `coreMemory()` and
+`probePreviewWorker()` (`3ba521d`). `coreMemory()` asks the worker with an
+end-to-end-only request beside the probe, `{ p: 1, kind: 'measure', id }`,
+answered `{ p: 1, kind: 'measured', id, memoryBytes }` (bytes, or `null`
+when unknown); §3's list does not show it. `tests/consistency.rs` checks
+`WORKER_CSP` against 08 §8.8 (`90e0598`).
