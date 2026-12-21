@@ -137,6 +137,10 @@ pub(crate) const SLOT_DRAFT: &str = "B2C-E0441";
 pub(crate) const SLOT_TOO_LONG: &str = "B2C-E0442";
 /// An expression slot nested too deeply.
 pub(crate) const SLOT_TOO_DEEP: &str = "B2C-E0443";
+/// A `.` in an expression slot naming no field of the value before it.
+pub(crate) const NO_SUCH_FIELD: &str = "B2C-E0444";
+/// A member function in an expression slot that slots cannot call yet.
+pub(crate) const NOT_A_SLOT_MEMBER: &str = "B2C-E0445";
 
 // --- Lints (W05xx / I05xx) and literal overflow ----------------------------
 
@@ -249,6 +253,8 @@ pub(crate) const ALL: &[&str] = &[
     SLOT_DRAFT,
     SLOT_TOO_LONG,
     SLOT_TOO_DEEP,
+    NO_SUCH_FIELD,
+    NOT_A_SLOT_MEMBER,
     SHADOWING,
     UNREACHABLE,
     USE_BEFORE_ASSIGNMENT,

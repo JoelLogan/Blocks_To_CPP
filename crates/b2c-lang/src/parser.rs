@@ -17,12 +17,15 @@
 //! shift          = additive { ( "<<" | ">>" ) additive } ;
 //! additive       = multiplicative { ( "+" | "-" ) multiplicative } ;
 //! multiplicative = unary { ( "*" | "/" | "%" ) unary } ;
-//! unary          = ( "!" | "not" | "-" | "+" | "~" ) unary | primary ;
+//! unary          = ( "!" | "not" | "-" | "+" | "~" ) unary | postfix ;
+//! postfix        = primary { "[" expr "]" | "." ref | "." member call_args } ;
 //! primary        = num | str | chr | "true" | "false" | ref [ call_args ] | "(" expr ")" ;
 //! call_args      = "(" [ expr { "," expr } ] ")" ;
 //! ```
 //!
-//! Binary operators are left-associative and the conditional is
+//! A `member` is a `kw` token of the closed library table
+//! ([`crate::library::MEMBERS`]), a field a `ref` token. Binary operators
+//! are left-associative and the conditional is
 //! right-associative, as in C++. Two limits keep every later stage safe:
 //!
 //! * Nesting (parentheses, unary operators, call arguments and conditional
@@ -126,6 +129,29 @@ pub(crate) enum SyntaxKind<'t> {
         /// Right operand.
         rhs: Box<Syntax<'t>>,
     },
+    /// `object[index]`.
+    Index {
+        /// The collection or text.
+        object: Box<Syntax<'t>>,
+        /// The position or key.
+        index: Box<Syntax<'t>>,
+    },
+    /// `object.field`; the field is the node's last token.
+    Member {
+        /// The struct value.
+        object: Box<Syntax<'t>>,
+        /// The field's symbol.
+        field: &'t SymbolId,
+    },
+    /// `object.name(args)`, a member function of the library table.
+    Method {
+        /// The value it is called on.
+        object: Box<Syntax<'t>>,
+        /// The member's name, from the table.
+        name: &'static str,
+        /// Arguments in order.
+        args: Vec<Syntax<'t>>,
+    },
     /// `cond ? then_value : else_value`.
     Conditional {
         /// Condition.
@@ -171,6 +197,16 @@ pub(crate) enum ParseErrorKind {
     UnsupportedOp,
     /// A keyword other than `true` or `false`.
     UnsupportedKeyword,
+    /// A `[` without its `]`.
+    UnclosedBracket,
+    /// A `]` without its `[`.
+    UnmatchedBracket,
+    /// A `.` not followed by a field or a member function.
+    NoMember,
+    /// A member function of the table without `(`.
+    MissingCall,
+    /// A member function outside the library table.
+    UnknownMember,
 }
 
 /// A parse error and the token range it points at.
@@ -250,7 +286,11 @@ fn binary_op(op: &str) -> Option<(BinaryOp, u8)> {
 
 /// Every operator and punctuation token the grammar uses.
 pub(crate) fn is_supported_op(op: &str) -> bool {
-    binary_op(op).is_some() || matches!(op, "!" | "not" | "~" | "(" | ")" | "," | "?" | ":")
+    binary_op(op).is_some()
+        || matches!(
+            op,
+            "!" | "not" | "~" | "(" | ")" | "," | "?" | ":" | "[" | "]" | "."
+        )
 }
 
 /// What the parser expected when it found something else.
@@ -264,6 +304,8 @@ enum Expected {
     Colon(usize),
     /// `,` or `)` in the argument list opened at this index.
     ArgSeparator(usize),
+    /// The `]` closing the `[` at this index.
+    CloseBracket(usize),
     /// The end of the slot.
     End,
 }
@@ -357,7 +399,7 @@ impl<'t> Parser<'t> {
             Some("-") => UnaryOp::Neg,
             Some("+") => UnaryOp::Plus,
             Some("~") => UnaryOp::BitNot,
-            _ => return self.primary(depth),
+            _ => return self.postfix(depth),
         };
         let start = self.pos;
         if depth >= MAX_EXPR_DEPTH {
@@ -372,6 +414,70 @@ impl<'t> Parser<'t> {
             operand: Box::new(operand),
         };
         Syntax::node(kind, span, levels, start)
+    }
+
+    /// `postfix = primary { "[" expr "]" | "." ref | "." member call_args }`.
+    fn postfix(&mut self, depth: usize) -> Result<Syntax<'t>, ParseError> {
+        let mut object = self.primary(depth)?;
+        loop {
+            let at = self.pos;
+            match self.peek_op() {
+                Some("[") => {
+                    self.pos += 1;
+                    let index = self.nested_expr(depth)?;
+                    if self.peek_op() != Some("]") {
+                        return Err(self.unexpected(Expected::CloseBracket(at)));
+                    }
+                    self.pos += 1;
+                    let span = (object.start, self.pos);
+                    let levels = object.levels.max(index.levels);
+                    let kind = SyntaxKind::Index {
+                        object: Box::new(object),
+                        index: Box::new(index),
+                    };
+                    object = Syntax::node(kind, span, levels, at)?;
+                }
+                Some(".") => {
+                    let start = object.start;
+                    let name = at + 1;
+                    let (kind, levels) = match self.tokens.get(name) {
+                        Some(Token::Ref(field)) => {
+                            self.pos = name + 1;
+                            let levels = object.levels;
+                            (
+                                SyntaxKind::Member {
+                                    object: Box::new(object),
+                                    field,
+                                },
+                                levels,
+                            )
+                        }
+                        Some(Token::Kw(word)) => {
+                            let Some((member, _)) = crate::library::member(word) else {
+                                return Err(Self::error(ParseErrorKind::UnknownMember, name));
+                            };
+                            if self.tokens.get(name + 1) != Some(&Token::Op(String::from("("))) {
+                                return Err(Self::error(ParseErrorKind::MissingCall, name));
+                            }
+                            self.pos = name + 1;
+                            let args = self.call_args(depth)?;
+                            let levels = args.iter().map(|arg| arg.levels).fold(object.levels, usize::max);
+                            (
+                                SyntaxKind::Method {
+                                    object: Box::new(object),
+                                    name: member,
+                                    args,
+                                },
+                                levels,
+                            )
+                        }
+                        _ => return Err(Self::error(ParseErrorKind::NoMember, at)),
+                    };
+                    object = Syntax::node(kind, (start, self.pos), levels, at)?;
+                }
+                _ => return Ok(object),
+            }
+        }
     }
 
     fn primary(&mut self, depth: usize) -> Result<Syntax<'t>, ParseError> {
@@ -414,24 +520,8 @@ impl<'t> Parser<'t> {
 
     fn call(&mut self, callee: &'t SymbolId, depth: usize) -> Result<Syntax<'t>, ParseError> {
         let start = self.pos;
-        let open = start + 1;
-        self.pos = open + 1;
-        let mut args = Vec::new();
-        if self.peek_op() == Some(")") {
-            self.pos += 1;
-        } else {
-            loop {
-                args.push(self.nested_expr(depth)?);
-                match self.peek_op() {
-                    Some(",") => self.pos += 1,
-                    Some(")") => {
-                        self.pos += 1;
-                        break;
-                    }
-                    _ => return Err(self.unexpected(Expected::ArgSeparator(open))),
-                }
-            }
-        }
+        self.pos = start + 1;
+        let args = self.call_args(depth)?;
         let levels = args.iter().map(|arg| arg.levels).max().unwrap_or(0);
         Syntax::node(
             SyntaxKind::Call { callee, args },
@@ -439,6 +529,29 @@ impl<'t> Parser<'t> {
             levels,
             start,
         )
+    }
+
+    /// `call_args = "(" [ expr { "," expr } ] ")"`, from the `(` at the
+    /// current position.
+    fn call_args(&mut self, depth: usize) -> Result<Vec<Syntax<'t>>, ParseError> {
+        let open = self.pos;
+        self.pos = open + 1;
+        let mut args = Vec::new();
+        if self.peek_op() == Some(")") {
+            self.pos += 1;
+            return Ok(args);
+        }
+        loop {
+            args.push(self.nested_expr(depth)?);
+            match self.peek_op() {
+                Some(",") => self.pos += 1,
+                Some(")") => {
+                    self.pos += 1;
+                    return Ok(args);
+                }
+                _ => return Err(self.unexpected(Expected::ArgSeparator(open))),
+            }
+        }
     }
 
     /// Explains why the token at the current position does not fit.
@@ -449,6 +562,7 @@ impl<'t> Parser<'t> {
             // Ran out of tokens.
             return match expected {
                 Expected::Close(open) | Expected::ArgSeparator(open) => Self::error(K::UnclosedParen, open),
+                Expected::CloseBracket(open) => Self::error(K::UnclosedBracket, open),
                 Expected::Colon(question) => Self::error(K::MissingColon, question),
                 Expected::Value | Expected::End => {
                     Self::error(K::Incomplete, self.tokens.len().saturating_sub(1))
@@ -461,6 +575,10 @@ impl<'t> Parser<'t> {
                 (_, Expected::Value) => K::ExpectedValue,
                 ("(", _) => K::NotCallable,
                 (")", Expected::End) => K::UnmatchedClose,
+                ("]", Expected::End) => K::UnmatchedBracket,
+                (_, Expected::CloseBracket(open)) if op == ")" || op == "," => {
+                    return Self::error(K::UnclosedBracket, open);
+                }
                 (")" | ",", Expected::Colon(question)) => return Self::error(K::MissingColon, question),
                 (":", _) => K::StrayColon,
                 (",", _) => K::StrayComma,
@@ -561,7 +679,79 @@ mod tests {
             } => {
                 format!("({} ? {} : {})", show(cond), show(then_value), show(else_value))
             }
+            SyntaxKind::Index { object, index } => format!("{}[{}]", show(object), show(index)),
+            SyntaxKind::Member { object, field } => {
+                format!("{}.{}", show(object), field.as_str().trim_start_matches("sym_"))
+            }
+            SyntaxKind::Method { object, name, args } => format!(
+                "{}.{name}({})",
+                show(object),
+                args.iter().map(show).collect::<Vec<_>>().join(", ")
+            ),
         }
+    }
+
+    /// [`toks`], with the word after `.` a keyword when it is a member of
+    /// the library table or starts with `$` (then without it).
+    fn members(src: &str) -> Vec<Token> {
+        let mut tokens = toks(src);
+        for i in 1..tokens.len() {
+            if tokens[i - 1] != Token::Op(String::from(".")) {
+                continue;
+            }
+            let word = match &tokens[i] {
+                Token::Ref(sym) => sym.as_str().trim_start_matches("sym_").to_owned(),
+                Token::Text(text) => text.clone(),
+                _ => continue,
+            };
+            if crate::library::member(&word).is_some() || matches!(tokens[i], Token::Text(_)) {
+                tokens[i] = Token::Kw(word);
+            }
+        }
+        tokens
+    }
+
+    #[test]
+    fn postfix_forms() {
+        use ParseErrorKind as K;
+        let ok = |src: &str| {
+            let tokens = members(src);
+            let tree = parse(&tokens, false).unwrap_or_else(|e| panic!("{src}: {e:?}"));
+            assert_eq!((tree.start, tree.end), (0, tokens.len()), "{src}: span");
+            show(&tree)
+        };
+        assert_eq!(ok("v[i + 1]"), "v[(i Add 1)]");
+        assert_eq!(ok("m[k][0]"), "m[k][0]");
+        assert_eq!(ok("-v[0] * 2"), "((Neg v[0]) Mul 2)");
+        assert_eq!(ok("p.x + q.y"), "(p.x Add q.y)");
+        assert_eq!(ok("ps[0].x"), "ps[0].x");
+        assert_eq!(ok("f(a).x"), "f(a).x");
+        assert_eq!(ok("v.size() - 1"), "(v.size() Sub 1)");
+        assert_eq!(ok("s.substr(1, n)"), "s.substr(1, n)");
+        assert_eq!(ok("p.items.at(i).size()"), "p.items.at(i).size()");
+        assert_eq!(ok("!v.empty()"), "(Not v.empty())");
+        let err = |src: &str| {
+            let tokens = members(src);
+            let e = parse(&tokens, false).expect_err(src);
+            (e.kind, e.start, e.end)
+        };
+        assert_eq!(err("v[0"), (K::UnclosedBracket, 1, 2));
+        assert_eq!(err("v[0)"), (K::UnclosedBracket, 1, 2));
+        assert_eq!(err("v[0]]"), (K::UnmatchedBracket, 4, 5));
+        assert_eq!(err("v[]"), (K::ExpectedValue, 2, 3));
+        assert_eq!(err("p . 5"), (K::NoMember, 1, 2));
+        assert_eq!(err("p ."), (K::NoMember, 1, 2));
+        assert_eq!(err("v.size"), (K::MissingCall, 2, 3));
+        assert_eq!(err("v.$reserve(3)"), (K::UnknownMember, 2, 3));
+        assert_eq!(err("p.x(1)"), (K::NotCallable, 3, 4));
+        // Each postfix is a level of the tree.
+        let chain = format!("v{}", "[0]".repeat(MAX_EXPR_DEPTH));
+        assert_eq!(parse(&toks(&chain), false).map(|t| t.levels), Ok(MAX_EXPR_DEPTH));
+        let chain = format!("v{}", "[0]".repeat(MAX_EXPR_DEPTH + 1));
+        assert_eq!(
+            parse(&toks(&chain), false).map_err(|e| e.kind),
+            Err(ParseErrorKind::TooDeep)
+        );
     }
 
     fn ok(src: &str) -> String {

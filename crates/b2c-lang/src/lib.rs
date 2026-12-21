@@ -65,6 +65,7 @@ mod collect;
 mod consts;
 mod flow;
 mod layout;
+mod library;
 mod lower;
 mod messages;
 mod nesting;

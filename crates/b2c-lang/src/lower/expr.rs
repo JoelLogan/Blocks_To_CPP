@@ -843,6 +843,23 @@ impl Lowerer<'_> {
                 let else_value = self.syntax(else_value, ctx);
                 self.conditional(cond, then_value, else_value, origin)
             }
+            SyntaxKind::Index { object, index } => {
+                let object = self.syntax(object, ctx);
+                let index = self.syntax(index, ctx);
+                self.slot_item(object, index, false, origin)
+            }
+            SyntaxKind::Member { object, field } => {
+                let at = self.slot_origin(ctx, tree.end - 1, tree.end).location();
+                let object = self.syntax(object, ctx);
+                self.slot_field(object, field, at, origin)
+            }
+            SyntaxKind::Method { object, name, args } => {
+                let name_at = object.end + 1;
+                let at = self.slot_origin(ctx, name_at, name_at + 1).location();
+                let object = self.syntax(object, ctx);
+                let args = args.iter().map(|arg| self.syntax(arg, ctx)).collect();
+                self.slot_method(object, name, args, at, origin)
+            }
         }
     }
 

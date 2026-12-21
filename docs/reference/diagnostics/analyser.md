@@ -1041,11 +1041,12 @@ Codes by area:
   ([spec §3.4](../../spec/03-block-language.md#34-expression-slots)). The
   message names the problem and the diagnostic points at the pieces involved:
   a missing value or operator, an unclosed `(`, a `?` without `:`, a stray
-  `,` or `:`, `( )` after something that is not a function, or an operator
-  that slots do not accept. Slots only compute values: `=`, `+=` and `++`
-  change variables (use `set` and `change` blocks), and bit operators,
-  member access (`.`, `->`, `::`), indexing and keywords other than `true`
-  and `false` are not available yet.
+  `,` or `:`, an unclosed `[`, a `.` without a field or member function
+  after it, a member function without its brackets, `( )` after something
+  that is not a function, or an operator that slots do not accept. Slots
+  only compute values: `=`, `+=` and `++` change variables (use `set` and
+  `change` blocks), and `->`, `::` and keywords other than `true` and
+  `false` are not available yet.
 * **Example:** `x = 1` in a condition.
 * **Message:** "`=` changes a variable, which an expression can't do. Use a
   'set' block to change a variable, or `==` to compare."
@@ -1091,6 +1092,36 @@ Codes by area:
   c, each operator counts as a level). Split it up using variables."
 * **How to fix:** split the expression using variables, e.g. compute partial
   sums first.
+
+## B2C-E0444 No such field
+
+* **Severity:** error
+* **Meaning:** a slot reads a field with `.` from a value that has no such
+  field: the struct has no field of that name (it may have been removed), or
+  the value is not a struct at all. Member functions such as `v.size()` are
+  not fields; they have brackets.
+* **Example:** `p.z`, where `p` is a `Point` with the fields `x` and `y`;
+  `count.x`, where `count` is an `int`.
+* **Message:** "`Point` has no such field." / "`count` is a whole number,
+  which has no fields: only a struct value has fields after a `.`."
+* **How to fix:** choose one of the struct's fields, or read the field from
+  a struct value.
+
+## B2C-E0445 Member function not available in a slot
+
+* **Severity:** error
+* **Meaning:** a slot calls a member function that no block of this version
+  writes. A slot can call `size`, `length`, `empty`, `at`, `front`, `top`,
+  `contains` and `substr`, the member functions of the collection and text
+  blocks; the generic member block, which calls any member function of a
+  library type, comes with library packs.
+* **Example:** `v.reserve(10)` in a slot (from a project file; the editor
+  keeps such a word as unfinished text).
+* **Message:** "`reserve` can't be used in a slot yet; the generic member
+  block comes with library packs. A slot can call size, length, empty, at,
+  front, top, contains and substr."
+* **How to fix:** use one of the member functions a slot can call, or the
+  block that does what you need.
 
 ## B2C-W0501 Name hides another
 

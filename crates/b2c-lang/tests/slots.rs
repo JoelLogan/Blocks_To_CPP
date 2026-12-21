@@ -263,7 +263,7 @@ fn parse_errors() {
     syntax_error("a = b", "B2C-E0440", (1, 2), "'set' block");
     syntax_error("a += 1", "B2C-E0440", (1, 2), "'change' block");
     syntax_error("a ; 1", "B2C-E0440", (1, 2), "an expression is a single value");
-    syntax_error("a . b", "B2C-E0440", (1, 2), "can't be used in expressions yet");
+    syntax_error("a -> b", "B2C-E0440", (1, 2), "can't be used in expressions yet");
     syntax_error(
         "nullptr",
         "B2C-E0440",

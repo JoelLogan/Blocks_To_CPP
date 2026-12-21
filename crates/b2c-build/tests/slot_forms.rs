@@ -205,3 +205,103 @@ fn bitwise_operators_and_shifts() {
         "8 15 9 -13 96 3 -4\n97 52 4 -1 3\n",
     );
 }
+
+/// *create* `name` of the type term `ty`, without a value.
+fn empty(ty: Value, name: &str) -> Value {
+    json!({"id": id(), "type": "var.declare", "v": 1,
+           "fields": {"TYPE": ty, "NAME": {"sym": sym(name), "name": name}}})
+}
+
+/// A block that names a collection in `LIST`, with these inputs.
+fn on(kind: &str, list: &str, inputs: Value) -> Value {
+    json!({"id": id(), "type": kind, "v": 1, "fields": {"LIST": {"ref": sym(list)}}, "inputs": inputs})
+}
+
+/// *add (value) to [list]*.
+fn add(list: &str, value: &str) -> Value {
+    on("coll.add", list, json!({"VALUE": slot(value)}))
+}
+
+/// *struct* `name` with these `(field, type term)` rows, each field's
+/// symbol `sym_<field>`, as [`lexed`] names it.
+fn structure(name: &str, fields: &[(&str, Value)]) -> Value {
+    let rows: Vec<Value> = fields
+        .iter()
+        .map(|(field, ty)| json!({"sym": sym(field), "name": field, "type": ty}))
+        .collect();
+    json!({"id": format!("st_{name}"), "type": "type.struct", "v": 1,
+           "fields": {"NAME": {"sym": sym(name), "name": name}, "COMPARABLE": false, "PRINTABLE": false},
+           "extra": {"fields": rows}})
+}
+
+/// *set [field] of [var] to (value)*.
+fn set_field(var: &str, field: &str, value: &str) -> Value {
+    json!({"id": id(), "type": "type.set_field", "v": 1,
+           "fields": {"VAR": {"ref": sym(var)}, "MEMBER": {"ref": sym(field)}},
+           "inputs": {"VALUE": slot(value)}})
+}
+
+#[test]
+fn items_fields_and_member_functions() {
+    let point = json!({"ref": sym("Point")});
+    runs(
+        "members",
+        &[
+            structure("Point", &[("x", json!("int")), ("y", json!("int"))]),
+            structure("Line", &[("from", point.clone()), ("to", point.clone())]),
+        ],
+        &[
+            empty(json!({"std::vector": "int"}), "v"),
+            add("v", "10"),
+            add("v", "20"),
+            add("v", "30"),
+            empty(json!({"std::map": ["std::string", "int"]}), "m"),
+            on(
+                "coll.set_item",
+                "m",
+                json!({"INDEX": slot("\"ann\""), "VALUE": slot("7")}),
+            ),
+            empty(json!({"std::set": "char"}), "t"),
+            add("t", "'q'"),
+            empty(json!({"std::queue": "int"}), "waiting"),
+            add("waiting", "4"),
+            add("waiting", "5"),
+            empty(json!({"std::stack": "int"}), "undo"),
+            add("undo", "8"),
+            add("undo", "9"),
+            empty(json!({"ref": sym("Point")}), "p"),
+            set_field("p", "x", "3"),
+            set_field("p", "y", "v[1] / 10"),
+            empty(json!({"ref": sym("Line")}), "line"),
+            create(json!("std::string"), "s", "\"blocks\""),
+            print(&[
+                "v[0]",
+                "v.at(2)",
+                "v.size()",
+                "v.empty()",
+                "m.at(\"ann\")",
+                "m[\"ann\"]",
+            ]),
+            print(&[
+                "s[0]",
+                "s.at(5)",
+                "s.length()",
+                "s.substr(1, 3)",
+                "s.substr(2, 2).size()",
+            ]),
+            print(&[
+                "p.x * p.y",
+                "line.from.x + line.to.y",
+                "waiting.front()",
+                "undo.top()",
+            ]),
+            print(&[
+                "v.contains(20)",
+                "v.contains(25)",
+                "m.contains(\"bo\")",
+                "t.contains('q')",
+            ]),
+        ],
+        "10 30 3 false 7 7\nb s 6 loc 2\n6 0 4 9\ntrue false false true\n",
+    );
+}

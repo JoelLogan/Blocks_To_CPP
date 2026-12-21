@@ -409,3 +409,201 @@ fn number_suffixes_are_read_and_refused() {
         "B2C-E0310: Write `17`, not `017`: in C++ a number that starts with 0 is octal."
     );
 }
+
+// --- [ ], .at, fields and member functions -------------------------------------------
+
+/// *struct* `Point` with the `int` fields `x` and `y` (symbols `sym_x`,
+/// `sym_y`, as [`lexed`] names a field), and `Line` with the `Point`s
+/// `from` and `to` and a list of `Point`s `marks`.
+fn structs() -> Vec<Value> {
+    let structure = |name: &str, fields: &[(&str, Value)], printable: bool| {
+        let rows: Vec<Value> = fields
+            .iter()
+            .map(|(field, ty)| json!({"sym": sym(field), "name": field, "type": ty}))
+            .collect();
+        json!({"id": format!("st_{name}"), "type": "type.struct", "v": 1,
+               "fields": {"NAME": {"sym": sym(name), "name": name}, "COMPARABLE": true, "PRINTABLE": printable},
+               "extra": {"fields": rows}})
+    };
+    let point = json!({"ref": sym("Point")});
+    vec![
+        structure("Point", &[("x", json!("int")), ("y", json!("int"))], true),
+        structure(
+            "Line",
+            &[
+                ("from", point.clone()),
+                ("to", point.clone()),
+                ("marks", json!({"std::vector": point})),
+            ],
+            false,
+        ),
+    ]
+}
+
+/// The collections the member tests read: `v` (a list of `int`), `q` (a
+/// deque of `double`), `m` (a map from text to `int`), `t` (a set of
+/// `char`), `line` (a `Line`) and the adaptors `waiting`, `undo` and
+/// `best`; each starts from a slot's brace list or empty.
+fn collections() -> Vec<Value> {
+    let empty = |ty: Value, name: &str| {
+        json!({"id": id(), "type": "var.declare", "v": 1,
+               "fields": {"TYPE": ty, "NAME": {"sym": sym(name), "name": name}}})
+    };
+    vec![
+        empty(json!({"std::vector": "int"}), "v"),
+        empty(json!({"std::deque": "double"}), "q"),
+        empty(json!({"std::map": ["std::string", "int"]}), "m"),
+        empty(json!({"std::set": "char"}), "t"),
+        empty(json!({"ref": sym("Line")}), "line"),
+        empty(json!({"std::queue": "int"}), "waiting"),
+        empty(json!({"std::stack": "std::string"}), "undo"),
+        empty(json!({"std::priority_queue": "int"}), "best"),
+    ]
+}
+
+/// [`problem`] with [`structs`] and [`collections`].
+#[track_caller]
+fn member_problem(src: &str) -> String {
+    let mut steps = collections();
+    steps.push(print(vec![slot(src)]));
+    let a = analysed("c++20", program_with(structs(), steps));
+    reported(&a)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| panic!("{src}: no problem"))
+}
+
+#[test]
+fn items_fields_and_member_functions_print_as_their_blocks() {
+    let mut steps = collections();
+    steps.extend([
+        print(vec![
+            slot("v[0] + v.at(i)"),
+            slot("q[1] * 2"),
+            slot("m.at(\"ann\")"),
+            slot("m[s]"),
+            slot("s[0]"),
+            slot("s.at(j)"),
+        ]),
+        print(vec![
+            slot("line.from.x - line.to.y"),
+            slot("line.marks[0].y"),
+            slot("line.marks.at(1).x"),
+        ]),
+        print(vec![
+            slot("v.size() - 1"),
+            slot("s.length()"),
+            slot("s.size()"),
+            slot("line.marks.size()"),
+            slot("!v.empty()"),
+        ]),
+        print(vec![
+            slot("waiting.front()"),
+            slot("undo.top()"),
+            slot("best.top() + 1"),
+        ]),
+        print(vec![
+            slot("v.contains(3)"),
+            slot("m.contains(\"bo\")"),
+            slot("t.contains(c)"),
+            slot("q.contains(d)"),
+        ]),
+        print(vec![slot("s.substr(1, 3)"), slot("s.substr(i, j).length()")]),
+        set("i", slot("v.size()")),
+    ]);
+    let code = cpp(program_with(structs(), steps));
+    holds(
+        &code,
+        &[
+            "std::cout << v[0] + v.at(static_cast<std::size_t>(i)) << q[1] * 2 << m.at(\"ann\") << m.at(s)",
+            "<< s.at(0) << s.at(static_cast<std::size_t>(j)) << '\\n';",
+            "std::cout << line.from.x - line.to.y << line.marks[0].y << line.marks.at(1).x << '\\n';",
+            "std::cout << static_cast<int>(v.size()) - 1 << static_cast<int>(s.size())",
+            "<< static_cast<int>(s.size()) << static_cast<int>(line.marks.size())",
+            "<< (!v.empty() ? \"true\" : \"false\") << '\\n';",
+            "std::cout << waiting.front() << undo.top() << best.top() + 1 << '\\n';",
+            "std::cout << (std::ranges::find(v, 3) != v.end() ? \"true\" : \"false\")",
+            "<< (m.contains(\"bo\") ? \"true\" : \"false\") << (t.contains(c) ? \"true\" : \"false\")",
+            "std::cout << s.substr(1, 3)",
+            "<< static_cast<int>(s.substr(static_cast<std::size_t>(i), static_cast<std::size_t>(j)).size())",
+            "i = static_cast<int>(v.size());",
+        ],
+    );
+}
+
+#[test]
+fn items_fields_and_member_functions_check_their_values() {
+    assert_eq!(
+        member_problem("i[0]"),
+        "B2C-E0302: `[ ]` works on a list, a deque, a map or text, but `i` is a whole number."
+    );
+    assert_eq!(
+        member_problem("t.at(0)"),
+        "B2C-E0302: `at` works on a list, a deque, a map or text, but `t` is a set of char."
+    );
+    assert_eq!(
+        member_problem("v[\"one\"]"),
+        "B2C-E0301: The position in `v` needs a whole number, but this is text. Text is not turned into a \
+         number automatically."
+    );
+    assert_eq!(
+        member_problem("m[1]"),
+        "B2C-E0301: A key of `m` needs text, but this is a whole number. Use the 'join' block to turn it into \
+         text."
+    );
+    assert_eq!(
+        member_problem("line.from.z"),
+        "B2C-E0444: `Point` has no such field."
+    );
+    assert_eq!(
+        member_problem("i.x"),
+        "B2C-E0444: `i` is a whole number, which has no fields: only a struct value has fields after a `.`."
+    );
+    assert_eq!(
+        member_problem("v.length()"),
+        "B2C-E0302: `length()` works on text, but `v` is a list of int."
+    );
+    assert_eq!(
+        member_problem("s.empty()"),
+        "B2C-E0302: `empty()` works on a collection (for text, compare its length() with 0), but `s` is text."
+    );
+    assert_eq!(
+        member_problem("undo.front()"),
+        "B2C-E0302: `front()` works on a queue (a stack or a priority queue gives its next item with top()), \
+         but `undo` is a stack of string."
+    );
+    assert_eq!(
+        member_problem("v.size(1)"),
+        "B2C-E0306: `size()` takes no values, but 1 is given."
+    );
+    assert_eq!(
+        member_problem("s.substr(1)"),
+        "B2C-E0306: `substr()` takes 2 values, but 1 is given."
+    );
+    assert_eq!(
+        member_problem("v.$reserve(3)"),
+        "B2C-E0445: `reserve` can't be used in a slot yet; the generic member block comes with library packs. \
+         A slot can call size, length, empty, at, front, top, contains and substr."
+    );
+    assert_eq!(
+        member_problem("v.size"),
+        "B2C-E0440: `size` is a member function: call it with brackets, as in size()."
+    );
+    assert_eq!(
+        member_problem("line . 5"),
+        "B2C-E0440: A `.` must be followed by the name of a field or of a member function, as in p.x or \
+         v.size()."
+    );
+    assert_eq!(
+        member_problem("v[0"),
+        "B2C-E0440: This `[` is never closed. Add a matching `]`."
+    );
+    // The value is checked against what the slot holds: an item of a list
+    // of `int` does not go into text.
+    let mut steps = collections();
+    steps.push(set("s", slot("v[0]")));
+    assert_eq!(
+        codes(&analysed("c++20", program_with(structs(), steps))),
+        ["B2C-E0301"]
+    );
+}

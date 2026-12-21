@@ -27,18 +27,22 @@ use crate::typing::op_symbol;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlotNode {
     /// What it is: `num`, `str`, `chr`, `bool`, `ref`, `call`, `unary`,
-    /// `binary` or `cond`.
+    /// `binary`, `cond`, `index` (`v[i]`), `member` (`p.x`, its field the
+    /// node's last token) or `method` (`v.size()`).
     pub kind: &'static str,
     /// The operator of a `unary` or `binary` node, in its C++ spelling (`!`
-    /// for `not`, `&&` for `and`, `||` for `or`); `None` for the others.
+    /// for `not`, `&&` for `and`, `||` for `or`), and the member's name of a
+    /// `method`; `None` for the others.
     pub op: Option<&'static str>,
     /// Index of its first token.
     pub start: usize,
     /// Index one past its last token.
     pub end: usize,
     /// Its operands: a call's arguments (its callee is the node's first
-    /// token), the operand of a `unary`, the two of a `binary`, and the
-    /// condition and both values of a `cond`. Empty for the others.
+    /// token), the operand of a `unary`, the two of a `binary`, the
+    /// condition and both values of a `cond`, the value and the position of
+    /// an `index`, the value of a `member`, and the value and the arguments
+    /// of a `method`. Empty for the others.
     pub kids: Vec<SlotNode>,
 }
 
@@ -115,6 +119,16 @@ fn node(tree: &Syntax<'_>) -> SlotNode {
             then_value,
             else_value,
         } => ("cond", None, vec![node(cond), node(then_value), node(else_value)]),
+        SyntaxKind::Index { object, index } => ("index", None, vec![node(object), node(index)]),
+        SyntaxKind::Member { object, .. } => ("member", None, vec![node(object)]),
+        SyntaxKind::Method { object, name, args } => {
+            let mut kids = Vec::with_capacity(args.len() + 1);
+            kids.push(node(object));
+            for arg in args {
+                kids.push(node(arg));
+            }
+            ("method", Some(*name), kids)
+        }
     };
     SlotNode {
         kind,
@@ -136,6 +150,14 @@ fn unary_symbol(op: UnaryOp) -> &'static str {
 
 fn binary_symbol(op: BinaryOp) -> &'static str {
     op_symbol(op)
+}
+
+/// A token's text as a message shows it, without backticks.
+fn shown_token(tokens: &[Token], at: usize) -> String {
+    match tokens.get(at) {
+        Some(Token::Kw(text) | Token::Op(text) | Token::Num(text) | Token::Text(text)) => shown(text),
+        _ => String::new(),
+    }
 }
 
 /// Describes a token for a message: numbers, operators, keywords and text
@@ -220,6 +242,32 @@ pub(crate) fn parse_error_message(
             codes::SLOT_SYNTAX,
             unsupported_op_message(tokens.get(error.start)),
         ),
+        K::UnclosedBracket => (
+            codes::SLOT_SYNTAX,
+            String::from("This `[` is never closed. Add a matching `]`."),
+        ),
+        K::UnmatchedBracket => (codes::SLOT_SYNTAX, String::from("This `]` has no matching `[`.")),
+        K::NoMember => (
+            codes::SLOT_SYNTAX,
+            String::from(
+                "A `.` must be followed by the name of a field or of a member function, as in p.x or \
+                 v.size().",
+            ),
+        ),
+        K::MissingCall => (
+            codes::SLOT_SYNTAX,
+            format!(
+                "{token} is a member function: call it with brackets, as in {}().",
+                shown_token(tokens, error.start)
+            ),
+        ),
+        K::UnknownMember => (
+            codes::NOT_A_SLOT_MEMBER,
+            format!(
+                "{token} can't be used in a slot yet; the generic member block comes with library packs. A slot \
+                 can call size, length, empty, at, front, top, contains and substr."
+            ),
+        ),
         K::UnsupportedKeyword => (
             codes::SLOT_SYNTAX,
             format!(
@@ -246,7 +294,7 @@ fn unsupported_op_message(token: Option<&Token>) -> String {
         ";" | "{" | "}" => {
             format!("{shown_op} can't be used in an expression: an expression is a single value.")
         }
-        "[" | "]" | "." | "->" | "::" => format!("{shown_op} can't be used in expressions yet."),
+        "->" | "::" => format!("{shown_op} can't be used in expressions yet."),
         _ => format!("{shown_op} isn't an operator that can be used here."),
     }
 }
@@ -339,7 +387,7 @@ mod tests {
         assert!(msg("=").contains("'set' block"));
         assert!(msg("++").contains("'change' block"));
         assert!(msg(";").contains("single value"));
-        assert!(msg(".").contains("yet"));
+        assert!(msg("->").contains("yet"));
         assert!(msg("@").contains("isn't an operator"));
         assert!(unsupported_op_message(None).contains("isn't an operator"));
     }

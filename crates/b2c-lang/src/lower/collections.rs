@@ -548,7 +548,20 @@ impl Lowerer<'_> {
     /// `B2C-E0313` for *contains* on a list or deque whose items cannot be
     /// compared: `std::find` needs `==`.
     fn check_items_comparable(&mut self, block: &Block, list: &Named) {
-        let Type::Lib(app) = &list.ty else {
+        let location = self.loc(&block.id, field("LIST"));
+        let name = self.name_of(&list.sym);
+        self.check_items_comparable_at(&list.ty, &name, location);
+    }
+
+    /// [`Self::check_items_comparable`] for a collection of type `ty`, named
+    /// `name` in the message, reported at `location`.
+    pub(super) fn check_items_comparable_at(
+        &mut self,
+        ty: &Type,
+        name: &str,
+        location: b2c_ir::diag::Location,
+    ) {
+        let Type::Lib(app) = ty else {
             return;
         };
         if !self.checking() || !matches!(app.ty(), LibType::Vector | LibType::Deque) {
@@ -564,11 +577,9 @@ impl Lowerer<'_> {
             format!(" Tick comparable on {}.", quoted(name))
         });
         let message = format!(
-            "To look for an item, the items of {} must be comparable, and {} is not.{hint}",
-            self.name_of(&list.sym),
+            "To look for an item, the items of {name} must be comparable, and {} is not.{hint}",
             self.type_name(item)
         );
-        let location = self.loc(&block.id, field("LIST"));
         self.diags.error(codes::NOT_COMPARABLE, location, message);
     }
 

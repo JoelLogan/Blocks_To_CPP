@@ -16,6 +16,7 @@ mod globals;
 mod lookup;
 mod namespaces;
 mod parked;
+mod postfix;
 mod resolve;
 mod stmt;
 mod text;
