@@ -607,3 +607,91 @@ fn items_fields_and_member_functions_check_their_values() {
         ["B2C-E0301"]
     );
 }
+
+// --- Library calls and static_cast ------------------------------------------------------
+
+#[test]
+fn library_calls_and_casts_print_as_their_blocks() {
+    let code = cpp(program(vec![
+        set("d", slot("std::sqrt(d) + std::pow(2, i) - std::floor(d / 2)")),
+        set("d", slot("std::max(d, 1.5) + std::abs(d) + std::hypot(d, 2)")),
+        set("i", slot("std::min(i, j) + std::clamp(i, 0, 10) + std::abs(-j)")),
+        set(
+            "s",
+            slot("std::to_string(i) + std::to_string(d) + std::to_string(b)"),
+        ),
+        set(
+            "i",
+            slot("std::stoi(\"42\") + static_cast<int>(std::stod(s + \"1\"))"),
+        ),
+        set("i", slot("static_cast<int>(d) + static_cast<int>(c)")),
+        set("c", slot("static_cast<char>(i + 65)")),
+        set("b", slot("static_cast<bool>(i)")),
+        set("d", slot("static_cast<double>(i) / j")),
+    ]));
+    holds(
+        &code,
+        &[
+            "d = std::sqrt(d) + std::pow(2, i) - std::floor(d / 2);",
+            "d = std::max<double>(d, 1.5) + std::abs(d) + std::hypot(d, 2);",
+            "i = std::min<int>(i, j) + std::clamp<int>(i, 0, 10) + std::abs(-j);",
+            // As *as text* writes them, and `+` makes text of them.
+            "s = std::string(std::to_string(i)) + b2c::to_text(d) + std::string(b ? \"true\" : \"false\");",
+            "i = std::stoi(\"42\") + static_cast<int>(std::stod(s + \"1\"));",
+            "i = static_cast<int>(d) + static_cast<int>(c);",
+            "c = static_cast<char>(i + 65);",
+            "b = static_cast<bool>(i);",
+            "d = static_cast<double>(i) / j;",
+        ],
+    );
+}
+
+#[test]
+fn library_calls_and_casts_check_their_values() {
+    assert_eq!(
+        problem("std::sqrt(s)"),
+        "B2C-E0301: The value of `std::sqrt` needs a decimal number, but this is text. Text is not turned into \
+         a number automatically."
+    );
+    assert_eq!(
+        problem("std::pow(2)"),
+        "B2C-E0306: `std::pow` takes 2 values, but 1 is given."
+    );
+    assert_eq!(
+        problem("std::stoi(c)"),
+        "B2C-E0301: The value of `std::stoi` needs text, but this is a character. Use the 'join' block to turn \
+         it into text."
+    );
+    assert_eq!(
+        problem("std::sqrt + 1"),
+        "B2C-E0440: `std::sqrt` is a function: call it with brackets, as in std::sqrt()."
+    );
+    assert_eq!(
+        problem("std::cout"),
+        "B2C-E0440: `std::cout` can't be used in an expression; the only keywords allowed are `true` and \
+         `false`."
+    );
+    assert_eq!(
+        problem("static_cast<float>(d)"),
+        "B2C-E0301: A slot's static_cast converts to int, double, char or bool, not to `float`."
+    );
+    assert_eq!(
+        problem("static_cast<std::string>(i)"),
+        "B2C-E0301: A slot's static_cast converts to int, double, char or bool. To turn a value into text, use \
+         std::to_string(value)."
+    );
+    assert_eq!(
+        problem("static_cast<int>(s)"),
+        "B2C-E0301: Only numbers can be converted to a whole number, but this is text."
+    );
+    assert_eq!(
+        problem("static_cast(d)"),
+        "B2C-E0440: Write a cast as static_cast<int>(value), with int, double, char or bool."
+    );
+    assert_eq!(
+        problem("static_cast<int>(1e10)"),
+        "B2C-E0517: This turns 10000000000 into a whole number, but it does not fit in one (whole numbers go \
+         from -2147483648 to 2147483647), so C++ gives an unpredictable result. Use smaller values, or keep it \
+         a decimal number."
+    );
+}

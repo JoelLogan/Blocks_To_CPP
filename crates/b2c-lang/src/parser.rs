@@ -19,12 +19,14 @@
 //! multiplicative = unary { ( "*" | "/" | "%" ) unary } ;
 //! unary          = ( "!" | "not" | "-" | "+" | "~" ) unary | postfix ;
 //! postfix        = primary { "[" expr "]" | "." ref | "." member call_args } ;
-//! primary        = num | str | chr | "true" | "false" | ref [ call_args ] | "(" expr ")" ;
+//! primary        = num | str | chr | "true" | "false" | ref [ call_args ] | library call_args
+//!                | "static_cast" "<" type ">" "(" expr ")" | "(" expr ")" ;
 //! call_args      = "(" [ expr { "," expr } ] ")" ;
 //! ```
 //!
-//! A `member` is a `kw` token of the closed library table
-//! ([`crate::library::MEMBERS`]), a field a `ref` token. Binary operators
+//! A `member` and a `library` function are `kw` tokens of the closed
+//! library table (`crate::library`), a field a `ref` token, and a cast's
+//! `type` one `kw` or `ref` token. Binary operators
 //! are left-associative and the conditional is
 //! right-associative, as in C++. Two limits keep every later stage safe:
 //!
@@ -129,6 +131,23 @@ pub(crate) enum SyntaxKind<'t> {
         /// Right operand.
         rhs: Box<Syntax<'t>>,
     },
+    /// A free function of the library table, `std::sqrt(x)`; its name is
+    /// the node's first token.
+    Lib {
+        /// Its qualified name, from the table.
+        name: &'static str,
+        /// What it stands for.
+        function: crate::library::LibFn,
+        /// Arguments in order.
+        args: Vec<Syntax<'t>>,
+    },
+    /// `static_cast<ty>(value)`.
+    Cast {
+        /// The type's token (a `kw`, or a `ref` to a user type).
+        ty: &'t Token,
+        /// The value converted.
+        value: Box<Syntax<'t>>,
+    },
     /// `object[index]`.
     Index {
         /// The collection or text.
@@ -207,6 +226,8 @@ pub(crate) enum ParseErrorKind {
     MissingCall,
     /// A member function outside the library table.
     UnknownMember,
+    /// `static_cast` not followed by `<type>(`.
+    CastSyntax,
 }
 
 /// A parse error and the token range it points at.
@@ -491,7 +512,20 @@ impl<'t> Parser<'t> {
             Token::Chr(text) => SyntaxKind::Char(text),
             Token::Kw(kw) if kw == "true" => SyntaxKind::Bool(true),
             Token::Kw(kw) if kw == "false" => SyntaxKind::Bool(false),
-            Token::Kw(_) => return Err(Self::error(ParseErrorKind::UnsupportedKeyword, at)),
+            Token::Kw(kw) if kw == "static_cast" => return self.cast(depth),
+            Token::Kw(kw) => {
+                let Some((name, function)) = crate::library::function(kw) else {
+                    return Err(Self::error(ParseErrorKind::UnsupportedKeyword, at));
+                };
+                if self.tokens.get(at + 1) != Some(&Token::Op(String::from("("))) {
+                    return Err(Self::error(ParseErrorKind::MissingCall, at));
+                }
+                self.pos = at + 1;
+                let args = self.call_args(depth)?;
+                let levels = args.iter().map(|arg| arg.levels).max().unwrap_or(0);
+                let kind = SyntaxKind::Lib { name, function, args };
+                return Syntax::node(kind, (at, self.pos), levels, at);
+            }
             Token::Ref(sym) => {
                 if self.tokens.get(at + 1) == Some(&Token::Op(String::from("("))) {
                     return self.call(sym, depth);
@@ -503,6 +537,33 @@ impl<'t> Parser<'t> {
         };
         self.pos += 1;
         Ok(Syntax::leaf(kind, at))
+    }
+
+    /// `static_cast "<" type ">" "(" expr ")"`, the type one `kw` or `ref`
+    /// token (the lowering checks which).
+    fn cast(&mut self, depth: usize) -> Result<Syntax<'t>, ParseError> {
+        let start = self.pos;
+        let op = |at: usize, op: &str| matches!(self.tokens.get(at), Some(Token::Op(o)) if o == op);
+        let ty = match self.tokens.get(start + 2) {
+            Some(ty @ (Token::Kw(_) | Token::Ref(_))) if op(start + 1, "<") && op(start + 3, ">") => ty,
+            _ => return Err(Self::error(ParseErrorKind::CastSyntax, start)),
+        };
+        let open = start + 4;
+        if !op(open, "(") {
+            return Err(Self::error(ParseErrorKind::CastSyntax, start));
+        }
+        self.pos = open + 1;
+        let value = self.nested_expr(depth)?;
+        if self.peek_op() != Some(")") {
+            return Err(self.unexpected(Expected::Close(open)));
+        }
+        self.pos += 1;
+        let levels = value.levels;
+        let kind = SyntaxKind::Cast {
+            ty,
+            value: Box::new(value),
+        };
+        Syntax::node(kind, (start, self.pos), levels, start)
     }
 
     fn parenthesized(&mut self, depth: usize) -> Result<Syntax<'t>, ParseError> {
@@ -679,6 +740,16 @@ mod tests {
             } => {
                 format!("({} ? {} : {})", show(cond), show(then_value), show(else_value))
             }
+            SyntaxKind::Lib { name, args, .. } => {
+                format!("{name}({})", args.iter().map(show).collect::<Vec<_>>().join(", "))
+            }
+            SyntaxKind::Cast { ty, value } => {
+                let ty = match ty {
+                    Token::Kw(kw) => kw.clone(),
+                    other => format!("{other:?}"),
+                };
+                format!("cast<{ty}>({})", show(value))
+            }
             SyntaxKind::Index { object, index } => format!("{}[{}]", show(object), show(index)),
             SyntaxKind::Member { object, field } => {
                 format!("{}.{}", show(object), field.as_str().trim_start_matches("sym_"))
@@ -709,6 +780,46 @@ mod tests {
             }
         }
         tokens
+    }
+
+    #[test]
+    fn library_calls_and_casts() {
+        use ParseErrorKind as K;
+        let kw = |word: &str| Token::Kw(word.to_owned());
+        let err = |tokens: &[Token]| {
+            parse(tokens, false)
+                .map(|_| ())
+                .map_err(|e| (e.kind, e.start, e.end))
+        };
+        let mut tokens = toks("$sqrt(x + 1) * $max(a, 2)");
+        tokens[0] = kw("std::sqrt");
+        tokens[7] = kw("std::max");
+        let tree = parse(&tokens, false).expect("parses");
+        assert_eq!(show(&tree), "(std::sqrt((x Add 1)) Mul std::max(a, 2))");
+        let mut tokens = toks("$c<$t>(x) + 1");
+        tokens[0] = kw("static_cast");
+        tokens[2] = kw("int");
+        let tree = parse(&tokens, false).expect("parses");
+        assert_eq!(show(&tree), "(cast<int>(x) Add 1)");
+        assert_eq!((tree.start, tree.end), (0, 9));
+        let mut tokens = toks("$sqrt + 1");
+        tokens[0] = kw("std::sqrt");
+        assert_eq!(err(&tokens), Err((K::MissingCall, 0, 1)));
+        let mut tokens = toks("$cout(1)");
+        tokens[0] = kw("std::cout");
+        assert_eq!(err(&tokens), Err((K::UnsupportedKeyword, 0, 1)));
+        for src in ["$c(x)", "$c<$t(x)", "$c<$t>x", "$c<1>(x)"] {
+            let mut tokens = toks(src);
+            tokens[0] = kw("static_cast");
+            if let Some(token @ Token::Text(_)) = tokens.get_mut(2) {
+                *token = kw("int");
+            }
+            assert_eq!(err(&tokens), Err((K::CastSyntax, 0, 1)), "{src}");
+        }
+        let mut tokens = toks("$c<$t>(x");
+        tokens[0] = kw("static_cast");
+        tokens[2] = kw("int");
+        assert_eq!(err(&tokens), Err((K::UnclosedParen, 4, 5)));
     }
 
     #[test]

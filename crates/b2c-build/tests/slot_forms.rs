@@ -305,3 +305,41 @@ fn items_fields_and_member_functions() {
         "10 30 3 false 7 7\nb s 6 loc 2\n6 0 4 9\ntrue false false true\n",
     );
 }
+
+#[test]
+fn library_calls_and_casts() {
+    runs(
+        "library",
+        &[],
+        &[
+            create(json!("int"), "i", "7"),
+            create(json!("double"), "d", "2.25"),
+            create(json!("std::string"), "s", "\"40\""),
+            print(&[
+                "std::sqrt(d)",
+                "std::pow(2, i)",
+                "std::floor(d)",
+                "std::ceil(d)",
+                "std::abs(-i)",
+            ]),
+            print(&[
+                "std::max(i, 9)",
+                "std::min(d, 1.5)",
+                "std::clamp(i, 0, 5)",
+                "std::hypot(3, 4)",
+            ]),
+            print(&[
+                "std::stoi(s) + 2",
+                "std::stod(\"0.5\") * 4",
+                "std::to_string(i) + \"!\"",
+            ]),
+            print(&[
+                "static_cast<int>(d * 10)",
+                "static_cast<char>(i + 65)",
+                "static_cast<double>(i) / 2",
+            ]),
+            print(&["static_cast<bool>(i)", "static_cast<int>('a')"]),
+        ],
+        "1.5 128 2 3 7\n9 1.5 5 5\n42 2 7!\n22 H 3.5\ntrue 97\n",
+    );
+}

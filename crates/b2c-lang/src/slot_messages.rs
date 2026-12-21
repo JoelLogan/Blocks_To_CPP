@@ -28,11 +28,13 @@ use crate::typing::op_symbol;
 pub struct SlotNode {
     /// What it is: `num`, `str`, `chr`, `bool`, `ref`, `call`, `unary`,
     /// `binary`, `cond`, `index` (`v[i]`), `member` (`p.x`, its field the
-    /// node's last token) or `method` (`v.size()`).
+    /// node's last token), `method` (`v.size()`), `lib` (`std::sqrt(x)`) or
+    /// `cast` (`static_cast<int>(x)`).
     pub kind: &'static str,
     /// The operator of a `unary` or `binary` node, in its C++ spelling (`!`
-    /// for `not`, `&&` for `and`, `||` for `or`), and the member's name of a
-    /// `method`; `None` for the others.
+    /// for `not`, `&&` for `and`, `||` for `or`), the member's name of a
+    /// `method`, the qualified name of a `lib` function, and the type of a
+    /// `cast` to `int`, `double`, `char` or `bool`; `None` for the others.
     pub op: Option<&'static str>,
     /// Index of its first token.
     pub start: usize,
@@ -41,8 +43,9 @@ pub struct SlotNode {
     /// Its operands: a call's arguments (its callee is the node's first
     /// token), the operand of a `unary`, the two of a `binary`, the
     /// condition and both values of a `cond`, the value and the position of
-    /// an `index`, the value of a `member`, and the value and the arguments
-    /// of a `method`. Empty for the others.
+    /// an `index`, the value of a `member`, the value and the arguments of
+    /// a `method`, the arguments of a `lib` call and the value of a `cast`.
+    /// Empty for the others.
     pub kids: Vec<SlotNode>,
 }
 
@@ -119,6 +122,22 @@ fn node(tree: &Syntax<'_>) -> SlotNode {
             then_value,
             else_value,
         } => ("cond", None, vec![node(cond), node(then_value), node(else_value)]),
+        SyntaxKind::Lib { name, args, .. } => {
+            let mut kids = Vec::with_capacity(args.len());
+            for arg in args {
+                kids.push(node(arg));
+            }
+            ("lib", Some(*name), kids)
+        }
+        SyntaxKind::Cast { ty, value } => {
+            let to = match ty {
+                Token::Kw(kw) => ["int", "double", "char", "bool"]
+                    .into_iter()
+                    .find(|basic| basic == kw),
+                _ => None,
+            };
+            ("cast", to, vec![node(value)])
+        }
         SyntaxKind::Index { object, index } => ("index", None, vec![node(object), node(index)]),
         SyntaxKind::Member { object, .. } => ("member", None, vec![node(object)]),
         SyntaxKind::Method { object, name, args } => {
@@ -257,7 +276,7 @@ pub(crate) fn parse_error_message(
         K::MissingCall => (
             codes::SLOT_SYNTAX,
             format!(
-                "{token} is a member function: call it with brackets, as in {}().",
+                "{token} is a function: call it with brackets, as in {}().",
                 shown_token(tokens, error.start)
             ),
         ),
@@ -267,6 +286,10 @@ pub(crate) fn parse_error_message(
                 "{token} can't be used in a slot yet; the generic member block comes with library packs. A slot \
                  can call size, length, empty, at, front, top, contains and substr."
             ),
+        ),
+        K::CastSyntax => (
+            codes::SLOT_SYNTAX,
+            String::from("Write a cast as static_cast<int>(value), with int, double, char or bool."),
         ),
         K::UnsupportedKeyword => (
             codes::SLOT_SYNTAX,

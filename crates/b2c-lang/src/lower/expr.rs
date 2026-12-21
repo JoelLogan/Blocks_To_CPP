@@ -552,6 +552,12 @@ impl Lowerer<'_> {
             &[("int", Type::Int), ("double", Type::Double)],
         );
         let value = self.required_input(block, "VALUE");
+        self.convert_value(to, value, origin)
+    }
+
+    /// *convert* of a lowered value to `to` (`static_cast<to>(value)` in a
+    /// slot too).
+    pub(super) fn convert_value(&mut self, to: Type, value: Expr, origin: Origin) -> Expr {
         // Only numbers (and `bool`s) convert; a value already in error, or
         // one of an unchecked block, is not checked again.
         let checked = self.checking() && value.ty != Type::Error;
@@ -842,6 +848,16 @@ impl Lowerer<'_> {
                 let then_value = self.syntax(then_value, ctx);
                 let else_value = self.syntax(else_value, ctx);
                 self.conditional(cond, then_value, else_value, origin)
+            }
+            SyntaxKind::Lib { name, function, args } => {
+                let at = self.slot_origin(ctx, tree.start, tree.start + 1).location();
+                let args = args.iter().map(|arg| self.syntax(arg, ctx)).collect();
+                self.slot_library_call(name, *function, args, at, origin)
+            }
+            SyntaxKind::Cast { ty, value } => {
+                let at = self.slot_origin(ctx, tree.start + 2, tree.start + 3).location();
+                let value = self.syntax(value, ctx);
+                self.slot_cast(ty, value, at, origin)
             }
             SyntaxKind::Index { object, index } => {
                 let object = self.syntax(object, ctx);

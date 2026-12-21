@@ -1,23 +1,28 @@
-//! Lowering the postfix forms of expression slots
+//! Lowering the library forms of expression slots
 //! (docs/plans/m3-contracts/expr-slots.md §2.5): `v[i]` and `v.at(i)`, a
-//! struct's field `p.x`, and the member functions of the closed library
-//! table, `size`, `length`, `empty`, `front`, `top`, `contains` and
-//! `substr`. Each becomes the node the block that writes the same C++
-//! lowers to (*item of*, *letter of*, *of*, *length of*, *is empty*, *next
-//! item of*, *contains*, *part of*), with that block's typing, so later
-//! stages cannot tell a slot from the block.
+//! struct's field `p.x`, the member functions of the closed library table
+//! (`size`, `length`, `empty`, `front`, `top`, `contains` and `substr`),
+//! its free functions (`std::sqrt`, `std::max`, `std::to_string`, …) and
+//! `static_cast` to the four basic types. Each becomes the node the block
+//! that writes the same C++ lowers to (*item of*, *letter of*, *of*,
+//! *length of*, *is empty*, *next item of*, *contains*, *part of*, the math
+//! blocks, *as text*, *as number*, *convert*), with that block's checks, so
+//! later stages cannot tell a slot from the block.
 
 use b2c_ir::diag::Location;
 use b2c_ir::ids::SymbolId;
-use b2c_ir::sast::{Expr, ExprKind, Origin, TextOp};
+use b2c_ir::sast::{Expr, ExprKind, MathOp, Origin, TextOp};
 use b2c_ir::types::{LibType, Type, TypeClass};
+use b2c_model::Token;
 
 use super::Lowerer;
 use super::convert::Subject;
 use super::expr::error_expr;
+use super::text::number_type;
 use super::typed::member_type;
 use crate::codes;
-use crate::messages::{a_type, quoted};
+use crate::library::LibFn;
+use crate::messages::{a_type, quoted, shown};
 
 /// A part of a slot's form for its messages ("The position in `v`").
 fn phrase(text: String, stores: bool) -> Subject {
@@ -155,21 +160,7 @@ impl Lowerer<'_> {
         origin: Origin,
     ) -> Expr {
         let takes = crate::library::member(name).map_or(0, |(_, takes)| takes);
-        if args.len() != takes {
-            let values = match takes {
-                0 => String::from("no values"),
-                1 => String::from("1 value"),
-                n => format!("{n} values"),
-            };
-            let given = match args.len() {
-                1 => String::from("1 is"),
-                n => format!("{n} are"),
-            };
-            let message = format!(
-                "{} takes {values}, but {given} given.",
-                quoted(&format!("{name}()"))
-            );
-            self.diags.error(codes::ARGUMENT_COUNT, at, message);
+        if !self.check_count(&format!("{name}()"), takes, args.len(), at) {
             return error_expr(origin);
         }
         if object.ty == Type::Error {
@@ -244,5 +235,114 @@ impl Lowerer<'_> {
             }
         };
         Expr { kind, ty, origin }
+    }
+
+    /// `B2C-E0306` when a call of `name` has another number of values than
+    /// `takes`; whether it has as many.
+    fn check_count(&mut self, name: &str, takes: usize, given: usize, at: Location) -> bool {
+        if given == takes {
+            return true;
+        }
+        let values = match takes {
+            0 => String::from("no values"),
+            1 => String::from("1 value"),
+            n => format!("{n} values"),
+        };
+        let given = match given {
+            1 => String::from("1 is"),
+            n => format!("{n} are"),
+        };
+        let message = format!("{} takes {values}, but {given} given.", quoted(name));
+        self.diags.error(codes::ARGUMENT_COUNT, at, message);
+        false
+    }
+
+    /// A free function of the library table (`std::sqrt(x)`), as its block:
+    /// each value is a number for the math functions, text for `std::stoi`
+    /// and `std::stod`, and what *as text* takes for `std::to_string`.
+    pub(super) fn slot_library_call(
+        &mut self,
+        name: &str,
+        function: LibFn,
+        args: Vec<Expr>,
+        at: Location,
+        origin: Origin,
+    ) -> Expr {
+        if !self.check_count(name, function.takes(), args.len(), at) {
+            return error_expr(origin);
+        }
+        let subject = phrase(format!("The value of {}", quoted(name)), false);
+        let (op, ty) = match function {
+            LibFn::ToString => {
+                let value = args
+                    .into_iter()
+                    .next()
+                    .unwrap_or_else(|| error_expr(origin.clone()));
+                return self.as_text_value(value, origin);
+            }
+            LibFn::Stoi | LibFn::Stod => {
+                let to = if function == LibFn::Stoi {
+                    Type::Int
+                } else {
+                    Type::Double
+                };
+                let text = args
+                    .into_iter()
+                    .next()
+                    .unwrap_or_else(|| error_expr(origin.clone()));
+                self.check_conversion(&text, &Type::String, &subject);
+                let ty = if text.ty == Type::Error {
+                    Type::Error
+                } else {
+                    to.clone()
+                };
+                let kind = ExprKind::ToNumber {
+                    to,
+                    text: Box::new(text),
+                };
+                return Expr { kind, ty, origin };
+            }
+            LibFn::Math(op) | LibFn::Math2(op) => (op, Type::Double),
+            LibFn::MinMax(op) => (op, number_type(&args)),
+            LibFn::Abs => (MathOp::Abs, number_type(&args)),
+            LibFn::Clamp => (MathOp::Clamp, number_type(&args)),
+        };
+        for arg in &args {
+            self.check_conversion(arg, &Type::Double, &subject);
+        }
+        Self::math_call(op, args, ty, origin)
+    }
+
+    /// `static_cast<T>(value)`: *convert* to `int`, `double`, `char` or
+    /// `bool`; any other type `T` (its token at `at`) is `B2C-E0301`.
+    pub(super) fn slot_cast(&mut self, ty: &Token, value: Expr, at: Location, origin: Origin) -> Expr {
+        let to = match ty {
+            Token::Kw(name) if name == "int" => Type::Int,
+            Token::Kw(name) if name == "double" => Type::Double,
+            Token::Kw(name) if name == "char" => Type::Char,
+            Token::Kw(name) if name == "bool" => Type::Bool,
+            Token::Kw(name) if crate::library::TYPES.contains(&name.as_str()) => {
+                let message = String::from(
+                    "A slot's static_cast converts to int, double, char or bool. To turn a value into text, \
+                     use std::to_string(value).",
+                );
+                self.diags.error(codes::CONVERSION, at, message);
+                return error_expr(origin);
+            }
+            other => {
+                let named = match other {
+                    Token::Ref(sym) => self.name_of(sym),
+                    Token::Kw(name) | Token::Text(name) | Token::Op(name) | Token::Num(name) => {
+                        format!("`{}`", shown(name))
+                    }
+                    Token::Str(_) | Token::Chr(_) => String::from("this"),
+                };
+                let message =
+                    format!("A slot's static_cast converts to int, double, char or bool, not to {named}.");
+                self.diags.error(codes::CONVERSION, at, message);
+                return error_expr(origin);
+            }
+        };
+        self.convert_value(to, value, origin)
     }
 }

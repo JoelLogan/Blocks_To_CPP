@@ -58,7 +58,7 @@ fn part(phrase: &str) -> Subject {
 /// §1.4), as the editor's `numberType` gives it: `double` when one of them
 /// is, `int` otherwise (`char` and `bool` promote), and unknown when one of
 /// them is unknown or not a number (reported at its input).
-fn number_type(values: &[Expr]) -> Type {
+pub(super) fn number_type(values: &[Expr]) -> Type {
     let numeric = |ty: &Type| matches!(ty, Type::Int | Type::Double | Type::Char | Type::Bool);
     if !values.iter().all(|value| numeric(&value.ty)) {
         return Type::Error;
@@ -273,6 +273,11 @@ impl Lowerer<'_> {
     /// its fields are joined instead.
     fn as_text(&mut self, block: &Block, origin: Origin) -> Expr {
         let [value] = self.typed_values(block, [("VALUE", part("'as text'"))]);
+        self.as_text_value(value, origin)
+    }
+
+    /// [`Self::as_text`] of a lowered value (`std::to_string` in a slot).
+    pub(super) fn as_text_value(&mut self, value: Expr, origin: Origin) -> Expr {
         let is_struct = value.ty.is_in(TypeClass::Struct, &self.symbols) == Some(true);
         if is_struct && self.checking() {
             let message = format!(
@@ -362,7 +367,7 @@ impl Lowerer<'_> {
 
     /// A function of `<cmath>`, `<cstdlib>` or `<algorithm>`; unknown when
     /// one of its operands is.
-    fn math_call(op: MathOp, args: Vec<Expr>, ty: Type, origin: Origin) -> Expr {
+    pub(super) fn math_call(op: MathOp, args: Vec<Expr>, ty: Type, origin: Origin) -> Expr {
         let ty = if args.iter().any(|arg| arg.ty == Type::Error) {
             Type::Error
         } else {

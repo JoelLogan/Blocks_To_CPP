@@ -6,8 +6,9 @@
  * the slot a draft), so a slot cannot name a library function no block offers.
  *
  * Each entry names the catalog block (and dropdown option) that writes the same C++, and
- * library.test.ts holds every one of them to the generated catalog. The Rust parser's table, with
- * which a test will hold this one equal, comes with the grammar forms that read these names (R13e).
+ * library.test.ts holds every one of them to the generated catalog. The Rust parser reads the same
+ * table (`crates/b2c-lang/src/library.rs`), and a test there holds the two equal, name for name and
+ * in this order.
  */
 
 /** A library name and the block that writes the same C++. */
