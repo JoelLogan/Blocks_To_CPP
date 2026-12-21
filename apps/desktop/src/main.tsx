@@ -1,4 +1,4 @@
-import { coreModule, initCore } from '@blocks2cpp/b2c-core-wasm';
+import { coreMemoryBytes, coreModule, initCore } from '@blocks2cpp/b2c-core-wasm';
 import type { WorkerLike } from '@blocks2cpp/b2c-core-wasm/worker';
 import { isTauri } from '@tauri-apps/api/core';
 import { StrictMode } from 'react';
@@ -90,6 +90,7 @@ if (import.meta.env.MODE === 'e2e') {
           name: spawn.PREVIEW_WORKER_NAME,
         }) as unknown as WorkerLike,
       pageRequest: () => probeRequest(() => trustedTypes.report().directives),
+      coreMemoryBytes,
       previewService: spawn.currentWorkerPreviewService,
     });
   });

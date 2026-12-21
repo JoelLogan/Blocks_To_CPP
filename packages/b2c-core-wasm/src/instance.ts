@@ -4,7 +4,7 @@
  * the `WebAssembly.Module` the page posts it without anything it loads holding the bytes.
  */
 
-import { type CoreHandle, createCore } from './core';
+import { type CoreHandle, type CoreMemory, createCore } from './core';
 import { CoreError } from './errors';
 
 /** A start-up failure as the `CoreError` (`init`) the loader throws. */
@@ -18,6 +18,15 @@ export function startFailed(error: unknown): CoreError {
   });
 }
 
+/** The instance's linear memory from the exports the glue's `init` resolves with, if it has one. */
+function memoryOf(exports: unknown): CoreMemory | null {
+  if (typeof exports !== 'object' || exports === null) {
+    return null;
+  }
+  const { memory } = exports as { memory?: unknown };
+  return memory instanceof WebAssembly.Memory ? memory : null;
+}
+
 /**
  * Instantiates a compiled module with fresh glue state.
  *
@@ -27,8 +36,8 @@ export async function instantiate(module: WebAssembly.Module): Promise<CoreHandl
   try {
     const { createGlue } = await import('#glue');
     const glue = createGlue();
-    await glue.init({ module_or_path: module });
-    return createCore(glue);
+    const exports = await glue.init({ module_or_path: module });
+    return createCore(glue, memoryOf(exports));
   } catch (error) {
     throw startFailed(error);
   }

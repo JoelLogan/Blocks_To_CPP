@@ -72,7 +72,7 @@ export type {
   TypeJson,
 } from './bdm';
 export { FORMAT_TAG, MAX_FORMAT_VERSION } from './bdm';
-export { MAX_DOCUMENT_BYTES } from './core';
+export { coreMemoryBytes, MAX_DOCUMENT_BYTES } from './core';
 export { CoreError, type CoreErrorKind, CoreTrap } from './errors';
 export { coreModule, initCore, initCoreFromBytes, resetCore } from './loader';
 export { randomSeedHex, type RandomSource, SEED_BYTES } from './seed';

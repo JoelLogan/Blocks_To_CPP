@@ -20,8 +20,10 @@
  *
  * The second test measures, at 1,000 blocks (the benchmarks' document), the worker's start-up, a
  * preview's round trip through `postMessage` against the main thread's call, and the
- * structured-clone cost of the largest messages. It writes them to standard output; only the
- * worker's answer is checked.
+ * structured-clone cost of the largest messages, and the linear memory of the main thread's and
+ * the editor's worker's instances of the core (`coreMemory()`, ADR-0016). It writes them to
+ * standard output; only the worker's answer is checked, and that each instance's memory is whole
+ * WebAssembly pages and never shrinks.
  */
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -146,7 +148,28 @@ describe('The preview worker', () => {
     const file = writeBenchProject(folder, { blocks: 1_000, dragHandle: false });
     const app = await launchApp(context, { dialogs: { open: [file] }, recordLongTasks: false });
     await openProjectFile(app, { blockId: MAIN_ID, code: 'value_0', timeout: OPEN_TIMEOUT_MS });
+    await waitForWorker(app);
     expectWorkerWorks(await checkWorker(app, '1,000 blocks', 20));
+    const opened = await app.hook.call('coreMemory');
+    // The editor's worker has previewed the document since it started: an edit runs there.
+    await app.hook.insertBlocks(MAIN_ID, 'BODY', [print(new NodeIds('memory'), 'memory edit')]);
+    await waitFor(async () => (await app.hook.code()).includes('memory edit'), {
+      timeout: EDIT_TIMEOUT_MS,
+      message: '"memory edit" in the C++',
+    });
+    const edited = await app.hook.call('coreMemory');
+    process.stdout.write(
+      `preview-worker memory (1,000 blocks): ${JSON.stringify({ opened, edited })}\n`,
+    );
+    for (const memory of [opened, edited]) {
+      for (const bytes of [memory.main, memory.worker]) {
+        expect(bytes).not.toBeNull();
+        expect((bytes ?? 1) % 65_536).toBe(0);
+        expect(bytes).toBeGreaterThan(0);
+      }
+    }
+    expect(edited.main).toBeGreaterThanOrEqual(opened.main ?? 0);
+    expect(edited.worker).toBeGreaterThanOrEqual(opened.worker ?? 0);
   });
 
   it('previews the editor’s edits in its worker', async (context) => {

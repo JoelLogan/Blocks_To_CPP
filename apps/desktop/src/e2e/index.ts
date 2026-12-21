@@ -65,6 +65,8 @@ export interface E2eHookDeps {
   readonly spawnUnwrappedWorker: () => WorkerLike;
   /** The worker probe's request to the IPC endpoint, made from the page. */
   readonly pageRequest: () => Promise<WorkerProbe['request']>;
+  /** The size of a core's linear memory in bytes, or `null` (`coreMemoryBytes`). */
+  readonly coreMemoryBytes: (core: CoreWasm) => number | null;
   /** The open editor's worker preview service, or `null`. */
   readonly previewService: () => {
     thread(): 'worker' | 'main';
@@ -241,6 +243,21 @@ export function createE2eHook(deps: E2eHookDeps, transcript: ConsoleTranscript):
         throw new Error('The editor has no preview worker');
       }
       client.kill();
+    },
+    probePreviewWorker: async () => {
+      const client = deps.previewService()?.client() ?? null;
+      if (client === null) {
+        throw new Error('The editor has no preview worker');
+      }
+      const probe = await client.probe();
+      return { eval: probe.eval, request: probe.request, directives: [...probe.directives] };
+    },
+    coreMemory: async () => {
+      const core = deps.core();
+      const main = core === null ? null : deps.coreMemoryBytes(core);
+      const client = deps.previewService()?.client() ?? null;
+      const worker = client === null || client.state === 'failed' ? null : await client.measure();
+      return { main, worker };
     },
   });
 }

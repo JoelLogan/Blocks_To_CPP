@@ -26,6 +26,7 @@ function fakeClient(result: UpdateResult = RESULT): CoreWorkerClient & { dispose
       Promise.resolve({ result, scopeJson: null, startedAt: 1, updateMs: 2, indexMs: 0 }),
     probe: () =>
       Promise.resolve({ eval: 'blocked' as const, request: 'failed' as const, directives: [] }),
+    measure: () => Promise.resolve(null),
     kill: () => undefined,
     dispose: () => {
       client.disposed = true;

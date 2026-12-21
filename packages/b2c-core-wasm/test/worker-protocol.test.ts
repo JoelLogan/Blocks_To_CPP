@@ -18,6 +18,7 @@ const REQUESTS: readonly Record<string, unknown>[] = [
   { p: 1, kind: 'start', module: MODULE },
   { p: 1, kind: 'update', id: 1, documentJson: '{}', optionsJson: '{"indentWidth":4}' },
   { p: 1, kind: 'probe', id: 7 },
+  { p: 1, kind: 'measure', id: 8 },
 ];
 
 const REPLIES: readonly Record<string, unknown>[] = [
@@ -50,6 +51,8 @@ const REPLIES: readonly Record<string, unknown>[] = [
     id: 4,
     probe: { eval: 'blocked', request: 'blocked', directives: ['connect-src', 'script-src'] },
   },
+  { p: 1, kind: 'measured', id: 5, memoryBytes: 1_245_184 },
+  { p: 1, kind: 'measured', id: 5, memoryBytes: null },
 ];
 
 /** Each message with one field changed to `value`, or removed (`undefined`). */
@@ -178,6 +181,9 @@ describe('parseReply', () => {
           if (key === 'id') {
             return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
           }
+          if (key === 'memoryBytes') {
+            return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+          }
           return false;
         });
         const complete = Object.keys(changed).length === Object.keys(reply).length;
@@ -202,6 +208,17 @@ describe('parseReply', () => {
       { eval: 'blocked', request: 'blocked', directives: [], sample: 'text' },
     ]) {
       expect(parseReply(probed(probe)), JSON.stringify(probe)).toBeNull();
+    }
+  });
+
+  it('checks the memory size', () => {
+    const measured = (memoryBytes: unknown) => ({ p: 1, kind: 'measured', id: 1, memoryBytes });
+    expect(parseReply(measured(0))).not.toBeNull();
+    for (const bytes of [-65_536, 1.5, Number.MAX_SAFE_INTEGER + 1, Infinity, NaN, '65536', {}]) {
+      expect(
+        parseReply(measured(bytes)),
+        typeof bytes === 'number' ? bytes.toString() : typeof bytes,
+      ).toBeNull();
     }
   });
 });

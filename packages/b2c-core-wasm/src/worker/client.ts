@@ -68,7 +68,17 @@ export interface CoreWorkerClient {
    * @throws CoreError (`init`) when the client has failed; CoreTrap when the worker was replaced.
    */
   probe(): Promise<WorkerProbe>;
-  /** Terminates the worker for good; whatever waits resolves `null` (a probe rejects). */
+  /**
+   * End-to-end builds only: the size of the worker's instance's linear memory in bytes, `null`
+   * when the worker does not know it.
+   *
+   * @throws CoreError (`init`) when the client has failed; CoreTrap when the worker was replaced.
+   */
+  measure(): Promise<number | null>;
+  /**
+   * Terminates the worker for good; whatever waits resolves `null` (a probe or a measurement
+   * rejects).
+   */
   dispose(): void;
 }
 
@@ -110,10 +120,15 @@ interface WaitingUpdate extends Deferred<WorkerUpdate | null> {
   readonly optionsJson: string;
 }
 
+/** A request of the end-to-end builds waiting to be sent: a probe or a measurement. */
+type WaitingCheck =
+  | ({ readonly kind: 'probe' } & Deferred<WorkerProbe>)
+  | ({ readonly kind: 'measure' } & Deferred<number | null>);
+
 /** The request the worker is working on. */
 type InFlight =
   | ({ readonly kind: 'update'; readonly id: number } & Deferred<WorkerUpdate | null>)
-  | ({ readonly kind: 'probe'; readonly id: number } & Deferred<WorkerProbe>);
+  | (WaitingCheck & { readonly id: number });
 
 /** Why a worker is replaced. */
 type Replacement = 'startFailed' | 'startTimeout' | 'error' | 'protocol' | 'watchdog';
@@ -151,7 +166,7 @@ export function createCoreWorkerClient(options: CoreWorkerClientOptions): CoreWo
   let watchdog: ReturnType<typeof setTimeout> | null = null;
   let inFlight: InFlight | null = null;
   let waiting: WaitingUpdate | null = null;
-  const probes: Deferred<WorkerProbe>[] = [];
+  const checks: WaitingCheck[] = [];
   const readyWaiters: Deferred<CoreVersion>[] = [];
 
   function clearTimers(): void {
@@ -189,8 +204,8 @@ export function createCoreWorkerClient(options: CoreWorkerClientOptions): CoreWo
     }
     waiting?.reject(error);
     waiting = null;
-    for (const probe of probes.splice(0)) {
-      probe.reject(error);
+    for (const check of checks.splice(0)) {
+      check.reject(error);
     }
     for (const waiter of readyWaiters.splice(0)) {
       waiter.reject(error);
@@ -288,11 +303,11 @@ export function createCoreWorkerClient(options: CoreWorkerClientOptions): CoreWo
     if (state !== 'ready' || inFlight !== null || worker === null) {
       return;
     }
-    const probe = probes.shift();
-    if (probe !== undefined) {
+    const check = checks.shift();
+    if (check !== undefined) {
       const id = nextId++;
-      inFlight = { kind: 'probe', id, ...probe };
-      if (!send({ p: WORKER_PROTOCOL, kind: 'probe', id })) {
+      inFlight = { ...check, id };
+      if (!send({ p: WORKER_PROTOCOL, kind: check.kind, id })) {
         replace('protocol');
       }
       return;
@@ -423,6 +438,15 @@ export function createCoreWorkerClient(options: CoreWorkerClientOptions): CoreWo
         pump();
         return;
       }
+      case 'measured': {
+        if (state !== 'ready' || inFlight?.kind !== 'measure' || inFlight.id !== reply.id) {
+          replace('protocol');
+          return;
+        }
+        (settled() as Extract<InFlight, { kind: 'measure' }>).resolve(reply.memoryBytes);
+        pump();
+        return;
+      }
     }
   }
 
@@ -470,7 +494,16 @@ export function createCoreWorkerClient(options: CoreWorkerClientOptions): CoreWo
         return Promise.reject(failedError());
       }
       return new Promise((resolve, reject) => {
-        probes.push({ resolve, reject });
+        checks.push({ kind: 'probe', resolve, reject });
+        pump();
+      });
+    },
+    measure() {
+      if (state === 'failed' || disposed) {
+        return Promise.reject(failedError());
+      }
+      return new Promise((resolve, reject) => {
+        checks.push({ kind: 'measure', resolve, reject });
         pump();
       });
     },
@@ -489,8 +522,8 @@ export function createCoreWorkerClient(options: CoreWorkerClientOptions): CoreWo
       }
       waiting?.resolve(null);
       waiting = null;
-      for (const probe of probes.splice(0)) {
-        probe.reject(failedError());
+      for (const check of checks.splice(0)) {
+        check.reject(failedError());
       }
       for (const waiter of readyWaiters.splice(0)) {
         waiter.reject(failedError());

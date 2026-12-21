@@ -3,7 +3,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { createCore, type GlueFunctions, MAX_DOCUMENT_BYTES } from '../src/core';
+import { coreMemoryBytes, createCore, type GlueFunctions, MAX_DOCUMENT_BYTES } from '../src/core';
 import { CoreError, CoreTrap } from '../src/errors';
 
 const VERSION = '{"app":"0.1.0","catalog":"1.0.0","formatVersion":1,"sourceMapVersion":2}';
@@ -24,6 +24,18 @@ function fakeGlue(overrides: Partial<GlueFunctions> = {}): GlueFunctions {
 }
 
 describe('createCore', () => {
+  it('reports the size of its memory when it knows it', () => {
+    const memory = new WebAssembly.Memory({ initial: 2 });
+    const handle = createCore(fakeGlue(), memory);
+    expect(handle.memoryBytes()).toBe(131_072);
+    expect(coreMemoryBytes(handle.core)).toBe(131_072);
+    memory.grow(1);
+    expect(coreMemoryBytes(handle.core)).toBe(196_608);
+    const unknown = createCore(fakeGlue());
+    expect(unknown.memoryBytes()).toBeNull();
+    expect(coreMemoryBytes(unknown.core)).toBeNull();
+  });
+
   it('parses results', () => {
     const handle = createCore(fakeGlue());
     const { core } = handle;

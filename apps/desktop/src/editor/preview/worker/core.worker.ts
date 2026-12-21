@@ -16,6 +16,7 @@ const scope = self as unknown as WorkerScopeLike & ProbeScope;
 
 serveCoreWorker(
   scope,
-  // The probe exists only in the frontend built for the E2E tests (ADR-0009's seam).
-  import.meta.env.MODE === 'e2e' ? { probe: workerProbe(scope) } : {},
+  // The probe and the memory measurement exist only in the frontend built for the E2E tests
+  // (ADR-0009's seam).
+  import.meta.env.MODE === 'e2e' ? { probe: workerProbe(scope), measure: true } : {},
 );

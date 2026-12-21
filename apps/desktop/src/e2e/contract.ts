@@ -66,6 +66,18 @@ export interface E2eWorkerProbe {
 }
 
 /**
+ * The size of each WebAssembly instance of the compiler core (ADR-0016): its linear memory in
+ * bytes, which starts at the module's initial size and grows with the largest document the
+ * instance handled, never shrinking.
+ */
+export interface E2eCoreMemory {
+  /** The main thread's instance, or `null` while none has started. */
+  readonly main: number | null;
+  /** The instance in the editor's preview worker, or `null` when the editor has no worker. */
+  readonly worker: number | null;
+}
+
+/**
  * The result of {@link E2eHookContract.startWorkerCheck} (src/e2e/workerCheck.ts): a preview worker
  * started beside the editor's preview, the open project previewed in it and on the main thread.
  * Times are in milliseconds on the page's clock.
@@ -203,4 +215,15 @@ export interface E2eHookContract {
    * starts a new one. Throws when the editor has no worker.
    */
   stopPreviewWorker(): void;
+  /**
+   * The probe of the editor's own preview worker: whether `eval` and a request to the IPC
+   * endpoint ran there. Waits for the worker to be ready (after the update it runs); rejects when
+   * the editor has no worker, or it failed or was replaced meanwhile.
+   */
+  probePreviewWorker(): Promise<E2eWorkerProbe>;
+  /**
+   * The size of the main thread's instance and of the editor's worker's (asked after the update
+   * the worker runs). Rejects when the worker failed or was replaced while it was asked.
+   */
+  coreMemory(): Promise<E2eCoreMemory>;
 }

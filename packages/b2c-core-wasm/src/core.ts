@@ -59,6 +59,29 @@ export interface CoreHandle {
   readonly raw: RawCore;
   /** Whether the instance has stopped; a stopped instance is never called again. */
   readonly trapped: boolean;
+  /**
+   * The size of the instance's linear memory in bytes, or `null` when it is not known (a core
+   * made from glue functions alone). It starts at the module's initial size and grows with the
+   * largest document the instance handled (ADR-0016; the E2E hook `coreMemory()` reports it).
+   */
+  memoryBytes(): number | null;
+}
+
+/** The linear memory of an instance, as the glue's `init` returns it in the instance's exports. */
+export interface CoreMemory {
+  readonly buffer: { readonly byteLength: number };
+}
+
+/** The memory of each core made with one, for {@link coreMemoryBytes}. */
+const memories = new WeakMap<CoreWasm, CoreMemory>();
+
+/**
+ * The size of a core's linear memory in bytes, or `null` for a core whose memory is not known
+ * (one not made by this package's loader). The end-to-end hook `coreMemory()` reports it for the
+ * main thread's instance (ADR-0016).
+ */
+export function coreMemoryBytes(core: CoreWasm): number | null {
+  return memories.get(core)?.buffer.byteLength ?? null;
 }
 
 const KINDS_FROM_CORE: readonly CoreErrorKind[] = [
@@ -171,8 +194,8 @@ function knownJson(value: object): string | null {
   return text.length > MAX_DOCUMENT_BYTES ? null : text;
 }
 
-/** Wraps one instance's glue functions. */
-export function createCore(glue: GlueFunctions): CoreHandle {
+/** Wraps one instance's glue functions; `memory` is its linear memory, when known. */
+export function createCore(glue: GlueFunctions, memory: CoreMemory | null = null): CoreHandle {
   let trapped = false;
 
   function call(operation: string, run: () => string): string {
@@ -269,11 +292,16 @@ export function createCore(glue: GlueFunctions): CoreHandle {
     },
   };
 
+  if (memory !== null) {
+    memories.set(core, memory);
+  }
+
   return {
     core,
     raw,
     get trapped() {
       return trapped;
     },
+    memoryBytes: () => memory?.buffer.byteLength ?? null,
   };
 }

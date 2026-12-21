@@ -8,7 +8,7 @@ import { MessageChannel, type MessagePort } from 'node:worker_threads';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CoreVersion } from '../src/api';
-import { createCore, type CoreHandle } from '../src/core';
+import { createCore, type CoreHandle, type CoreMemory } from '../src/core';
 import { CoreError, CoreTrap } from '../src/errors';
 import {
   createCoreWorkerClient,
@@ -446,6 +446,46 @@ describe('the client', () => {
     await expect(probed).resolves.toEqual(probe);
   });
 
+  it('measures the worker’s memory in turn with the probe, after the update in flight', async () => {
+    const { client, current } = await startedClient();
+    const running = client.update('1', { indentWidth: 4 });
+    const probed = client.probe();
+    const measured = client.measure();
+    expect(current().sent.filter((request) => request.kind === 'measure')).toHaveLength(0);
+    current().answer();
+    await running;
+    const probe = current().last('probe');
+    current().reply({
+      p: 1,
+      kind: 'probed',
+      id: probe.kind === 'probe' ? probe.id : 0,
+      probe: { eval: 'blocked', request: 'failed', directives: [] },
+    });
+    await probed;
+    const request = current().last('measure');
+    current().reply({
+      p: 1,
+      kind: 'measured',
+      id: request.kind === 'measure' ? request.id : 0,
+      memoryBytes: 2_097_152,
+    });
+    await expect(measured).resolves.toBe(2_097_152);
+  });
+
+  it('replaces a worker whose measurement answers another request', async () => {
+    const { client, current, workers } = await startedClient();
+    const measured = client.measure();
+    const request = current().last('measure');
+    current().reply({
+      p: 1,
+      kind: 'measured',
+      id: request.kind === 'measure' ? request.id + 1 : 0,
+      memoryBytes: 65_536,
+    });
+    await expect(measured).rejects.toBeInstanceOf(CoreTrap);
+    expect(workers).toHaveLength(2);
+  });
+
   it('kill() replaces the worker as an error does', async () => {
     const { client, workers } = await startedClient();
     client.kill();
@@ -458,39 +498,48 @@ describe('the client', () => {
     const running = client.update('1', { indentWidth: 4 });
     const waiting = client.update('2', { indentWidth: 4 });
     const probed = client.probe();
+    const measured = client.measure();
     client.dispose();
     await expect(running).resolves.toBeNull();
     await expect(waiting).resolves.toBeNull();
     await expect(probed).rejects.toMatchObject({ kind: 'init' });
+    await expect(measured).rejects.toMatchObject({ kind: 'init' });
+    await expect(client.measure()).rejects.toMatchObject({ kind: 'init' });
     expect(current().terminated).toBe(true);
     await expect(client.update('3', { indentWidth: 4 })).rejects.toMatchObject({ kind: 'init' });
     client.dispose();
   });
 });
 
-/** A fake core whose `update` answers with the document, traps on `TRAP` and counts instances. */
-function fakeInstances() {
+/**
+ * A fake core whose `update` answers with the document, traps on `TRAP` and counts instances;
+ * each instance has `memory` as its linear memory.
+ */
+function fakeInstances(memory: CoreMemory | null = null) {
   let instances = 0;
   const make = (): Promise<CoreHandle> => {
     instances += 1;
     const instance = instances;
     return Promise.resolve(
-      createCore({
-        version: () => JSON.stringify({ ...VERSION, app: `instance ${String(instance)}` }),
-        update: (documentJson, optionsJson) => {
-          if (documentJson === 'TRAP') {
-            throw new WebAssembly.RuntimeError('unreachable');
-          }
-          return JSON.stringify({ stage: 'generate', documentJson, optionsJson });
+      createCore(
+        {
+          version: () => JSON.stringify({ ...VERSION, app: `instance ${String(instance)}` }),
+          update: (documentJson, optionsJson) => {
+            if (documentJson === 'TRAP') {
+              throw new WebAssembly.RuntimeError('unreachable');
+            }
+            return JSON.stringify({ stage: 'generate', documentJson, optionsJson });
+          },
+          load: () => '{}',
+          canonical: () => '{}',
+          symbols_in_scope: () => 'null',
+          scope_index: () => '{"index":1}',
+          conversion_table: () => '[]',
+          clipboard_make: () => '{}',
+          paste_prepare: () => '{}',
         },
-        load: () => '{}',
-        canonical: () => '{}',
-        symbols_in_scope: () => 'null',
-        scope_index: () => '{"index":1}',
-        conversion_table: () => '[]',
-        clipboard_make: () => '{}',
-        paste_prepare: () => '{}',
-      }),
+        memory,
+      ),
     );
   };
   return { make, count: () => instances };
@@ -641,11 +690,12 @@ describe('the host', () => {
     await next();
     port.postMessage({ p: 1, kind: 'start', module: MODULE });
     port.postMessage({ p: 1, kind: 'probe', id: 3 });
-    port.postMessage({ p: 1, kind: 'update', id: 4, documentJson: '{}', optionsJson: '{}' });
-    expect(await next()).toMatchObject({ kind: 'updated', id: 4 });
+    port.postMessage({ p: 1, kind: 'measure', id: 4 });
+    port.postMessage({ p: 1, kind: 'update', id: 5, documentJson: '{}', optionsJson: '{}' });
+    expect(await next()).toMatchObject({ kind: 'updated', id: 5 });
     expect(replies).toHaveLength(0);
     expect(fake.count()).toBe(1);
-    expect(errors).toHaveBeenCalledTimes(5);
+    expect(errors).toHaveBeenCalledTimes(6);
     for (const call of errors.mock.calls) {
       expect(call).toEqual(['The preview worker ignored a message that is not of its protocol.']);
     }
@@ -668,6 +718,22 @@ describe('the host', () => {
     await next();
     port.postMessage({ p: 1, kind: 'probe', id: 9 });
     expect(await next()).toEqual({ p: 1, kind: 'probed', id: 9, probe });
+  });
+
+  it('measures its instance when asked to', async () => {
+    const memory = new WebAssembly.Memory({ initial: 19 });
+    const { port, other, next } = hostOn({
+      instantiate: fakeInstances(memory).make,
+      measure: true,
+    });
+    channels.push(port, other);
+    port.postMessage({ p: 1, kind: 'start', module: MODULE });
+    await next();
+    port.postMessage({ p: 1, kind: 'measure', id: 2 });
+    expect(await next()).toEqual({ p: 1, kind: 'measured', id: 2, memoryBytes: 19 * 65_536 });
+    memory.grow(2);
+    port.postMessage({ p: 1, kind: 'measure', id: 3 });
+    expect(await next()).toEqual({ p: 1, kind: 'measured', id: 3, memoryBytes: 21 * 65_536 });
   });
 });
 

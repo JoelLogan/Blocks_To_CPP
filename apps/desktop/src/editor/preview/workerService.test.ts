@@ -92,6 +92,10 @@ class FakeClient implements CoreWorkerClient {
     throw new Error('no probe');
   }
 
+  measure(): never {
+    throw new Error('no measurement');
+  }
+
   dispose(): void {
     this.disposed = true;
   }

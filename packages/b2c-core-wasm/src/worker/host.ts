@@ -20,6 +20,11 @@ export interface WorkerScopeLike {
 export interface ServeOptions {
   /** Answers `probe` requests (end-to-end builds only); without it a probe is a protocol error. */
   readonly probe?: () => Promise<WorkerProbe>;
+  /**
+   * Whether to answer `measure` requests with the instance's memory size (end-to-end builds
+   * only); without it a `measure` is a protocol error.
+   */
+  readonly measure?: boolean;
   /** Instantiates a module (replaceable in tests). */
   readonly instantiate?: (module: WebAssembly.Module) => Promise<CoreHandle>;
   /** The worker's clock: `performance` by default. */
@@ -131,6 +136,20 @@ export function serveCoreWorker(scope: WorkerScopeLike, options: ServeOptions = 
           return;
         }
         post({ p: WORKER_PROTOCOL, kind: 'probed', id: request.id, probe: await options.probe() });
+        return;
+      }
+      case 'measure': {
+        if (options.measure !== true || instance === null) {
+          ignore();
+          return;
+        }
+        const current = await instance;
+        post({
+          p: WORKER_PROTOCOL,
+          kind: 'measured',
+          id: request.id,
+          memoryBytes: current.memoryBytes(),
+        });
         return;
       }
     }

@@ -35,7 +35,9 @@ export type WorkerRequest =
       readonly optionsJson: string;
     }
   /** End-to-end builds only. */
-  | { readonly p: 1; readonly kind: 'probe'; readonly id: number };
+  | { readonly p: 1; readonly kind: 'probe'; readonly id: number }
+  /** End-to-end builds only: the size of the worker's instance (the hook `coreMemory()`). */
+  | { readonly p: 1; readonly kind: 'measure'; readonly id: number };
 
 /** Worker → page. */
 export type WorkerReply =
@@ -57,7 +59,14 @@ export type WorkerReply =
       readonly indexMs: number;
     }
   | { readonly p: 1; readonly kind: 'trapped'; readonly id: number; readonly message: string }
-  | { readonly p: 1; readonly kind: 'probed'; readonly id: number; readonly probe: WorkerProbe };
+  | { readonly p: 1; readonly kind: 'probed'; readonly id: number; readonly probe: WorkerProbe }
+  | {
+      readonly p: 1;
+      readonly kind: 'measured';
+      readonly id: number;
+      /** The worker's instance's linear memory in bytes, or `null` when it is not known. */
+      readonly memoryBytes: number | null;
+    };
 
 /** The longest `message` of a `startFailed` or `trapped` reply the page keeps. */
 export const MAX_REPLY_MESSAGE = 512;
@@ -153,7 +162,8 @@ export function parseRequest(data: unknown): WorkerRequest | null {
         ? (fields as WorkerRequest)
         : null;
     }
-    case 'probe': {
+    case 'probe':
+    case 'measure': {
       const fields = fieldsOf(data, ['p', 'kind', 'id']);
       return fields !== null && isId(fields['id']) ? (fields as WorkerRequest) : null;
     }
@@ -208,6 +218,15 @@ export function parseReply(data: unknown): WorkerReply | null {
     case 'probed': {
       const fields = fieldsOf(data, ['p', 'kind', 'id', 'probe']);
       return fields !== null && isId(fields['id']) && isProbe(fields['probe'])
+        ? (fields as WorkerReply)
+        : null;
+    }
+    case 'measured': {
+      const fields = fieldsOf(data, ['p', 'kind', 'id', 'memoryBytes']);
+      const bytes = fields?.['memoryBytes'];
+      return fields !== null &&
+        isId(fields['id']) &&
+        (bytes === null || (typeof bytes === 'number' && Number.isSafeInteger(bytes) && bytes >= 0))
         ? (fields as WorkerReply)
         : null;
     }

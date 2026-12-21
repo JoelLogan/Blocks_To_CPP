@@ -12,6 +12,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { CoreWasm, Diagnostic } from '../src/index';
 import {
   COMPACT_RANGE_STRIDE,
+  coreMemoryBytes,
   CoreError,
   expandSourceMap,
   initCore,
@@ -407,6 +408,17 @@ describe.skipIf(!built && !required)('the built compiler core', () => {
       expect(preview.files).toEqual([]);
       expect(preview.sourceMap).toBeNull();
     }
+  });
+
+  it('reports the size of its linear memory, in whole pages, which never shrinks', async () => {
+    const fresh = await initCoreFromBytes(new Uint8Array(readFileSync(builtModule)));
+    const before = coreMemoryBytes(fresh);
+    expect(before).not.toBeNull();
+    expect((before ?? 0) % 65_536).toBe(0);
+    expect(before).toBeGreaterThan(0);
+    fresh.update(exampleText('guessing_game'), { indentWidth: 4 });
+    expect(coreMemoryBytes(fresh)).toBeGreaterThanOrEqual(before ?? 0);
+    expect(coreMemoryBytes(core)).toBeGreaterThan(0);
   });
 
   it('starts identical independent instances from the module bytes', async () => {
