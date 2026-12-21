@@ -7,7 +7,10 @@ the way script injected into the editor would: from the webview, through Tauri's
 `window.__TAURI_INTERNALS__` (present in every build, whatever `withGlobalTauri` says), never
 through the app's own IPC client or the test hook. Only the native dialogs are scripted, through
 the app's `e2e-hooks` seam ([ADR-0009](../../../../../docs/adr/0009-e2e-tooling-and-test-seams.md)).
-Any abuse the app accepts fails the run.
+Any abuse the app accepts fails the run. The one exception is the preview worker's case (8), which
+asks the test hook to probe the editor's worker, since script in the page cannot reach into it, and
+to replace that worker, so that the page can learn its script's address where the webview's
+resource timing does not list it.
 
 Each spec checks one or two items of 08 §8.13:
 
@@ -46,6 +49,13 @@ Each spec checks one or two items of 08 §8.13:
   removed, the file broken), makes the project restricted at the next reload, and building is
   refused again. In the editor, the external-change dialog's _Reload_ brings the Restricted Mode
   banner back.
+- **8**, [`worker.e2e.ts`](worker.e2e.ts): script in the page cannot start a worker from a `blob:`
+  or a `data:` URL (classic or module), while the app's own worker script under `workers/`,
+  started the same way, answers the `start` it is posted (the positive control). Through the test
+  hook, the editor's own preview worker finds `eval` refused and the IPC endpoint out of reach,
+  which the page itself reaches; on WebView2 a request directive (`connect-src` or `default-src`)
+  blocks it, while WebKitGTK raises no violation event in a worker, so there the request fails
+  ([08 §8.8](../../../../../docs/spec/08-security.md#88-webview-and-ipc-hardening)).
 - [`helpers.e2e.ts`](helpers.e2e.ts): unit tests of the helpers below (no app).
 
 ## How a call's fate is decided

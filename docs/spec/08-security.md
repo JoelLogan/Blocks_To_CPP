@@ -774,16 +774,23 @@ PR. `tests/security/clipboard/` does the same for clipboard payloads.
    literally and runs nothing (a canary global stays unset);
 6. navigation to an external URL and `window.open` are blocked;
 7. a trust-relevant change made outside the app (editing `trust.json`, or a
-   define in the project file) returns the project to Restricted Mode.
+   define in the project file) returns the project to Restricted Mode;
+8. script in the page cannot start a worker from a `blob:` or `data:` URL,
+   while the app's own worker script starts, and the preview worker
+   ([ADR-0016](../adr/0016-preview-in-a-web-worker.md)) runs under its own
+   policy (§8.8): `eval` is refused there, and the IPC endpoint, which the
+   page reaches, is not.
 
 They are the specs in `apps/desktop/e2e/specs/security/`, whose README lists
 every case, and `nightly.yml`'s `e2e-security` job runs them on Ubuntu and
 Windows. They act as script injected into the editor would: through Tauri's
 internal `invoke` and `postMessage` (§8.12), never through the app's IPC
-client or the test hook. Their probes have positive controls (a trusted
-build that the compiler watch must see, a marked element that the injection
-probe must find, a reload that the navigation check must notice), so a
-broken probe cannot pass for a refused attack.
+client or the test hook, except that case 8 asks the test hook to probe the
+editor's worker, which script in the page cannot reach. Their probes have
+positive controls (a trusted build that the compiler watch must see, a
+marked element that the injection probe must find, a reload that the
+navigation check must notice, the app's worker script that must start), so
+a broken probe cannot pass for a refused attack.
 
 **Vulnerability handling.** Reports come in through GitHub private
 vulnerability reporting ([/SECURITY.md](../../SECURITY.md)). Fixes are
