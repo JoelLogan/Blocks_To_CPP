@@ -210,6 +210,8 @@ pub(crate) enum OpClass {
     Equality,
     /// `&& ||`.
     Logical,
+    /// `& ^ | << >>`, on whole numbers only.
+    Bitwise,
 }
 
 /// The class of a binary operator.
@@ -220,6 +222,9 @@ pub(crate) fn op_class(op: BinaryOp) -> OpClass {
         BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => OpClass::Ordering,
         BinaryOp::Eq | BinaryOp::Ne => OpClass::Equality,
         BinaryOp::And | BinaryOp::Or => OpClass::Logical,
+        BinaryOp::BitAnd | BinaryOp::BitXor | BinaryOp::BitOr | BinaryOp::Shl | BinaryOp::Shr => {
+            OpClass::Bitwise
+        }
     }
 }
 
@@ -233,6 +238,8 @@ pub(crate) fn op_verb(op: BinaryOp) -> &'static str {
         BinaryOp::Mod => "take the remainder of",
         BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge | BinaryOp::Eq | BinaryOp::Ne => "compare",
         BinaryOp::And | BinaryOp::Or => "combine",
+        BinaryOp::BitAnd | BinaryOp::BitXor | BinaryOp::BitOr => "combine the bits of",
+        BinaryOp::Shl | BinaryOp::Shr => "shift the bits of",
     }
 }
 
@@ -252,6 +259,11 @@ pub(crate) fn op_symbol(op: BinaryOp) -> &'static str {
         BinaryOp::Ne => "!=",
         BinaryOp::And => "&&",
         BinaryOp::Or => "||",
+        BinaryOp::BitAnd => "&",
+        BinaryOp::BitXor => "^",
+        BinaryOp::BitOr => "|",
+        BinaryOp::Shl => "<<",
+        BinaryOp::Shr => ">>",
     }
 }
 

@@ -130,6 +130,7 @@ fn unary_symbol(op: UnaryOp) -> &'static str {
         UnaryOp::Neg => "-",
         UnaryOp::Plus => "+",
         UnaryOp::Not => "!",
+        UnaryOp::BitNot => "~",
     }
 }
 
@@ -242,9 +243,6 @@ fn unsupported_op_message(token: Option<&Token>) -> String {
         "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=" | "++" | "--" => format!(
             "{shown_op} changes a variable, which an expression can't do. Use a 'change' block instead."
         ),
-        "<<" | ">>" | "&" | "|" | "^" | "~" => {
-            format!("The bit operator {shown_op} can't be used in expressions yet.")
-        }
         ";" | "{" | "}" => {
             format!("{shown_op} can't be used in an expression: an expression is a single value.")
         }
@@ -340,7 +338,6 @@ mod tests {
         let msg = |op: &str| unsupported_op_message(Some(&Token::Op(op.to_owned())));
         assert!(msg("=").contains("'set' block"));
         assert!(msg("++").contains("'change' block"));
-        assert!(msg("<<").contains("bit operator"));
         assert!(msg(";").contains("single value"));
         assert!(msg(".").contains("yet"));
         assert!(msg("@").contains("isn't an operator"));

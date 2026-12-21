@@ -90,7 +90,7 @@ fn every_problem_is_the_analysis_s() {
         ("1 : 2", false),
         ("1 , 2", false),
         ("5 ( 3 )", false),
-        ("1 << 2", false),
+        ("1 = 2", false),
         ("1 == nullptr", false),
     ];
     for (src, draft) in cases {

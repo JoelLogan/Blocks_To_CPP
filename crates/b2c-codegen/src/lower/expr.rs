@@ -15,6 +15,7 @@ fn un_op(op: UnaryOp) -> UnOp {
         UnaryOp::Neg => UnOp::Neg,
         UnaryOp::Plus => UnOp::Plus,
         UnaryOp::Not => UnOp::Not,
+        UnaryOp::BitNot => UnOp::BitNot,
     }
 }
 
@@ -34,6 +35,11 @@ fn bin_op(op: BinaryOp) -> BinOp {
         BinaryOp::Ne => BinOp::Ne,
         BinaryOp::And => BinOp::And,
         BinaryOp::Or => BinOp::Or,
+        BinaryOp::BitAnd => BinOp::BitAnd,
+        BinaryOp::BitXor => BinOp::BitXor,
+        BinaryOp::BitOr => BinOp::BitOr,
+        BinaryOp::Shl => BinOp::BitShl,
+        BinaryOp::Shr => BinOp::BitShr,
     }
 }
 

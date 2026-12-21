@@ -55,8 +55,8 @@ use std::num::FpCategory;
 use b2c_ir::diag::Location;
 use b2c_ir::ids::{BlockId, SymbolId};
 use b2c_ir::sast::{
-    BinaryOp, Block, CompoundOp, Expr, ExprKind, Item, ItemKind, Stmt, StmtKind, SwitchCase, SymbolKind,
-    SymbolTable, UnaryOp,
+    BinaryOp, Block, CompoundOp, CppStandard, Expr, ExprKind, Item, ItemKind, Stmt, StmtKind, SwitchCase,
+    SymbolKind, SymbolTable, UnaryOp,
 };
 use b2c_ir::types::Type;
 
@@ -207,6 +207,9 @@ struct Context<'a> {
     /// headers declare `extern const` (w3-modules.md §2.1), each with its
     /// module's name as a message shows it.
     opaque: &'a BTreeMap<SymbolId, String>,
+    /// The project's standard: C++17 leaves a negative number shifted left
+    /// undefined, C++20 defines it.
+    standard: CppStandard,
 }
 
 /// What an item's checks see besides the symbols.
@@ -221,6 +224,8 @@ pub(crate) struct Seen<'a> {
     /// expression is needed, naming the constant and its module), with
     /// their module's name as a message shows it.
     pub(crate) opaque: &'a BTreeMap<SymbolId, String>,
+    /// The project's standard.
+    pub(crate) standard: CppStandard,
 }
 
 /// Checks one lowered item and records its `const` variables' values in
@@ -235,7 +240,11 @@ pub(crate) fn check_item(
     constants: &mut BTreeMap<SymbolId, Constant>,
     constexprs: &mut BTreeSet<SymbolId>,
 ) {
-    let Seen { unchecked, opaque } = seen;
+    let Seen {
+        unchecked,
+        opaque,
+        standard,
+    } = seen;
     let (body, ret) = match &item.kind {
         ItemKind::Main(main) => (&main.body, Type::Int),
         ItemKind::Function(function) => (&function.body, function.ret.clone()),
@@ -247,6 +256,7 @@ pub(crate) fn check_item(
                     symbols,
                     unchecked,
                     opaque,
+                    standard,
                 },
                 diags,
                 constants,
@@ -277,6 +287,7 @@ pub(crate) fn check_item(
                     symbols,
                     unchecked,
                     opaque,
+                    standard,
                 },
                 diags,
                 constants,
@@ -296,6 +307,7 @@ pub(crate) fn check_item(
             symbols,
             unchecked,
             opaque,
+            standard,
         },
         diags,
         constants,
@@ -1057,6 +1069,7 @@ impl Folder<'_, '_> {
                 let negated = -operand.value.integer()?;
                 self.int_result(negated, expr)?
             }
+            (UnaryOp::BitNot, Type::Int) => ConstValue::Int(!int_of(operand.value.integer()?)?),
             _ => return None,
         };
         Some(Constant {
@@ -1143,6 +1156,18 @@ impl Folder<'_, '_> {
                 BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge | BinaryOp::Eq | BinaryOp::Ne,
                 Type::Bool,
             ) => ConstValue::Bool(compare(op, left.value, right.value)?),
+            (BinaryOp::BitAnd | BinaryOp::BitXor | BinaryOp::BitOr, Type::Int) => {
+                let (a, b) = (int_of(left.value.integer()?)?, int_of(right.value.integer()?)?);
+                ConstValue::Int(match op {
+                    BinaryOp::BitAnd => a & b,
+                    BinaryOp::BitXor => a ^ b,
+                    _ => a | b,
+                })
+            }
+            (BinaryOp::Shl | BinaryOp::Shr, Type::Int) => {
+                let (a, b) = (left.value.integer()?, right.value.integer()?);
+                ConstValue::Int(self.shift(op == BinaryOp::Shl, a, b, expr)?)
+            }
             _ => return None,
         };
         Some(Constant {
@@ -1170,6 +1195,51 @@ impl Folder<'_, '_> {
             value: ConstValue::Bool(right.value.truth()),
             constant_expression: left.constant_expression && right.constant_expression,
         })
+    }
+
+    /// `a << b` (`left`) or `a >> b` on promoted whole numbers, as C++20
+    /// defines them (06 §6.6): a shift by a negative amount or by 32 or more
+    /// (the width of `int`) is undefined (`B2C-E0517`); `<<` keeps the low
+    /// 32 bits of `a × 2^b`, and `>>` rounds towards minus infinity. In a
+    /// C++17 project a negative `a` shifted left, and an `a × 2^b` that does
+    /// not fit 32 bits (an `unsigned int`), are undefined too (`B2C-E0517`).
+    fn shift(&mut self, left: bool, a: i64, b: i64, expr: &Expr) -> Option<i32> {
+        let symbol = if left { "<<" } else { ">>" };
+        let Ok(amount @ 0..32) = u32::try_from(b) else {
+            self.report_overflow(
+                expr,
+                format!(
+                    "This shifts by {b}, but a shift of a whole number must be from 0 to 31 places (an int has \
+                     32 bits), so C++ gives an unpredictable result. Use a smaller amount."
+                ),
+            );
+            return None;
+        };
+        let value = i32::try_from(a).ok()?;
+        if !left {
+            return Some(value >> amount);
+        }
+        let exact = a * (1_i64 << amount);
+        let cpp17 = self
+            .context
+            .is_some_and(|context| context.standard == CppStandard::Cpp17);
+        if cpp17 && (a < 0 || exact > i64::from(u32::MAX)) {
+            let why = if a < 0 {
+                String::from("shifts a negative number left")
+            } else {
+                format!("gives {exact}, more than the 32 bits of an int hold")
+            };
+            self.report_overflow(
+                expr,
+                format!(
+                    "This {why}, which C++17 leaves undefined ({a} {symbol} {b}). Multiply instead, or choose \
+                     C++20 in the project's settings."
+                ),
+            );
+            return None;
+        }
+        // The low 32 bits, as two's complement (C++20).
+        Some(value.wrapping_shl(amount))
     }
 
     /// An exact whole-number result as an `int`, or a report that it does

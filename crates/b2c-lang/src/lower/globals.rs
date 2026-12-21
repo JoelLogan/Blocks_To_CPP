@@ -426,6 +426,7 @@ impl<'d> Lowerer<'d> {
                 consts::Seen {
                     unchecked: self.unchecked,
                     opaque: &opaque,
+                    standard: self.document.project.language.standard,
                 },
                 &mut self.diags,
                 &mut self.constants,

@@ -172,6 +172,7 @@ fn consts(item: &Item) -> Vec<(String, String)> {
     let seen = crate::consts::Seen {
         unchecked: &BTreeSet::new(),
         opaque: &none,
+        standard: b2c_ir::sast::CppStandard::Cpp20,
     };
     crate::consts::check_item(
         item,

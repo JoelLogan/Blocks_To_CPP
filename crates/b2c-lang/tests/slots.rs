@@ -52,6 +52,7 @@ fn show(expr: &Expr) -> String {
                 UnaryOp::Neg => "-",
                 UnaryOp::Plus => "+",
                 UnaryOp::Not => "!",
+                UnaryOp::BitNot => "~",
             };
             format!("({op}{})", show(operand))
         }
@@ -70,6 +71,11 @@ fn show(expr: &Expr) -> String {
                 BinaryOp::Ne => "!=",
                 BinaryOp::And => "&&",
                 BinaryOp::Or => "||",
+                BinaryOp::BitAnd => "&",
+                BinaryOp::BitXor => "^",
+                BinaryOp::BitOr => "|",
+                BinaryOp::Shl => "<<",
+                BinaryOp::Shr => ">>",
             };
             format!("({} {op} {})", show(lhs), show(rhs))
         }
@@ -256,7 +262,7 @@ fn parse_errors() {
     syntax_error("5 (3)", "B2C-E0440", (1, 2), "Only functions can be called");
     syntax_error("a = b", "B2C-E0440", (1, 2), "'set' block");
     syntax_error("a += 1", "B2C-E0440", (1, 2), "'change' block");
-    syntax_error("a << 1", "B2C-E0440", (1, 2), "bit operator");
+    syntax_error("a ; 1", "B2C-E0440", (1, 2), "an expression is a single value");
     syntax_error("a . b", "B2C-E0440", (1, 2), "can't be used in expressions yet");
     syntax_error(
         "nullptr",
@@ -423,7 +429,7 @@ fn parse_slot_says_what_the_analysis_says() {
         ("a : b", false),        // a `:` without `?`
         ("a , b", false),        // a stray `,`
         ("5(3)", false),         // not callable
-        ("a << b", false),       // an operator slots do not support
+        ("a = b", false),        // an operator slots do not support
         ("a == nullptr", false), // a keyword
     ];
     let name_of = |sym: &b2c_ir::SymbolId| sym.as_str().strip_prefix("sym_").map(str::to_owned);

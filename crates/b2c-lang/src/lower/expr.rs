@@ -835,6 +835,7 @@ impl Lowerer<'_> {
         let location = origin.location();
         let ty = match (op, &operand.ty) {
             (_, Type::Error) => Type::Error,
+            (UnaryOp::BitNot, ty) => self.bitwise_operand(ty, "~", location).unwrap_or(Type::Error),
             (_, other) if *other != Type::String && is_number_or_bool(other, &self.symbols) != Some(true) => {
                 // A list, a stream, a struct, …: C++ has no such operator.
                 // A user type the facts do not know is left alone.
@@ -844,7 +845,7 @@ impl Lowerer<'_> {
                             "'not' needs a true/false value, but this is {}.",
                             a_type(other, &self.symbols)
                         ),
-                        UnaryOp::Neg | UnaryOp::Plus => format!(
+                        UnaryOp::Neg | UnaryOp::Plus | UnaryOp::BitNot => format!(
                             "The + and - signs only work with numbers, but this is {}.",
                             a_type(other, &self.symbols)
                         ),
@@ -920,6 +921,15 @@ impl Lowerer<'_> {
             return Type::Error;
         }
         let location = origin.location();
+        if op_class(op) == OpClass::Bitwise {
+            let symbol = op_symbol(op);
+            let left = self.bitwise_operand(l, symbol, location.clone());
+            let right = self.bitwise_operand(r, symbol, location);
+            return match (left, right) {
+                (Some(_), Some(_)) => Type::Int,
+                _ => Type::Error,
+            };
+        }
         let text = *l == Type::String || *r == Type::String;
         let numbers = (
             is_number_or_bool(l, &self.symbols),
@@ -1002,7 +1012,39 @@ impl Lowerer<'_> {
             }
             OpClass::Ordering | OpClass::Equality => self.comparison_type(op, l, r, numbers, location),
             OpClass::Logical => self.logical_type(lhs, rhs),
+            OpClass::Bitwise => Type::Error,
         }
+    }
+
+    /// An operand of a bitwise operator or shift (`symbol`): a whole number,
+    /// `int` or `char` (which C++ promotes to `int`), giving `int`; anything
+    /// else is `B2C-E0302` (a `bool` too: C++ would take it as 1 or 0, which
+    /// is never what `&&` or `||` would mean). `None` when it does not fit,
+    /// also silently for a user type the facts do not know.
+    fn bitwise_operand(&mut self, ty: &Type, symbol: &str, location: Location) -> Option<Type> {
+        let what = match ty {
+            Type::Int | Type::Char => return Some(Type::Int),
+            Type::Error => return None,
+            Type::Bool => {
+                let message = format!(
+                    "{} works on the bits of whole numbers, not on true/false values. Use && or || to combine \
+                     conditions, and ! to turn one around.",
+                    quoted(symbol)
+                );
+                self.diags.error(codes::BAD_OPERANDS, location, message);
+                return None;
+            }
+            Type::Double => String::from("a decimal number. Use 'convert' to make it a whole number first"),
+            Type::String => String::from("text"),
+            _ if is_number_or_bool(ty, &self.symbols).is_none() => return None,
+            other => a_type(other, &self.symbols),
+        };
+        let message = format!(
+            "{} only works with whole numbers, but this is {what}.",
+            quoted(symbol)
+        );
+        self.diags.error(codes::BAD_OPERANDS, location, message);
+        None
     }
 
     fn warn_bool_arithmetic(&mut self, l: &Type, r: &Type, location: &Location) {

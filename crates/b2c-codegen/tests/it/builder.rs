@@ -211,7 +211,7 @@ impl Builder {
         let ty = match op {
             UnaryOp::Not => Type::Bool,
             UnaryOp::Neg | UnaryOp::Plus if operand.ty == Type::Double => Type::Double,
-            UnaryOp::Neg | UnaryOp::Plus => Type::Int,
+            UnaryOp::Neg | UnaryOp::Plus | UnaryOp::BitNot => Type::Int,
         };
         self.expr(
             ExprKind::Unary {
@@ -232,6 +232,9 @@ impl Builder {
                 } else {
                     Type::Int
                 }
+            }
+            BinaryOp::BitAnd | BinaryOp::BitXor | BinaryOp::BitOr | BinaryOp::Shl | BinaryOp::Shr => {
+                Type::Int
             }
             _ => Type::Bool,
         };

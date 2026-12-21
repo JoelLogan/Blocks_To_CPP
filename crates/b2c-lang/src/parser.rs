@@ -1,4 +1,4 @@
-//! The expression-slot parser (spec §3.4, milestone M1 subset).
+//! The expression-slot parser (spec §3.4, the forms of milestone M3).
 //!
 //! A slot holds a flat token list. This module turns it into a [`Syntax`]
 //! tree with precedence climbing; it knows nothing about symbols or types (the
@@ -8,12 +8,16 @@
 //! ```ebnf
 //! expr           = logical_or [ "?" expr ":" expr ] ;
 //! logical_or     = logical_and { ( "||" | "or" ) logical_and } ;
-//! logical_and    = equality { ( "&&" | "and" ) equality } ;
+//! logical_and    = bit_or { ( "&&" | "and" ) bit_or } ;
+//! bit_or         = bit_xor { "|" bit_xor } ;
+//! bit_xor        = bit_and { "^" bit_and } ;
+//! bit_and        = equality { "&" equality } ;
 //! equality       = relational { ( "==" | "!=" ) relational } ;
-//! relational     = additive { ( "<" | "<=" | ">" | ">=" ) additive } ;
+//! relational     = shift { ( "<" | "<=" | ">" | ">=" ) shift } ;
+//! shift          = additive { ( "<<" | ">>" ) additive } ;
 //! additive       = multiplicative { ( "+" | "-" ) multiplicative } ;
 //! multiplicative = unary { ( "*" | "/" | "%" ) unary } ;
-//! unary          = ( "!" | "not" | "-" | "+" ) unary | primary ;
+//! unary          = ( "!" | "not" | "-" | "+" | "~" ) unary | primary ;
 //! primary        = num | str | chr | "true" | "false" | ref [ call_args ] | "(" expr ")" ;
 //! call_args      = "(" [ expr { "," expr } ] ")" ;
 //! ```
@@ -217,29 +221,36 @@ pub(crate) fn parse(tokens: &[Token], draft: bool) -> Result<Syntax<'_>, ParseEr
     Ok(expr)
 }
 
-/// Binary operators with their precedence (higher binds tighter).
+/// Binary operators with their precedence (higher binds tighter), as in
+/// C++: the bitwise operators bind looser than the comparisons, and the
+/// shifts tighter than them.
 fn binary_op(op: &str) -> Option<(BinaryOp, u8)> {
     Some(match op {
         "||" | "or" => (BinaryOp::Or, 1),
         "&&" | "and" => (BinaryOp::And, 2),
-        "==" => (BinaryOp::Eq, 3),
-        "!=" => (BinaryOp::Ne, 3),
-        "<" => (BinaryOp::Lt, 4),
-        "<=" => (BinaryOp::Le, 4),
-        ">" => (BinaryOp::Gt, 4),
-        ">=" => (BinaryOp::Ge, 4),
-        "+" => (BinaryOp::Add, 5),
-        "-" => (BinaryOp::Sub, 5),
-        "*" => (BinaryOp::Mul, 6),
-        "/" => (BinaryOp::Div, 6),
-        "%" => (BinaryOp::Mod, 6),
+        "|" => (BinaryOp::BitOr, 3),
+        "^" => (BinaryOp::BitXor, 4),
+        "&" => (BinaryOp::BitAnd, 5),
+        "==" => (BinaryOp::Eq, 6),
+        "!=" => (BinaryOp::Ne, 6),
+        "<" => (BinaryOp::Lt, 7),
+        "<=" => (BinaryOp::Le, 7),
+        ">" => (BinaryOp::Gt, 7),
+        ">=" => (BinaryOp::Ge, 7),
+        "<<" => (BinaryOp::Shl, 8),
+        ">>" => (BinaryOp::Shr, 8),
+        "+" => (BinaryOp::Add, 9),
+        "-" => (BinaryOp::Sub, 9),
+        "*" => (BinaryOp::Mul, 10),
+        "/" => (BinaryOp::Div, 10),
+        "%" => (BinaryOp::Mod, 10),
         _ => return None,
     })
 }
 
-/// Every operator and punctuation token the M1 grammar uses.
+/// Every operator and punctuation token the grammar uses.
 pub(crate) fn is_supported_op(op: &str) -> bool {
-    binary_op(op).is_some() || matches!(op, "!" | "not" | "(" | ")" | "," | "?" | ":")
+    binary_op(op).is_some() || matches!(op, "!" | "not" | "~" | "(" | ")" | "," | "?" | ":")
 }
 
 /// What the parser expected when it found something else.
@@ -339,12 +350,13 @@ impl<'t> Parser<'t> {
         Ok(lhs)
     }
 
-    /// `unary = ( "!" | "not" | "-" | "+" ) unary | primary`.
+    /// `unary = ( "!" | "not" | "-" | "+" | "~" ) unary | primary`.
     fn unary(&mut self, depth: usize) -> Result<Syntax<'t>, ParseError> {
         let op = match self.peek_op() {
             Some("!" | "not") => UnaryOp::Not,
             Some("-") => UnaryOp::Neg,
             Some("+") => UnaryOp::Plus,
+            Some("~") => UnaryOp::BitNot,
             _ => return self.primary(depth),
         };
         let start = self.pos;
@@ -581,6 +593,18 @@ mod tests {
     }
 
     #[test]
+    fn bitwise_precedence() {
+        assert_eq!(ok("a | b ^ c & d"), "(a BitOr (b BitXor (c BitAnd d)))");
+        assert_eq!(ok("a & b == c"), "(a BitAnd (b Eq c))");
+        assert_eq!(ok("a << 1 < b"), "((a Shl 1) Lt b)");
+        assert_eq!(ok("a + 1 << b - 2"), "((a Add 1) Shl (b Sub 2))");
+        assert_eq!(ok("a >> b >> c"), "((a Shr b) Shr c)");
+        assert_eq!(ok("a && b | c"), "(a And (b BitOr c))");
+        assert_eq!(ok("~a & ~-b"), "((BitNot a) BitAnd (BitNot (Neg b)))");
+        assert_eq!(ok("a | b || c"), "((a BitOr b) Or c)");
+    }
+
+    #[test]
     fn unary_and_parentheses() {
         assert_eq!(ok("-a * b"), "((Neg a) Mul b)");
         assert_eq!(ok("- - a"), "(Neg (Neg a))");
@@ -654,10 +678,8 @@ mod tests {
         assert_eq!(err("(a)(b)"), (K::NotCallable, 3, 4));
         assert_eq!(err("* a"), (K::ExpectedValue, 0, 1));
         assert_eq!(err(")"), (K::ExpectedValue, 0, 1));
-        assert_eq!(err("a << b"), (K::UnsupportedOp, 1, 2));
         assert_eq!(err("a = b"), (K::UnsupportedOp, 1, 2));
         assert_eq!(err("a++"), (K::UnsupportedOp, 1, 2));
-        assert_eq!(err("~a"), (K::UnsupportedOp, 0, 1));
         assert_eq!(err("nullptr"), (K::UnsupportedKeyword, 0, 1));
         assert_eq!(err("a == nullptr"), (K::UnsupportedKeyword, 2, 3));
         assert_eq!(err("a nullptr"), (K::UnsupportedKeyword, 1, 2));

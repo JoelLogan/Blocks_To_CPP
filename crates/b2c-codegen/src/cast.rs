@@ -273,6 +273,8 @@ pub(crate) enum UnOp {
     Plus,
     /// `!x`
     Not,
+    /// `~x`
+    BitNot,
 }
 
 impl UnOp {
@@ -282,6 +284,7 @@ impl UnOp {
             Self::Neg => "-",
             Self::Plus => "+",
             Self::Not => "!",
+            Self::BitNot => "~",
         }
     }
 }
@@ -319,6 +322,16 @@ pub(crate) enum BinOp {
     And,
     /// `||`
     Or,
+    /// `&` on whole numbers
+    BitAnd,
+    /// `^` on whole numbers
+    BitXor,
+    /// `|` on whole numbers
+    BitOr,
+    /// `<<` on whole numbers (a shift, not a stream's [`BinOp::Shl`])
+    BitShl,
+    /// `>>` on whole numbers (a shift, not a stream's [`BinOp::Shr`])
+    BitShr,
 }
 
 impl BinOp {
@@ -330,8 +343,8 @@ impl BinOp {
             Self::Mod => "%",
             Self::Add => "+",
             Self::Sub => "-",
-            Self::Shl => "<<",
-            Self::Shr => ">>",
+            Self::Shl | Self::BitShl => "<<",
+            Self::Shr | Self::BitShr => ">>",
             Self::Lt => "<",
             Self::Le => "<=",
             Self::Gt => ">",
@@ -340,6 +353,9 @@ impl BinOp {
             Self::Ne => "!=",
             Self::And => "&&",
             Self::Or => "||",
+            Self::BitAnd => "&",
+            Self::BitXor => "^",
+            Self::BitOr => "|",
         }
     }
 
@@ -348,12 +364,24 @@ impl BinOp {
         match self {
             Self::Mul | Self::Div | Self::Mod => Prec::Multiplicative,
             Self::Add | Self::Sub => Prec::Additive,
-            Self::Shl | Self::Shr => Prec::Shift,
+            Self::Shl | Self::Shr | Self::BitShl | Self::BitShr => Prec::Shift,
             Self::Lt | Self::Le | Self::Gt | Self::Ge => Prec::Relational,
             Self::Eq | Self::Ne => Prec::Equality,
             Self::And => Prec::LogicalAnd,
             Self::Or => Prec::LogicalOr,
+            Self::BitAnd => Prec::BitAnd,
+            Self::BitXor => Prec::BitXor,
+            Self::BitOr => Prec::BitOr,
         }
+    }
+
+    /// Whether this is an operator on the bits of whole numbers (`&`, `^`,
+    /// `|`, and `<<`, `>>` as shifts).
+    fn is_bitwise(self) -> bool {
+        matches!(
+            self,
+            Self::BitAnd | Self::BitXor | Self::BitOr | Self::BitShl | Self::BitShr
+        )
     }
 
     /// Whether this is a comparison (`<`, `<=`, `>`, `>=`, `==`, `!=`).
@@ -371,6 +399,12 @@ pub(crate) enum Prec {
     LogicalOr,
     /// `&&`
     LogicalAnd,
+    /// `|`
+    BitOr,
+    /// `^`
+    BitXor,
+    /// `&`
+    BitAnd,
     /// `==`, `!=`
     Equality,
     /// `<`, `<=`, `>`, `>=`
@@ -381,7 +415,7 @@ pub(crate) enum Prec {
     Additive,
     /// `*`, `/`, `%`
     Multiplicative,
-    /// Prefix `-`, `+`, `!`
+    /// Prefix `-`, `+`, `!`, `~`
     Unary,
     /// Names, literals, calls, casts and parenthesised expressions.
     Primary,
@@ -683,6 +717,10 @@ impl CExpr {
 /// and `-Wlogical-not-parentheses` (in `-Wall`) ask for.
 fn needs_clarity_parens(op: BinOp, operand: &CExpr, is_lhs: bool) -> bool {
     match &operand.kind {
+        // `(a + b) << c`, `(a & b) | c`, `(a == b) & c`, `(!a) & b`: g++'s
+        // `-Wparentheses` asks for them, and they read better.
+        CExprKind::Binary { op: inner, .. } if op.is_bitwise() => *inner != op || !is_lhs,
+        CExprKind::Unary { op: UnOp::Not, .. } if op.is_bitwise() => true,
         // `a || (b && c)`
         CExprKind::Binary { op: BinOp::And, .. } => op == BinOp::Or,
         // `(a < b) == c`

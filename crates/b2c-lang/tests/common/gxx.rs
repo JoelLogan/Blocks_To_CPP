@@ -70,6 +70,28 @@ pub(crate) fn syntax_check_with(source: &str, standard: &str) -> Result<(), Stri
     run_syntax_check(source, vec![standard.as_str(), "-Wall", "-Wextra", "-Wpedantic"])
 }
 
+/// [`syntax_check`] under `standard` (`c++17`, `c++20`) with the warnings
+/// of the *strict* level a build uses (spec §7.4.2), as errors.
+pub(crate) fn syntax_check_strict(source: &str, standard: &str) -> Result<(), String> {
+    let standard = format!("-std={standard}");
+    run_syntax_check(
+        source,
+        vec![
+            standard.as_str(),
+            "-Wall",
+            "-Wextra",
+            "-Wpedantic",
+            "-Wshadow",
+            "-Wconversion",
+            "-Wsign-conversion",
+            "-Wold-style-cast",
+            "-Wdouble-promotion",
+            "-Wimplicit-fallthrough",
+            "-Werror",
+        ],
+    )
+}
+
 /// Runs `g++ <args> -fsyntax-only` on `source`, read from standard input.
 fn run_syntax_check(source: &str, mut args: Vec<&str>) -> Result<(), String> {
     args.extend(["-fsyntax-only", "-x", "c++", "-"]);

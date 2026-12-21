@@ -769,7 +769,7 @@ pub enum ExprKind {
         /// Operand.
         operand: Box<Expr>,
     },
-    /// Binary operator (arithmetic, comparison or logical).
+    /// Binary operator (arithmetic, comparison, logical or bitwise).
     Binary {
         /// Operator.
         op: BinaryOp,
@@ -1077,6 +1077,9 @@ pub enum UnaryOp {
     Plus,
     /// `!x`
     Not,
+    /// `~x`, on a whole number (`int` or `char`, which C++ promotes to
+    /// `int`).
+    BitNot,
 }
 
 /// Binary operators.
@@ -1109,6 +1112,16 @@ pub enum BinaryOp {
     And,
     /// `||`
     Or,
+    /// `&`, on whole numbers.
+    BitAnd,
+    /// `^`, on whole numbers.
+    BitXor,
+    /// `|`, on whole numbers.
+    BitOr,
+    /// `<<`, a whole number shifted left (not a stream's `<<`).
+    Shl,
+    /// `>>`, a whole number shifted right (not a stream's `>>`).
+    Shr,
 }
 
 /// Whether a count is 0 (serde's `skip_serializing_if`).
