@@ -1,0 +1,3 @@
+/tmp/ccaNXLnQ.o: in function `main':
+/work/src/far.cpp:5:(.text+0xb): relocation truncated to fit: R_X86_64_PC32 against symbol `tail' defined in .bss section in /tmp/ccaNXLnQ.o
+collect2: error: ld returned 1 exit status

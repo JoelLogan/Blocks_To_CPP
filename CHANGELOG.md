@@ -1380,6 +1380,13 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
 
 ### Fixed
 
+- The linker's message about an undefined reference is no longer lost
+  with binutils older than 2.42 (Debian's GCC 11 and 12 images), which print
+  its place from the debug information without the section
+  (`main.cpp:3: undefined reference to 'f(int)'`): it is read with its
+  file, line and symbol, as is a multiple definition with debug information
+  (printed so by every binutils), and the function of a relocation
+  truncated to fit is no longer dropped.
 - An export interrupted during _Replace_ could leave a folder that the
   next _Replace_ refused; the manifest now accepts each file's content
   before and after until the export ends. A header forward-declares a

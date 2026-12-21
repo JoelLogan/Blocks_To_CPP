@@ -34,9 +34,13 @@ const LINKERS: &[&str] = &[
 /// * `file: In instantiation of '…':` and `file:line:col:   required from
 ///   here` lines, which become context children of the next message;
 /// * `In file included from a:1,` / `from b:2:` chains;
-/// * linker lines: `ld: obj.o: in function 'main':`, `file:(.text+0x1d):
-///   undefined reference to 'f(int)'`, `ld: cannot find -lfoo`, and
-///   `collect2: error: ld returned 1 exit status`.
+/// * linker lines: `ld: obj.o: in function 'main':` (also without `ld: `,
+///   as for `relocation truncated to fit`), `file:(.text+0x1d): undefined
+///   reference to 'f(int)'`, the same with the line from the debug
+///   information (`main.cpp:3:(.text+0x1d): …` from binutils 2.42, plain
+///   `main.cpp:3: …` from older ones and for `multiple definition of`),
+///   `ld: cannot find -lfoo`, and `collect2: error: ld returned 1 exit
+///   status`.
 ///
 /// Anything else (source snippets, `compilation terminated.`) is ignored.
 pub fn parse_text(text: &str) -> ParsedOutput {
@@ -67,6 +71,9 @@ struct Parser {
     context: Vec<CompilerMessage>,
     /// Function named by the linker's `in function 'f':`.
     linker_function: Option<String>,
+    /// The previous line was the linker's `in function 'f':`, so this one
+    /// is the linker's message about it, printed without `ld: ` in front.
+    after_linker_function: bool,
     /// The last note ended with `:` (`template argument
     /// deduction/substitution failed:`), so the next error explains it and
     /// belongs to the current message, as in GCC's JSON and SARIF output.
@@ -137,21 +144,41 @@ impl Parser {
 
     /// Linker output (see [`parse_text`]).
     fn linker_line(&mut self, line: &str) -> bool {
+        let after_function = std::mem::take(&mut self.after_linker_function);
         let rest = match line.split_once(": ") {
             Some((tool, rest)) if is_linker(tool) => rest,
             _ if has_section_reference(line) => line,
+            // `obj.o: in function 'main':` without `ld: ` (`relocation
+            // truncated to fit` is printed so).
+            _ if split_file_prefix(line).is_some_and(|(_, rest)| {
+                rest.starts_with("in function ") && linker_function_context(rest).is_some()
+            }) =>
+            {
+                line
+            }
+            // `main.cpp:3: undefined reference to 'f(int)'`: binutils
+            // before 2.42 (and 2.42 for `multiple definition of`) print the
+            // place from the debug information without the section.
+            _ if split_line_reference(line)
+                .is_some_and(|(_, text)| after_function || is_linker_message(text)) =>
+            {
+                line
+            }
             _ => return false,
         };
         // `obj.o: in function 'main':` sets the function for what follows.
         if let Some(function) = linker_function_context(rest) {
             self.linker_function = Some(function);
+            self.after_linker_function = true;
             return true;
         }
         let (severity, text, location) = if let Some(text) = rest.strip_prefix("error: ") {
             (MessageSeverity::Error, text, None)
         } else if let Some(text) = rest.strip_prefix("warning: ") {
             (MessageSeverity::Warning, text, None)
-        } else if let Some((place, text)) = split_section_reference(rest) {
+        } else if let Some((place, text)) =
+            split_section_reference(rest).or_else(|| split_line_reference(rest))
+        {
             match text.strip_prefix("warning: ") {
                 Some(text) => (MessageSeverity::Warning, text, linker_pos(place)),
                 None => (MessageSeverity::Error, text, linker_pos(place)),
@@ -369,6 +396,16 @@ fn parse_number(text: &str) -> Option<u32> {
     text.parse().ok().filter(|&n| n > 0)
 }
 
+/// Whether the `:` at `colon` is a drive's (`C:\` or `C:/`), at the start
+/// of `text` or after another `:`.
+fn is_drive_colon(text: &str, colon: usize) -> bool {
+    let bytes = text.as_bytes();
+    colon >= 1
+        && (colon == 1 || bytes.get(colon - 2) == Some(&b':'))
+        && bytes.get(colon - 1).is_some_and(u8::is_ascii_alphabetic)
+        && matches!(bytes.get(colon + 1), Some(b'\\' | b'/'))
+}
+
 /// `C:\…` or `C:/…`.
 fn is_drive_prefix(text: &str) -> bool {
     let bytes = text.as_bytes();
@@ -406,6 +443,10 @@ fn quoted_symbol(message: &str) -> Option<String> {
         "undefined reference to ",
         "multiple definition of ",
         "undefined symbol: ",
+        // `relocation truncated to fit: R_X86_64_PC32 against symbol 'x'
+        // defined in .bss section in a.o`.
+        "against symbol ",
+        "against undefined symbol ",
     ];
     let rest = lead
         .iter()
@@ -472,17 +513,65 @@ fn split_section_reference(text: &str) -> Option<(&str, &str)> {
     Some((text.get(..open)?, text.get(close + 3..)?))
 }
 
+/// Splits `place:line: text` (a linker place with a line and no section,
+/// `main.cpp:3: undefined reference to 'f(int)'`) into `place:line` and
+/// `text`. The first `:digits` after the start decides: followed by `: `
+/// it ends the place; followed by `:` (a column, which the linker never
+/// prints) the line is not one.
+fn split_line_reference(text: &str) -> Option<(&str, &str)> {
+    if text.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let mut search = 0;
+    while let Some(offset) = text.get(search..)?.find(':') {
+        let colon = search + offset;
+        let digits = text
+            .get(colon + 1..)?
+            .bytes()
+            .take_while(u8::is_ascii_digit)
+            .count();
+        let end = colon + 1 + digits;
+        if digits > 0 && colon > 0 {
+            let after = text.get(end..)?;
+            return match after.strip_prefix(": ") {
+                Some(rest) if digits <= 9 && !rest.is_empty() => Some((text.get(..end)?, rest)),
+                _ => None,
+            };
+        }
+        search = colon + 1;
+    }
+    None
+}
+
+/// Whether `text` is one of the linker's messages about a place.
+fn is_linker_message(text: &str) -> bool {
+    [
+        "undefined reference to ",
+        "more undefined references to ",
+        "multiple definition of ",
+        "relocation truncated to fit: ",
+    ]
+    .iter()
+    .any(|lead| text.starts_with(lead))
+}
+
 /// The source position in a linker place: `main.cpp:5` (with debug
-/// information) or `C:\x\cc.o:main.cpp:5`; plain `main.cpp` or `cc.o` gives
-/// none.
+/// information), `C:\x\cc.o:main.cpp:5` or `C:\x\cc.o:C:\b2c\main.cpp:5`;
+/// plain `main.cpp` or `cc.o` gives none.
 fn linker_pos(place: &str) -> Option<SourcePos> {
     let (head, line) = place.rsplit_once(':')?;
     let line = parse_number(line)?;
-    // `C:\tmp\cc.o:main.cpp` keeps only the part after the object file.
-    let file = match head.rsplit_once(':') {
-        Some((before, file)) if !(before.len() == 1 && is_drive_prefix(head)) => file,
-        _ => head,
-    };
+    // `C:\tmp\cc.o:main.cpp` keeps only the part after the object file:
+    // after the last `:` that is not a drive's.
+    let mut file = head;
+    let mut search = head.len();
+    while let Some(colon) = head.get(..search)?.rfind(':') {
+        if !is_drive_colon(head, colon) {
+            file = head.get(colon + 1..)?;
+            break;
+        }
+        search = colon;
+    }
     if file.is_empty() {
         return None;
     }
@@ -712,6 +801,103 @@ mod tests {
     }
 
     #[test]
+    fn linker_lines_without_a_section_have_lines() {
+        // binutils before 2.42, with debug information.
+        let parsed = parse_text(
+            "/usr/bin/ld: /tmp/cc38whR9.o: in function `main':\n\
+             /work/src/link.cpp:5: undefined reference to `say(char const*)'\n\
+             /usr/bin/ld: /work/src/link.cpp:6: undefined reference to `twice(int)'\n\
+             collect2: error: ld returned 1 exit status\n",
+        );
+        assert_eq!(parsed.messages.len(), 3, "{parsed:#?}");
+        let places: Vec<_> = parsed
+            .messages
+            .iter()
+            .map(|m| m.location.as_ref().map(|p| (p.file.as_str(), p.line, p.column)))
+            .collect();
+        assert_eq!(
+            places,
+            [
+                Some(("/work/src/link.cpp", 5, None)),
+                Some(("/work/src/link.cpp", 6, None)),
+                None
+            ]
+        );
+        let symbols: Vec<_> = parsed.messages.iter().map(|m| m.symbol.as_deref()).collect();
+        assert_eq!(symbols, [Some("say(char const*)"), Some("twice(int)"), None]);
+        assert!(parsed.messages.iter().all(|m| m.origin == MessageOrigin::Linker));
+        assert_eq!(parsed.messages[0].function.as_deref(), Some("main"));
+        assert_eq!(parsed.messages[1].message, "undefined reference to `twice(int)'");
+
+        // Every binutils, for a multiple definition with debug information.
+        let message = one("/usr/bin/ld: /tmp/ccaxhtDT.o: in function `helper()':\n\
+             /work/src/second.cpp:1: multiple definition of `helper()'; /tmp/cc3QbepO.o:/work/src/first.cpp:1: first defined here");
+        let pos = message.location.as_ref().unwrap();
+        assert_eq!((pos.file.as_str(), pos.line), ("/work/src/second.cpp", 1));
+        assert_eq!(message.symbol.as_deref(), Some("helper()"));
+        assert_eq!(message.function.as_deref(), Some("helper()"));
+        assert!(message.message.starts_with("multiple definition of `helper()'; "));
+
+        // Windows paths, with and without the object file in front.
+        let message = one(r"C:\b2c\gen\main.cpp:3: undefined reference to `f(int)'");
+        let pos = message.location.unwrap();
+        assert_eq!((pos.file.as_str(), pos.line), (r"C:\b2c\gen\main.cpp", 3));
+        let message = one(r"ld.exe: C:\t\cc.o:C:\b2c\gen\main.cpp:3: undefined reference to `f(int)'");
+        let pos = message.location.unwrap();
+        assert_eq!((pos.file.as_str(), pos.line), (r"C:\b2c\gen\main.cpp", 3));
+        assert_eq!(message.message, "undefined reference to `f(int)'");
+    }
+
+    #[test]
+    fn a_linker_function_context_without_ld_sets_the_function() {
+        let message = one("/tmp/ccHfrrQV.o: in function `main':\n\
+             /work/src/far.cpp:5:(.text+0xb): relocation truncated to fit: R_X86_64_PC32 against symbol `tail' defined in .bss section in /tmp/ccHfrrQV.o\n");
+        assert_eq!(message.origin, MessageOrigin::Linker);
+        assert_eq!(message.function.as_deref(), Some("main"));
+        assert_eq!(message.symbol.as_deref(), Some("tail"));
+        let pos = message.location.unwrap();
+        assert_eq!((pos.file.as_str(), pos.line), ("/work/src/far.cpp", 5));
+    }
+
+    #[test]
+    fn only_linker_messages_or_lines_after_the_context_are_linker_places() {
+        // A compiler message without a column stays the compiler's.
+        let message = one("a.cpp:3: error: x");
+        assert_eq!(message.origin, MessageOrigin::Compiler);
+        // Any message right after `in function` is the linker's.
+        let message = one("/usr/bin/ld: a.o: in function `main':\n\
+             /work/a.c:5: warning: the use of `tmpnam' is dangerous, better use `mkstemp'");
+        assert_eq!(message.origin, MessageOrigin::Linker);
+        assert_eq!(message.severity, MessageSeverity::Warning);
+        assert_eq!(message.location.map(|p| p.line), Some(5));
+        // Other text with a line stays ignored, and a context line of the
+        // compiler is not the linker's.
+        assert!(parse_text("notes.txt:3: something else\n").messages.is_empty());
+        assert!(
+            parse_text("a.cpp: in function is lowercase here\n")
+                .messages
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn line_references_split() {
+        assert_eq!(
+            split_line_reference("/w/a.cpp:3: undefined reference to `f'"),
+            Some(("/w/a.cpp:3", "undefined reference to `f'"))
+        );
+        assert_eq!(
+            split_line_reference(r"C:\t\cc.o:C:\w\a.cpp:12: x"),
+            Some((r"C:\t\cc.o:C:\w\a.cpp:12", "x"))
+        );
+        assert_eq!(split_line_reference("a.cpp:3:5: error: x"), None);
+        assert_eq!(split_line_reference("a.cpp:3:"), None);
+        assert_eq!(split_line_reference(":3: x"), None);
+        assert_eq!(split_line_reference(" a.cpp:3: x"), None);
+        assert_eq!(split_line_reference("cannot find -lfoo"), None);
+    }
+
+    #[test]
     fn linker_other_messages() {
         let message = one("/usr/bin/ld: cannot find -lsfml-graphics: No such file or directory");
         assert_eq!(message.origin, MessageOrigin::Linker);
@@ -776,6 +962,8 @@ mod tests {
                     " +from [ -~]{0,20}",
                     "[ -~]{0,20}: In (function|instantiation of) '[ -~]{0,10}':",
                     "[ -~]{0,20}:\\(\\.text\\+0x[0-9a-f]{1,3}\\): undefined reference to `[ -~]{0,10}'",
+                    "[ -~]{0,20}:[0-9]{1,3}: (undefined reference to|multiple definition of) `[ -~]{0,10}'",
+                    "[ -~]{0,20}: in function `[ -~]{0,10}':",
                     "/usr/bin/ld: [ -~]{0,30}",
                     "\\PC{0,30}",
                 ],
