@@ -17,6 +17,7 @@ unless they start with `crates/` or `packages/`.
 - [Build and run](#build-and-run-milestone-m2)
 - [Toolchain, settings and trust](#toolchain-settings-and-trust-milestone-m2)
 - [Recovery and outside changes](#recovery-and-outside-changes-milestone-m2)
+- [What milestone M3 added](#what-milestone-m3-added)
 - [The desktop crate in the Cargo workspace](#the-desktop-crate-in-the-cargo-workspace)
 - [Blockly seams (ADR-0014)](#blockly-seams-adr-0014)
 
@@ -26,8 +27,9 @@ The desktop editor of milestone M2 ([roadmap](../spec/10-roadmap.md#101-mileston
 page, the block editor with its toolbox, the live C++ panel, Problems, the console and the build
 output, the toolchain and settings pages, and Restricted Mode, on top of the M0 shell (the window,
 the Content Security Policy, the isolation pattern and the capabilities of the
-[security settings](desktop-security.md)). [Getting started](../user-guide/getting-started.md)
-shows the app from a user's side; the sections below describe how it is built.
+[security settings](desktop-security.md)); [What milestone M3 added](#what-milestone-m3-added)
+lists where M3's features live. [Getting started](../user-guide/getting-started.md) shows the app
+from a user's side; the sections below describe how it is built.
 
 ## The backend (milestone M2)
 
@@ -312,6 +314,38 @@ project, build, run, toolchain, settings, trust and recovery services:
   (`project_reload`) replaces the workspace, clears undo and takes the reloaded file's trust
   state (an outside change to trust-relevant content shows Restricted Mode); it is not offered
   for a deleted or moved file. Keep mine runs `project.saveAs`.
+
+## What milestone M3 added
+
+Each piece follows the patterns above (a feature registers commands, pages and sections; an editor
+plugin attaches to the workspace), and its file's header names the spec section and contract it
+implements:
+
+- **The preview worker** (`src/editor/preview/worker/`, `preview/workerService.ts`; ADR-0016):
+  described under [The block editor](#the-block-editor-milestone-m2).
+- **Modules** (`src/editor/modules/`, the module strip; `src/features/project/modules/`, adding,
+  renaming, deleting and moving modules as edits of the project, with _Undo delete module_).
+- **Toolbox search and Quick Insert** (`src/editor/search/`, one fuzzy index over the toolbox's
+  own entries and the module's variables and functions; `src/editor/quick-insert/`, the
+  `Ctrl+Space` popup, the `Ctrl+F` search field and the one-liners `parseLine.ts` reads).
+- **The type picker** (`packages/blockly-ext/src/fields/type-picker/`): the popover every type
+  field opens, with its groups and collection steps.
+- **Expert mode and gating** (`src/editor/gating/`): the Friendly and C++ labels and what the
+  toolbox offers for the mode, the project's C++ standard and the toolchain (`table.ts` holds the
+  rows the catalog's `advanced` and `requires` keys do not).
+- **Quick fixes** (`src/editor/quick-fixes/`): the five fixes, each one undo step, offered in a
+  block's menu and, through `src/app/quickFixes.ts`, in the Problems panel.
+- **Friendly g++ messages and _Copy bug report_** (`src/features/build-run/friendly.ts`, its rules
+  tested on messages recorded from GCC 13; `src/features/bug-report/`, the dialog and the report,
+  which nothing sends anywhere).
+- **Appearance** (`src/app/appearance/`): the `data-theme` attribute on `<html>` that the style
+  sheets, the Blockly theme and the console follow.
+- **Project settings** (`src/features/project-settings/`): the page's draft, applied as one edit
+  of the project by _Save changes_, and the _On this computer_ run options, which apply at once.
+- **Export** (`src/features/export/`): `project.export` sends the project to
+  `project_export_dialog`; the backend asks for the folder and writes the export.
+- **Run options** in the console (`src/features/build-run/`): _End input_ (`run.endInput`), the
+  input file's name and _Run in the console_ (`run.inConsole`).
 
 ## The desktop crate in the Cargo workspace
 
