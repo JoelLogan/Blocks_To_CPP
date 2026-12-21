@@ -11,7 +11,7 @@ import type { App } from '../../../support/app';
 import { bringIntoView, visibleCanvas } from '../../../support/canvas';
 import { drag, dropPoint } from '../../../support/drag';
 import { centerOn, flyoutGrabPoint, type ToolboxEntry } from '../../../support/editor';
-import { clickMiddle, openCategory, textContent } from '../../../support/ui';
+import { clickMiddle, middleOf, openCategory, textContent } from '../../../support/ui';
 import { sleep, waitFor } from '../../../support/wait';
 import { answerDialog, waitForDialog } from './ui';
 
@@ -299,5 +299,22 @@ export async function choosePickerType(driver: WebDriver, label: string): Promis
     { timeout: EDITOR_TIMEOUT_MS, message: `the type picker's option ${label}` },
   );
   await driver.executeScript("arguments[0].scrollIntoView({ block: 'nearest' });", option);
+  // Blockly's dropdown slides into place as it opens (DropDownDiv.ANIMATION_TIME, 0.25 s): a
+  // click aimed at the option's middle while it moves can land on a heading of the picker, which
+  // keeps it open. So the option is clicked once it is where it was a beat ago.
+  let last = '';
+  await waitFor(
+    async () => {
+      const { x, y } = await middleOf(driver, option);
+      const here = `${String(x)},${String(y)}`;
+      const still = here === last;
+      last = here;
+      if (!still) {
+        await sleep(50);
+      }
+      return still;
+    },
+    { timeout: EDITOR_TIMEOUT_MS, message: `the type picker's option ${label} to stop moving` },
+  );
   await clickMiddle(driver, option);
 }
