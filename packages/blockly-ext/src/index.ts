@@ -51,6 +51,7 @@ export {
   type TypeOracle,
 } from './services';
 export * from './shadows';
+export * from './slots';
 export * from './text';
 export * from './theme';
 export * from './generated/catalog';
