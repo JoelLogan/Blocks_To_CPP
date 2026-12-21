@@ -118,6 +118,8 @@ reader announces where the focus is or what happened.
 | Ctrl+D | Duplicate the block |
 | Ctrl+Z / Ctrl+Y | Undo or redo |
 | Ctrl+Enter | Open the block’s menu |
+| Ctrl+Space | Quick Insert: type a block’s name or a line of code |
+| Ctrl+F | Search the toolbox for a block |
 | Ctrl+= / Ctrl+- | Zoom in or out |
 | Ctrl+0 | Reset the zoom to 100% |
 

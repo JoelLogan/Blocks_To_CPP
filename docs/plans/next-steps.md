@@ -906,5 +906,6 @@ M6 against the code at `1f2ba17`. No session has been run.
   read-only until the expression-slot work), and no milestone holds them
   yet;
 - the keyboard map `apps/desktop/src/editor/keyboard/help.ts`, which says
-  it is the whole map of the editor's keys, lists neither `Ctrl+F` nor
-  `Ctrl+Space`.
+  it is the whole map of the editor's keys, listed neither `Ctrl+F` nor
+  `Ctrl+Space`. _Done on 2026-12-21_ (`d907469`): both are in the key map,
+  the canvas's description and the accessibility checklist.
