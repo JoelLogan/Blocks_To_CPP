@@ -2,15 +2,18 @@
  * Output flood protection (docs/spec/07-toolchain-build-run.md §7.6.5, 04 §4.5): a program that
  * prints 10,000,000 lines does not freeze the window. The editor answers while the output pours
  * in, and Stop ends a flooding program within 5 s. The console drops what it cannot show only when
- * it falls behind (07 §7.6.5), which a fast machine may never do, so on Linux the test holds the
- * page busy for a moment while the program prints, as a slow machine would be: the backend then
- * drops the output the console has not acknowledged and the console shows a "… N lines skipped"
- * marker, and the end of the output arrives. On Windows the pseudoconsole throttles the program
- * itself (its pipe fills and the program waits), so nothing is dropped and the flood would take
- * many minutes: there the test checks the editor and Stop while the program prints. Whether an
- * endless flood falls behind depends on the machine, so that test does not ask for the marker.
- * The console stops giving screen readers its output during a flood; on Linux the test checks
- * that they find the rows on screen again once the flood has stopped.
+ * it falls behind (07 §7.6.5), which a fast machine may never do, so the test holds the page busy
+ * for a while the program prints, as a slow machine would be: the backend then drops the output
+ * the console has not acknowledged and the console shows a "… N lines skipped" marker. On Linux
+ * the page is held for 3 s and the end of the output then arrives. On Windows the pseudoconsole
+ * throttles the program itself (its pipe fills and the program waits), so the flood would take
+ * many minutes and its output arrives slowly: there the page is held for {@link HOLD_WINDOWS_MS},
+ * longer than the 1,024 batches (16 ms apart) a console may leave unacknowledged take to arrive,
+ * so the console falls behind whatever the pseudoconsole's pace (RD-15); then the test checks the
+ * marker, the editor and Stop while the program still prints. Whether an endless flood falls
+ * behind depends on the machine, so that test does not ask for the marker. The console stops
+ * giving screen readers its output during a flood; on Linux the test checks that they find the
+ * rows on screen again once the flood has stopped.
  */
 import path from 'node:path';
 
@@ -46,6 +49,13 @@ const RESPONSIVE_LIMIT_MS = 5_000;
  * output: more than the 4 MiB the backend lets go unacknowledged even on a slow machine.
  */
 const HOLD_MS = 3_000;
+
+/**
+ * How long the page is held on Windows: the 1,024 unacknowledged batches take at least 16.4 s to
+ * arrive, and then more than the 10,000 lines of scrollback must arrive while the console is behind
+ * (2,800 lines a second is enough). Within WebDriver's script timeout (30 s).
+ */
+const HOLD_WINDOWS_MS = 24_000;
 
 /**
  * How long the 10,000,000 lines may take to go through: about 20 s on a Linux machine with four
@@ -134,7 +144,12 @@ describe('Output flood protection', () => {
 
     await runFlood(app);
     if (process.platform === 'win32') {
-      // See the file's comment: nothing is dropped on Windows, so check the editor and Stop.
+      // See the file's comment: the output arrives slowly, so the page is held for longer, and the
+      // flood would not end for minutes, so it is stopped once the marker shows.
+      await holdThePage(app, HOLD_WINDOWS_MS);
+      const counts = await waitForSkippedMarker(app, FLOOD_TIMEOUT_MS);
+      expect(counts.every((count) => Number.isSafeInteger(count) && count >= 0)).toBe(true);
+      expect(Math.max(...counts)).toBeGreaterThan(0);
       expect(await useTheEditor(app, mainId)).toBeLessThanOrEqual(RESPONSIVE_LIMIT_MS);
       await waitForConsoleState(app.driver, /Running/, UI_TIMEOUT_MS);
       await clickTestId(app.driver, 'console-stop');

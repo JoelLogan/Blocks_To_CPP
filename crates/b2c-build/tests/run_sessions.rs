@@ -368,6 +368,19 @@ int main(int argc, char** argv) {
         std::cout << "lines " << lines << " last [" << last << "]" << std::endl;
         return 0;
     }
+    if (std::strcmp(what, "flood") == 0) {
+        // FLOOD_LINE_COUNT lines of 72 characters, then the end marker,
+        // through a full buffer so the program itself is not the limit.
+        static char buffer[1 << 16];
+        std::setvbuf(stdout, buffer, _IOFBF, sizeof buffer);
+        const long lines = argc > 2 ? std::atol(argv[2]) : 0;
+        for (long i = 0; i < lines; ++i) {
+            std::printf("B2C flood line %08ld ................................................\n", i);
+        }
+        std::printf("B2C-FLOOD-END\n");
+        std::fflush(stdout);
+        return 0;
+    }
     if (std::strcmp(what, "null") == 0) {
         int* volatile pointer = nullptr;
         return *pointer;
@@ -537,6 +550,54 @@ fn escapes_are_left_out_of_the_text_compared() {
         without_escapes("a\u{1b}[?25lb\r\nlines 2\u{1b}]0;C:\\x.exe\u{7}\u{1b}[?25h last\u{1b}]0;t\u{1b}\\!"),
         "ab\r\nlines 2 last!"
     );
+}
+
+/// How many lines the helper's flood prints: about 6.6 MB, more than the
+/// 4 MiB a console may leave unacknowledged, and then more than the 10,000
+/// lines of scrollback the backend keeps while it is behind.
+const FLOOD_LINES: u64 = 90_000;
+
+/// A flood the console never acknowledges is cut to its tail and counted
+/// (07 §7.6.5), through the pseudo-terminal of each system: on Windows the
+/// pseudoconsole, which throttles the program but must not keep the backend
+/// from dropping (RD-15; the E2E flood test checks the console's marker).
+#[test]
+fn a_flood_without_acknowledgements_is_cut_and_counted() {
+    let Some(program) = helper(Flavour::Release) else {
+        return;
+    };
+    let sessions = RunSessions::new();
+    let lines = FLOOD_LINES.to_string();
+    let (_, console) = start_with(
+        &sessions,
+        spec(program, &["flood", &lines]),
+        Console::counting_only(),
+    );
+    let exit = console.wait_for_exit();
+    assert_eq!(exit.status, ExitStatus::Exited { code: 0 }, "{}", exit.message);
+    let skipped = console.skipped();
+    assert!(
+        !skipped.is_empty(),
+        "a console that never acknowledges falls behind"
+    );
+    let skipped_lines: u64 = skipped.iter().map(|(lines, _)| lines).sum();
+    assert!(skipped_lines > 0, "{skipped:?}");
+    let state = console.lock();
+    check_order(&state.log);
+    // The end of the output always arrives, and nothing of the flood after
+    // it. ConPTY may add control sequences, so only the text is compared.
+    let tail = without_escapes(&String::from_utf8_lossy(&state.output));
+    let end = tail.rfind("B2C-FLOOD-END").expect("the end marker arrives");
+    assert!(!tail[end..].contains("B2C flood line"), "{:?}", &tail[end..]);
+    if cfg!(unix) {
+        // A Unix terminal passes every line break through, so the count is
+        // exact; ConPTY repaints its screen and may not.
+        assert_eq!(
+            state.newlines + skipped_lines,
+            FLOOD_LINES + 1,
+            "every line is delivered or counted"
+        );
+    }
 }
 
 #[test]
