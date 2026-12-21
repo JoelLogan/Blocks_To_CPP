@@ -274,3 +274,142 @@ fn fixture_compiler_version_is_recorded() {
             .is_file()
     );
 }
+
+/// A linker output recorded with one binutils (`tests/fixtures/ld`,
+/// captured by `capture.sh` there from the sources in `src/`).
+fn ld_fixture(name: &str) -> Vec<u8> {
+    let path: PathBuf = [env!("CARGO_MANIFEST_DIR"), "tests", "fixtures", "ld", name]
+        .iter()
+        .collect();
+    std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+/// The binutils versions of `tests/fixtures/ld`: 2.34 and 2.38 print a
+/// place from the debug information without its section
+/// (`/work/src/link.cpp:5: undefined reference to …`), 2.42 with it
+/// (`/work/src/link.cpp:5:(.text+0x13): …`). (2.34 reads GCC 13's DWARF 5
+/// line table without its folder, hence `/work/link.cpp`.)
+const BINUTILS: [&str; 3] = ["2.34", "2.38", "2.42"];
+
+/// Each linker fixture read as plain text, as GCC JSON's standard error and
+/// beside a SARIF file (whose run holds no results for a program that
+/// compiles): the linker's lines are text in every format.
+fn ld_formats(name: &str) -> [(&'static str, ParsedOutput); 3] {
+    let stderr = ld_fixture(name);
+    [
+        ("text", parse_output(DiagnosticsFormat::Plain, &stderr, None)),
+        ("json", parse_output(DiagnosticsFormat::Json, &stderr, None)),
+        (
+            "sarif",
+            parse_output(
+                DiagnosticsFormat::SarifFile,
+                &stderr,
+                Some(&fixture("link.sarif")),
+            ),
+        ),
+    ]
+}
+
+#[test]
+fn every_binutils_gives_undefined_references_with_their_lines() {
+    for version in BINUTILS {
+        for (format, parsed) in ld_formats(&format!("{version}-link-debug.txt")) {
+            let context = format!("{version} {format}: {parsed:#?}");
+            assert_eq!(parsed.messages.len(), 3, "{context}");
+            let symbols: Vec<_> = parsed.messages.iter().map(|m| m.symbol.as_deref()).collect();
+            assert_eq!(
+                symbols,
+                [Some("say(char const*)"), Some("twice(int)"), None],
+                "{context}"
+            );
+            let lines: Vec<_> = parsed
+                .messages
+                .iter()
+                .map(|m| m.location.as_ref().map(|p| p.line))
+                .collect();
+            assert_eq!(lines, [Some(5), Some(6), None], "{context}");
+            for message in &parsed.messages[..2] {
+                assert_eq!(message.origin, MessageOrigin::Linker, "{context}");
+                assert_eq!(message.function.as_deref(), Some("main"), "{context}");
+                assert!(
+                    message.message.starts_with("undefined reference to `"),
+                    "{context}"
+                );
+                let file = &message.location.as_ref().expect("a location").file;
+                assert!(
+                    file.starts_with("/work/") && file.ends_with("/link.cpp"),
+                    "{context}"
+                );
+            }
+            assert_eq!(
+                parsed.messages[2].message, "ld returned 1 exit status",
+                "{context}"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_binutils_gives_undefined_references_without_debug_information() {
+    for version in BINUTILS {
+        let parsed =
+            parse_text(&String::from_utf8(ld_fixture(&format!("{version}-link-plain.txt"))).unwrap());
+        let read: Vec<_> = parsed
+            .messages
+            .iter()
+            .map(|m| (m.symbol.as_deref(), m.location.is_some(), m.function.as_deref()))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (Some("say(char const*)"), false, Some("main")),
+                (Some("twice(int)"), false, Some("main")),
+                (None, false, Some("main")),
+            ],
+            "{version}"
+        );
+    }
+}
+
+#[test]
+fn every_binutils_gives_multiple_definitions_with_their_lines() {
+    for version in BINUTILS {
+        for (format, parsed) in ld_formats(&format!("{version}-multiple-debug.txt")) {
+            let context = format!("{version} {format}: {parsed:#?}");
+            assert_eq!(parsed.messages.len(), 2, "{context}");
+            let message = &parsed.messages[0];
+            assert_eq!(message.origin, MessageOrigin::Linker, "{context}");
+            assert_eq!(message.symbol.as_deref(), Some("helper()"), "{context}");
+            assert_eq!(message.function.as_deref(), Some("helper()"), "{context}");
+            assert!(
+                message.message.starts_with("multiple definition of `helper()'; ")
+                    && message.message.ends_with(": first defined here"),
+                "{context}"
+            );
+            let (file, line) = location(message);
+            assert!(file.ends_with("/second.cpp") && line == 1, "{context}");
+        }
+    }
+}
+
+#[test]
+fn every_binutils_gives_truncated_relocations_with_their_function() {
+    for version in BINUTILS {
+        for (format, parsed) in ld_formats(&format!("{version}-truncated-debug.txt")) {
+            let context = format!("{version} {format}: {parsed:#?}");
+            assert_eq!(parsed.messages.len(), 2, "{context}");
+            let message = &parsed.messages[0];
+            assert_eq!(message.origin, MessageOrigin::Linker, "{context}");
+            assert!(
+                message
+                    .message
+                    .starts_with("relocation truncated to fit: R_X86_64_PC32 against symbol `tail'"),
+                "{context}"
+            );
+            assert_eq!(message.symbol.as_deref(), Some("tail"), "{context}");
+            assert_eq!(message.function.as_deref(), Some("main"), "{context}");
+            let (file, line) = location(message);
+            assert!(file.ends_with("/far.cpp") && line == 5, "{context}");
+        }
+    }
+}

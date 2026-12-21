@@ -1,0 +1,4 @@
+/usr/bin/ld: /tmp/cc38whR9.o: in function `main':
+/work/src/link.cpp:5: undefined reference to `say(char const*)'
+/usr/bin/ld: /work/src/link.cpp:6: undefined reference to `twice(int)'
+collect2: error: ld returned 1 exit status
