@@ -27,6 +27,10 @@ cell and a recorded deferral to M3 for each cell it leaves out
 blocks nothing: it informs the performance budgets (W2-2 of the
 [polish plan](../plans/m2-polish-plan.md#w2--performance-guard)).
 
+For M3 the toolchain matrix is run again with the M2 protocol; the cells
+that CI and the close-out's local runs cover are recorded in
+[next steps §3.11](../plans/next-steps.md#311-w6-the-close-out).
+
 ## Running a protocol
 
 - Test a build of a specific commit, and write that commit into the sign-off

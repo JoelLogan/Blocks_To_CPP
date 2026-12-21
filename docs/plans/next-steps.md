@@ -799,9 +799,112 @@ agent and a review):
    (worker.md §8; it does since `90e0598`), and the project settings page
    had no control for the project's `options.showAdvanced`, which the
    editor reads (W4A-2; built as R12, `7d71c2c`).
-7. **W6, the close-out** (§3.4).
+7. **W6, the close-out** (§3.4). Four of its parts done on 2026-12-21
+   (§3.11); the threat-model review and a green nightly and weekly are the
+   coordinator's, open.
 
 **For the owner:** W4A-4 (the title bar) and W4A-5 (the _View_ menu) from
 w4-appearance-expert.md. The scope query's shadowing of another module's
 shared definition (§3.9) is reworked (R8, `d58197f`), and the toolbox's too (R8b, `0a747fe`), and the type menus' (R8c, `1d17457`). The friendly g++ rules were recorded
 against GCC 13 only; GCC 11 and 14 are installed here, GCC 15 is not.
+
+### 3.11 W6: the close-out
+
+Four of W6's parts are done on 2026-12-21, on `ccr-01f82d9b-v70u20` from
+`1f2ba17`; the threat-model review and a green nightly and weekly are the
+coordinator's, open.
+
+**(a) Every M3-D1 assignment green.** The ten of
+[`tests/assignments/`](../../tests/assignments/README.md) are the ten of
+M3-D1 (§3.3), each an example with its golden test and, but for the
+guessing game (green since M2, with none), its reference solution, which
+the assignment test runs on the golden data. Checked at `1f2ba17`, with
+`B2C_REQUIRE_GXX=1 B2C_REQUIRE_MAKE=1 cargo test --locked -p b2c-build
+--test assignments --test golden` (the assignment test's 5 tests and the
+golden test's 7 pass, `M3 assignments: 10 of 10 green`), and in the editor:
+
+| Where | Compiler | Result |
+| --- | --- | --- |
+| This container, Ubuntu 24.04 | g++ 13.3.0 (the default `g++`) | 10 of 10, golden test passes |
+| This container | g++ 11.5.0 (first on `PATH` as `g++`; a `g++` naming `/bin/false` there made the test fail, so it is the one used) | 10 of 10, golden test passes |
+| This container | g++ 14.2.0 (the same way) | 10 of 10, golden test passes |
+| CI at `1f2ba17`: Test (ubuntu-24.04, b2c-build) | GCC 13.3.0 | 10 of 10 |
+| CI at `1f2ba17`: Test with GCC 11 (Linux), `gcc:11` | GCC 11.5.0 | 10 of 10 |
+| CI at `1f2ba17`: Test with GCC 15 (Linux), `gcc:15` | GCC 15.3.0 | 10 of 10 |
+| CI at `1f2ba17`: Test (windows-2025, b2c-build), MSYS2 UCRT64 | GCC 16.2.0 | 10 of 10 |
+| The editor, this container (E2E debug build of `1f2ba17`, WebKitGTK under xvfb) | none (preview only) | `preview-worker.e2e.ts`, 5 of 5: each assignment opens with ≡ _Open…_ and its preview in the worker equals its golden C++ |
+
+Nothing was missing or failed, so nothing was changed.
+
+**(b) The toolchain cells.** From CI at `1f2ba17` (`gh api …/check-runs`,
+every job named below a success; each job's _Show the compilers Blocks2Cpp
+finds_ step lists what discovery probed) and the local runs of (a). The
+manual matrix of [`m2-toolchains.md`](../manual-tests/m2-toolchains.md)
+(cells L1 to L7, W1 to W9, X1 in a release build, through the app) is not
+run: cell L1 is still the owner's (Part 2, item 5), and none of the others
+has a tester.
+
+| System | Compiler | Evidence at `1f2ba17` | Cell |
+| --- | --- | --- | --- |
+| Linux, `gcc:11` container (Debian) | GCC 11.5.0, the oldest supported | CI _Test with GCC 11 (Linux)_: `b2c-process`, `b2c-lang`, `b2c-codegen`, `b2c-build`, `b2c-cli` (golden, assignments, export with `make`, the catalog snapshot); locally (a) | Green |
+| Linux, `ubuntu-24.04` runner | GCC 12.4.0 (`/usr/bin/g++-12`) | CI _Test (ubuntu-24.04, b2c-build)_'s `every_gcc_found_builds_without_warnings` only (a program in debug and release, no warning) | Partly: probed and building, no golden run |
+| Linux, `ubuntu-24.04` runner | GCC 13.3.0, the runner's `g++` | CI _Test (ubuntu-24.04, …)_ both parts, _Test with cgroup v2 scopes_, _Coverage gates_, _E2E (ubuntu-24.04)_, _App (ubuntu-24.04)_; locally (a) | Green |
+| Linux, `ubuntu-24.04` runner and this container | GCC 14.2.0 (`/usr/bin/g++-14`) | CI: `every_gcc_found_builds_without_warnings` (also in the `gcc:15` image, which has Debian's `g++-14`); locally the assignment and golden tests (a) | Green locally; partly in CI |
+| Linux, `gcc:15` container (Debian) | GCC 15.3.0, the newest Linux one | CI _Test with GCC 15 (Linux)_, as for GCC 11, and the standard-name table checked against GCC 15 | Green |
+| Windows, `windows-2025` runner, MSYS2 UCRT64 | GCC 16.2.0 (Rev4) | CI _Test (windows-2025, …)_ both parts (export with UCRT64's `make`), _E2E (windows-2025)_, _App (windows-2025)_ | Green |
+| Windows, `windows-2025` runner | GCC 15.2.0 in `C:\mingw64` (the runner image's) | Found and probed _ready_ by discovery; nothing built with it | Discovery only |
+| Windows, `windows-2025` runner | Strawberry Perl's GCC 13.2.0 (`C:\Strawberry\c\bin`, cell W7's) | Found and probed _ready_ by discovery; nothing built with it | Discovery only |
+| Debian 12 and 13 containers, `BUILDING.md`'s steps | GCC 12 and GCC 14 | `building.yml` (M3-7), weekly; it has not run yet: GitHub dispatches only workflows on the default branch, so it first runs after the merge into `main` (§3.10 item 5) | Not run |
+
+Known gaps: the friendly g++ rules' fixtures are recorded from GCC 13 only;
+GCC 11's and 15's wording was checked against their message catalogues, not
+recorded ([07 §7.5.3](../spec/07-toolchain-build-run.md#753-diagnostics-capture-and-mapping)),
+and GCC 14's and 16's not at all, though Windows CI now runs GCC 16. The
+standard-name table (`crates/b2c-ir/src/std_names.rs`) is made from
+GCC 11 to 14 and checked against GCC 15 in CI; no job checks it against
+GCC 16, MSYS2's compiler. Linux CI has no GCC 16, and no CI job builds the
+golden examples with GCC 12 or 14.
+
+**(c) Docs and the getting-started guide** (`44a6dd2`, `f6ac6d1`): the
+README's status and _What works today (M3)_, the user guide's index and the
+getting-started guide describe M3's editor: the thirteen toolbox
+categories, toolbox search and Quick Insert with the one-liners it reads,
+the type picker, quick fixes, the friendly g++ messages and _Copy bug
+report_, Appearance and expert mode, the project settings page's five
+sections, program input and arguments (_End input_ included), and export;
+_What is not here yet_ lists what M3 leaves out. Each label was checked
+against the app's source. The developer guide's desktop architecture gains
+_What milestone M3 added_, and the app's code map its M3 folders. The
+references (blocks, diagnostics, `b2c`) were already current: the waves
+updated them, and `b2c generate --export` is in `cli.md`. `CONTRIBUTING.md`
+had nothing stale (14 crates, its checks).
+
+**(d) The usability protocol for M3** (`9cc1276`):
+[`m3-usability.md`](../manual-tests/m3-usability.md), in M2's form. Part A:
+each participant (first-time users with an introductory course behind
+them, at least three, both systems) builds two of the nine assignments new
+in M3 from an empty project, on a rotation whose first five sessions cover
+all nine, checked afterwards with `b2c run` on the golden data; Part B:
+nine short tasks for the tools M3 adds; and the exclusion review of M4 to
+M6 against the code at `1f2ba17`. No session has been run.
+
+**For the owner:**
+
+- the protocol's pass criteria (two thirds of Part A's attempts and of each
+  Part B task without help, every participant at least one assignment) are
+  a proposal: confirm or change them, and say whether the sessions gate
+  M3's exit, which names no sessions
+  ([10 §10.1](../spec/10-roadmap.md#m3-language-breadth-i)); the sessions
+  need participants;
+- the toolchain matrix's manual cells: run L1 (and any others) or record
+  them as deferred, as for M2;
+- the gaps of (b): whether to record the friendly rules' fixtures from
+  GCC 11, 14 and 16 and to check the standard-name table against GCC 16;
+- the roadmap's M3 list still names _Expression slots_ (typing into a
+  slot, _Expand_ and _Collapse_): they were not built in M3 (decision W4E-4
+  of [w4-editor-tools.md](m3-contracts/w4-editor-tools.md) left the slots
+  read-only until the expression-slot work), and no milestone holds them
+  yet;
+- the keyboard map `apps/desktop/src/editor/keyboard/help.ts`, which says
+  it is the whole map of the editor's keys, lists neither `Ctrl+F` nor
+  `Ctrl+Space`.
