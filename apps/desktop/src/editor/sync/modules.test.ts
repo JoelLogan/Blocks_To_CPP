@@ -61,6 +61,7 @@ function stubCore(): CoreWasm {
         : { ...previewFixture(), textHash: json },
     symbolsInScope: () => [],
     conversionTable: unused,
+    slotParse: unused,
     clipboardMake: unused,
     pastePrepare: unused,
   };

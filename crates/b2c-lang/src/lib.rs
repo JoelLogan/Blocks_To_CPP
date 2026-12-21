@@ -72,6 +72,7 @@ mod order;
 mod parser;
 mod query;
 mod scope;
+mod slot_messages;
 mod slots;
 mod typing;
 #[cfg(test)]
@@ -85,6 +86,7 @@ use b2c_ir::{BlockId, DiagSource, Diagnostic, Part, Severity, SymbolId, Type};
 use b2c_model::Document;
 
 pub use consts::{ConstValue, Constant, constant_value};
+pub use slot_messages::{SlotNode, SlotProblem, parse_slot};
 pub use slots::{Binder, BlockTyping, InputTyping, SlotFit, type_block};
 pub use typing::{Conversion, assignment, check_accepts, conversion};
 

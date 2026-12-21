@@ -18,6 +18,7 @@
 //! | [`conversion_table`] | `[{from, to, conversion}, …]`: the analyser's conversion rule for every pair of static types (06 §6.6) |
 //! | [`clipboard_make`] | `{ok, payload?, text?, diagnostics}`: the clipboard payload of copied blocks and their C++ (05 §5.12) |
 //! | [`paste_prepare`] | `{ok, blocks?, unresolved, diagnostics}`: a payload's blocks with fresh IDs and re-bound references |
+//! | [`slot_parse`] | `{ok: true, tree}` or `{ok: false, code, start, end, message}`: one expression slot parsed on its own, as the analysis parses it |
 //!
 //! Diagnostics, generated files, source maps and symbols keep the `b2c-ir`
 //! serde shapes, the same as `b2c check --format json`
@@ -74,6 +75,7 @@ pub mod options;
 pub mod scope;
 mod scope_index;
 mod session;
+mod slot;
 mod tree;
 mod wire;
 
@@ -94,6 +96,7 @@ pub use options::{IndentWidth, MAX_OPTIONS_BYTES, PreviewOptions};
 pub use scope::{ConversionRow, STATIC_TYPES};
 pub use scope_index::SCOPE_INDEX_VERSION;
 pub use session::{ClipboardMade, Pasted, Session};
+pub use slot::MAX_SLOT_REQUEST_BYTES;
 
 thread_local! {
     /// The session of this instance (WebAssembly has one thread; natively,
@@ -342,4 +345,32 @@ pub fn paste_prepare(
         }))
     };
     pasted().unwrap_or_else(|error| wire::error(&error))
+}
+
+/// Parses one expression slot on its own, without a document, with the
+/// analysis's parser and messages (docs/plans/m3-contracts/expr-slots.md
+/// §2.2; [`b2c_lang::parse_slot`]): what the editor's slot field asks on
+/// every keystroke, so a syntax error is underlined before the analysis has
+/// answered. It needs no session.
+///
+/// `request_json` is `{"tokens": [<token>, …], "names": [<name> | null, …],
+/// "draft": true | false}`: the slot's tokens as a project file stores them
+/// (05 §5.4), each `ref` token's display name in token order (`null` when
+/// the editor has none), for the messages, and whether the slot is a draft
+/// (absent: `false`). At most [`MAX_SLOT_REQUEST_BYTES`] bytes.
+///
+/// Returns `{"ok": true, "tree": <node>}`, where a node is `{"k", "op"?,
+/// "start", "end", "kids"?}`: its kind (`num`, `str`, `chr`, `bool`, `ref`,
+/// `call`, `unary`, `binary` or `cond`), a `unary` or `binary` node's
+/// operator in its C++ spelling, the token range it covers, and its
+/// operands (a call's arguments; the condition and both values of a
+/// `cond`). Or `{"ok": false, "code", "start", "end", "message"}`: the first
+/// problem, with the code, token range and message the analysis gives for
+/// the same tokens (`B2C-E0440` to `B2C-E0443`); a draft that parses is
+/// `B2C-E0441` over the whole slot. A request that is not of this form
+/// gives `{"error": {"kind": "invalidArguments", …}}`, which never repeats
+/// it.
+#[wasm_bindgen]
+pub fn slot_parse(request_json: &str) -> String {
+    slot::slot_parse(request_json).unwrap_or_else(|error| wire::error(&error))
 }

@@ -16,6 +16,7 @@ import type {
   LoadResult,
   PastePrepareResult,
   PreviewOptions,
+  SlotParse,
   UpdateResult,
 } from './api';
 import { CoreError, type CoreErrorKind, CoreTrap } from './errors';
@@ -250,6 +251,17 @@ export function createCore(glue: GlueFunctions, memory: CoreMemory | null = null
     },
     conversionTable: () =>
       list('conversionTable', () => glue.conversion_table()) as ConversionRow[],
+    slotParse: (request) => {
+      // Only the known keys cross, whatever else the object carries.
+      const requestJson = boundText(
+        JSON.stringify({
+          tokens: request.tokens,
+          names: request.names,
+          draft: request.draft === true,
+        }),
+      );
+      return object('slotParse', () => glue.slot_parse(requestJson)) as SlotParse;
+    },
     clipboardMake: (documentJson, blockIds, options, reuse = null) => {
       const bounded = boundText(documentJson);
       const idsJson = boundText(JSON.stringify(blockIds));

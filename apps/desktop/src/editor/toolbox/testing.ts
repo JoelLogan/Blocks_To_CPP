@@ -335,6 +335,7 @@ export function fakeCore(scopes: Readonly<Record<string, readonly SymbolInfo[]>>
     canonical: unused,
     update: unused,
     conversionTable: unused,
+    slotParse: unused,
     clipboardMake: unused,
     pastePrepare: unused,
     symbolsInScope: (blockId, input) => {

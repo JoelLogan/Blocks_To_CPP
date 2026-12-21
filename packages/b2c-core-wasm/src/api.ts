@@ -7,7 +7,7 @@
 
 import type { Diagnostic, GeneratedFile, Part, SymbolInfo } from '@blocks2cpp/ipc-types';
 
-import type { BdmBlock, BdmDocument, TypeJson } from './bdm';
+import type { BdmBlock, BdmDocument, TokenJson, TypeJson } from './bdm';
 
 /** What `CoreWasm.version()` reports. */
 export interface CoreVersion {
@@ -238,6 +238,56 @@ export type PastePrepareResult =
   | { ok: false; unresolved: UnresolvedRef[]; diagnostics: Diagnostic[] };
 
 /**
+ * What `CoreWasm.slotParse()` parses: one expression slot's tokens as a project file stores them
+ * (05 §5.4), the display name of each `ref` token in token order (`null` for a symbol the editor
+ * has no name for), which the messages quote, and whether the slot is a draft.
+ */
+export interface SlotParseRequest {
+  readonly tokens: readonly TokenJson[];
+  readonly names: readonly (string | null)[];
+  /** Absent: `false`. */
+  readonly draft?: boolean;
+}
+
+/**
+ * One node of a parsed slot (docs/plans/m3-contracts/expr-slots.md §2.2), with the token range it
+ * covers (`start` to `end`, exclusive; parentheses around it included).
+ */
+export interface SlotNode {
+  /**
+   * What it is: `num`, `str`, `chr`, `bool`, `ref`, `call` (its callee is the node's first token),
+   * `unary`, `binary` or `cond`. Later forms of 03 §3.4 add `index`, `member`, `method`, `cast`,
+   * `list` and `lib`.
+   */
+  readonly k: string;
+  /** The operator of a `unary` or `binary` node, in its C++ spelling (`!` for `not`, `&&` for `and`). */
+  readonly op?: string;
+  readonly start: number;
+  readonly end: number;
+  /**
+   * Its operands, absent when it has none: a call's arguments, the operand of a `unary`, the two
+   * of a `binary`, and the condition and both values of a `cond`. At most 65 nodes deep.
+   */
+  readonly kids?: readonly SlotNode[];
+}
+
+/**
+ * The result of `CoreWasm.slotParse()`: the slot's tree, or its first problem with the code, token
+ * range and message the analysis gives for the same tokens (`B2C-E0440` syntax, `B2C-E0441` a
+ * `text` token or a draft that parses, `B2C-E0442` too long, `B2C-E0443` too deep). An empty slot
+ * is `B2C-E0440` with an empty range.
+ */
+export type SlotParse =
+  | { readonly ok: true; readonly tree: SlotNode }
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly start: number;
+      readonly end: number;
+      readonly message: string;
+    };
+
+/**
  * One running instance of the compiler core. Every method is synchronous and never throws for a
  * problem in the project or a clipboard payload (those are diagnostics). It throws `CoreError`
  * when called with arguments the core refuses (for example invalid preview options or a paste
@@ -286,6 +336,14 @@ export interface CoreWasm {
    * order: M2's seven types and the library and user types of milestone M3.
    */
   conversionTable(): ConversionRow[];
+  /**
+   * Parses one expression slot on its own, without a document and without changing the kept
+   * analysis, with the analysis's parser and messages: what the slot field asks on every
+   * keystroke, so a syntax error shows before the preview has answered. Throws `CoreError`
+   * (`invalidArguments`) when a token is not one a project file accepts or `names` does not have
+   * one entry per `ref` token.
+   */
+  slotParse(request: SlotParseRequest): SlotParse;
   /**
    * Copies blocks of a document: `blockIds` in copy order (a listed block inside another listed
    * block is copied once, as part of it; a top-level block keeps its loose stack). `options` is

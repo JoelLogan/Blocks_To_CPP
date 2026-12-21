@@ -126,6 +126,7 @@ export function liveCore(host: CoreHost): CoreWasm {
     update: (documentJson, options) => running().update(documentJson, options),
     symbolsInScope: (blockId, input) => running().symbolsInScope(blockId, input),
     conversionTable: () => running().conversionTable(),
+    slotParse: (request) => running().slotParse(request),
     clipboardMake: (documentJson, blockIds, options, reuse) =>
       running().clipboardMake(documentJson, blockIds, options, reuse),
     pastePrepare: (clipboardText, documentJson, target, seedHex, visible) =>

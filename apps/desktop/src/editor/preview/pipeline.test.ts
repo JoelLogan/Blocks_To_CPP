@@ -81,6 +81,7 @@ function stubCore(overrides: Partial<CoreWasm> = {}): CoreWasm {
     update: (json: string): UpdateResult => updateFixture(json),
     symbolsInScope: () => [],
     conversionTable: unused,
+    slotParse: unused,
     clipboardMake: unused,
     pastePrepare: unused,
     ...overrides,

@@ -17,7 +17,8 @@ use super::{FuncSig, Lowerer, ParamSig, field};
 use crate::access;
 use crate::codes;
 use crate::messages::{a_type, quoted, shown};
-use crate::parser::{self, ParseError, ParseErrorKind, Syntax, SyntaxKind};
+use crate::parser::{self, ParseError, Syntax, SyntaxKind};
+use crate::slot_messages;
 use crate::slots::BlockTyping;
 use crate::typing::{
     OpClass, arithmetic_result, conditional_result, joins_text, op_class, op_symbol, op_verb,
@@ -821,93 +822,8 @@ impl Lowerer<'_> {
         }
     }
 
-    /// Describes a token for a message.
-    fn describe(&self, token: Option<&Token>) -> String {
-        match token {
-            Some(Token::Num(text) | Token::Op(text) | Token::Kw(text) | Token::Text(text)) => {
-                format!("`{}`", shown(text))
-            }
-            Some(Token::Str(text)) => format!("the text \"{}\"", shown(text)),
-            Some(Token::Chr(text)) => format!("the character '{}'", shown(text)),
-            Some(Token::Ref(sym)) => self.name_of(sym),
-            None => String::from("the end"),
-        }
-    }
-
     fn report_parse_error(&mut self, error: &ParseError, ctx: &Slot<'_>) {
-        use ParseErrorKind as K;
-        let token = self.describe(ctx.tokens.get(error.start));
-        let (code, message) = match error.kind {
-            K::TooManyTokens => (
-                codes::SLOT_TOO_LONG,
-                format!(
-                    "This expression is too long ({} parts; the limit is {}). Split it up using variables.",
-                    ctx.tokens.len(),
-                    b2c_model::limits::MAX_EXPR_TOKENS
-                ),
-            ),
-            K::TooDeep => (
-                codes::SLOT_TOO_DEEP,
-                format!(
-                    "This expression is too complex: it has more than {} levels of operators, brackets or \
-                     calls inside each other (in a chain such as a + b + c, each operator counts as a level). \
-                     Split it up using variables.",
-                    b2c_model::limits::MAX_EXPR_DEPTH
-                ),
-            ),
-            K::Draft => (
-                codes::SLOT_DRAFT,
-                String::from("This expression isn't finished yet. Complete it, or remove it."),
-            ),
-            K::TextToken => (
-                codes::SLOT_DRAFT,
-                format!(
-                    "{token} isn't understood here. Use a variable or function that exists, put text in quotes, \
-                     or finish typing the expression."
-                ),
-            ),
-            K::Incomplete => (
-                codes::SLOT_SYNTAX,
-                format!("This expression is incomplete: something is missing after {token}."),
-            ),
-            K::ExpectedValue => (codes::SLOT_SYNTAX, format!("A value is missing before {token}.")),
-            K::MissingOperator => (
-                codes::SLOT_SYNTAX,
-                format!("{token} can't follow the value before it. Is an operator such as + or == missing?"),
-            ),
-            K::UnclosedParen => (
-                codes::SLOT_SYNTAX,
-                String::from("This `(` is never closed. Add a matching `)`."),
-            ),
-            K::UnmatchedClose => (codes::SLOT_SYNTAX, String::from("This `)` has no matching `(`.")),
-            K::MissingColon => (
-                codes::SLOT_SYNTAX,
-                String::from(
-                    "This `?` needs a matching `:`, as in: condition ? value if true : value if false.",
-                ),
-            ),
-            K::StrayColon => (codes::SLOT_SYNTAX, String::from("This `:` has no matching `?`.")),
-            K::StrayComma => (
-                codes::SLOT_SYNTAX,
-                String::from("A `,` can only separate the values given to a function, as in f(a, b)."),
-            ),
-            K::NotCallable => (
-                codes::SLOT_SYNTAX,
-                String::from(
-                    "Only functions can be called with ( ). Is an operator missing before this `(`?",
-                ),
-            ),
-            K::UnsupportedOp => (
-                codes::SLOT_SYNTAX,
-                unsupported_op_message(ctx.tokens.get(error.start)),
-            ),
-            K::UnsupportedKeyword => (
-                codes::SLOT_SYNTAX,
-                format!(
-                    "{token} can't be used in an expression; the only keywords allowed are `true` and `false`."
-                ),
-            ),
-        };
+        let (code, message) = slot_messages::parse_error_message(error, ctx.tokens, &|sym| self.name_of(sym));
         let location = self.slot_origin(ctx, error.start, error.end).location();
         self.diags.error(code, location, message);
     }
@@ -1250,31 +1166,6 @@ pub(super) fn is_number_or_bool(ty: &Type, facts: &dyn b2c_ir::types::TypeFacts)
 }
 
 /// A specific message for an operator that slots do not accept.
-fn unsupported_op_message(token: Option<&Token>) -> String {
-    let op = match token {
-        Some(Token::Op(op)) => op.as_str(),
-        _ => "",
-    };
-    let shown_op = format!("`{}`", shown(op));
-    match op {
-        "=" => String::from(
-            "`=` changes a variable, which an expression can't do. Use a 'set' block to change a variable, or \
-             `==` to compare.",
-        ),
-        "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=" | "++" | "--" => format!(
-            "{shown_op} changes a variable, which an expression can't do. Use a 'change' block instead."
-        ),
-        "<<" | ">>" | "&" | "|" | "^" | "~" => {
-            format!("The bit operator {shown_op} can't be used in expressions yet.")
-        }
-        ";" | "{" | "}" => {
-            format!("{shown_op} can't be used in an expression: an expression is a single value.")
-        }
-        "[" | "]" | "." | "->" | "::" => format!("{shown_op} can't be used in expressions yet."),
-        _ => format!("{shown_op} isn't an operator that can be used here."),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1317,17 +1208,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn unsupported_operators() {
-        let msg = |op: &str| unsupported_op_message(Some(&Token::Op(op.to_owned())));
-        assert!(msg("=").contains("'set' block"));
-        assert!(msg("++").contains("'change' block"));
-        assert!(msg("<<").contains("bit operator"));
-        assert!(msg(";").contains("single value"));
-        assert!(msg(".").contains("yet"));
-        assert!(msg("@").contains("isn't an operator"));
-        assert!(unsupported_op_message(None).contains("isn't an operator"));
     }
 }

@@ -39,6 +39,11 @@ export interface Glue {
     options_json: string,
     reuse_json?: string | null,
   ): string;
+  /**
+   * `b2c_core_wasm::slot_parse`: one expression slot parsed on its own (no session), as the
+   * analysis parses it (docs/plans/m3-contracts/expr-slots.md §2.2).
+   */
+  slot_parse(request_json: string): string;
   /** `b2c_core_wasm::paste_prepare`. */
   paste_prepare(
     clipboard_text: string,

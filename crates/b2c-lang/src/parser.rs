@@ -141,7 +141,7 @@ pub(crate) enum ParseErrorKind {
     /// Nested more than [`MAX_EXPR_DEPTH`] levels, or more than
     /// [`MAX_EXPR_DEPTH`] levels of operators and calls.
     TooDeep,
-    /// The slot is marked as an unfinished draft.
+    /// The slot is marked as an unfinished draft, and parses.
     Draft,
     /// The slot holds unparsed text.
     TextToken,
@@ -181,7 +181,10 @@ pub(crate) struct ParseError {
 }
 
 /// Parses a slot's tokens. An empty list is [`ParseErrorKind::Incomplete`]
-/// with an empty range (callers report empty slots as missing values).
+/// with an empty range (callers report empty slots as missing values). A
+/// `text` token is [`ParseErrorKind::TextToken`] before anything else; a
+/// draft is parsed like any slot, and is [`ParseErrorKind::Draft`] over the
+/// whole slot only when it parses.
 pub(crate) fn parse(tokens: &[Token], draft: bool) -> Result<Syntax<'_>, ParseError> {
     let whole = |kind| ParseError {
         kind,
@@ -201,13 +204,15 @@ pub(crate) fn parse(tokens: &[Token], draft: bool) -> Result<Syntax<'_>, ParseEr
             end: i + 1,
         });
     }
-    if draft {
-        return Err(whole(ParseErrorKind::Draft));
-    }
     let mut parser = Parser { tokens, pos: 0 };
     let expr = parser.expr(0)?;
     if parser.pos < tokens.len() {
         return Err(parser.unexpected(Expected::End));
+    }
+    // A draft is parsed too (expr-slots.md, decision EXP-3): its first
+    // problem is reported as it is, and a draft that parses is unfinished.
+    if draft {
+        return Err(whole(ParseErrorKind::Draft));
     }
     Ok(expr)
 }
@@ -668,10 +673,16 @@ mod tests {
             parse(&tokens, false).map_err(|e| (e.kind, e.start, e.end)),
             Err((ParseErrorKind::TextToken, 2, 3))
         );
+        // A draft is parsed: its first problem, or unfinished when it parses.
         let tokens = toks("a +");
         assert_eq!(
             parse(&tokens, true).map_err(|e| (e.kind, e.start, e.end)),
-            Err((ParseErrorKind::Draft, 0, 2))
+            Err((ParseErrorKind::Incomplete, 1, 2))
+        );
+        let tokens = toks("a + 1");
+        assert_eq!(
+            parse(&tokens, true).map_err(|e| (e.kind, e.start, e.end)),
+            Err((ParseErrorKind::Draft, 0, 3))
         );
         let tokens = toks("a");
         assert!(parse(&tokens, true).is_err());

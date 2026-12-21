@@ -19,6 +19,7 @@ function fakeGlue(overrides: Partial<GlueFunctions> = {}): GlueFunctions {
     conversion_table: vi.fn(() => '[{"from":"int","to":"double","conversion":"widening"}]'),
     clipboard_make: vi.fn(() => '{"ok":true,"payload":"{}","diagnostics":[]}'),
     paste_prepare: vi.fn(() => '{"ok":false,"unresolved":[],"diagnostics":[]}'),
+    slot_parse: vi.fn(() => '{"ok":true,"tree":{"k":"num","start":0,"end":1}}'),
     ...overrides,
   };
 }
@@ -219,6 +220,29 @@ describe('createCore', () => {
     core.pastePrepare('payload', 'doc', target, 'ab'.repeat(32), visible);
     expect(vi.mocked(glue.paste_prepare).mock.lastCall?.[4]).toBe(
       JSON.stringify({ contentHash: 'cd'.repeat(32), symbols: [symbol] }),
+    );
+  });
+
+  it('passes only the known keys of a slot to parse', () => {
+    const glue = fakeGlue();
+    const { core } = createCore(glue);
+    const request = { tokens: [{ ref: 'sym_a' }, { op: '+' }], names: ['a'], extra: 1 };
+    expect(core.slotParse(request)).toEqual({ ok: true, tree: { k: 'num', start: 0, end: 1 } });
+    expect(glue.slot_parse).toHaveBeenLastCalledWith(
+      '{"tokens":[{"ref":"sym_a"},{"op":"+"}],"names":["a"],"draft":false}',
+    );
+    core.slotParse({ tokens: [], names: [], draft: true });
+    expect(glue.slot_parse).toHaveBeenLastCalledWith('{"tokens":[],"names":[],"draft":true}');
+    const refusing = createCore(
+      fakeGlue({
+        slot_parse: () => '{"error":{"kind":"invalidArguments","message":"the slot should be"}}',
+      }),
+    ).core;
+    expect(() => refusing.slotParse({ tokens: [], names: [] })).toThrow(
+      expect.objectContaining({
+        kind: 'invalidArguments',
+        message: 'slotParse: the slot should be',
+      }) as Error,
     );
   });
 
