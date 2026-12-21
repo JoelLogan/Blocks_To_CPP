@@ -106,6 +106,8 @@ cargo clippy --locked --all-targets --target x86_64-pc-windows-gnu -- -D warning
 cargo clippy --locked -p blocks2cpp-desktop --all-targets -- -D warnings
 cargo clippy --locked -p blocks2cpp-desktop --all-targets --features e2e-hooks -- -D warnings
 cargo test --locked                          # unit, property and g++-backed tests
+B2C_FRIENDLY_FIXTURES=check cargo test --locked -p b2c-build --lib friendly_fixtures   # the friendly g++ messages' recordings, from the g++ on PATH
+python3 tools/gen-std-names.py --check --print --compiler g++   # the standard-name table against the g++ on PATH (CI: GCC 15 and MSYS2's)
 cargo test --locked -p blocks2cpp-desktop
 cargo test --locked -p blocks2cpp-desktop --features e2e-hooks
 cargo check --locked --manifest-path fuzz/Cargo.toml

@@ -476,8 +476,8 @@ settings**, never in projects:
    chains (`In file included from…`) and template-instantiation notes become
    `related` locations.
 3. Apply the **friendly message catalog**: rules keyed by GCC option and/or
-   anchored message patterns, with tests against recorded fixtures from GCC
-   11, 13 and 15. For example:
+   anchored message patterns, with tests against fixtures recorded from each
+   supported GCC. For example:
    * `no match for 'operator<<'` → *"Can't print a value of type `Point`.
      Tick **printable** on the struct, or print its fields."*
    * `undefined reference to 'foo(int)'` (linker) → *"`foo` is declared but
@@ -500,9 +500,14 @@ settings**, never in projects:
    `-Wsign-conversion`, `-Wsign-compare`, `-Wshadow`, `-Wunused-variable`,
    `-Wunused-but-set-variable`, `-Wmaybe-uninitialized`, `-Wuninitialized`,
    `-Wdiv-by-zero`, `-Woverflow`, `-Wdouble-promotion`,
-   `-Wimplicit-fallthrough` and `-Wnull-dereference`. Their fixtures are
-   recorded from GCC 13; GCC 11's and 15's wording was checked against
-   their message catalogues, not recorded.
+   `-Wimplicit-fallthrough` and `-Wnull-dereference` (which g++ names
+   `-Wimplicit-fallthrough=`, as an option with a level). Their fixtures
+   are recorded from each GCC as a build reports the messages (b2c-build's
+   `friendly_fixtures` test: one program per rule, built with the *strict*
+   warnings in the compiler's environment), one file per GCC major version
+   and system; CI records them again with every GCC it has (11 to 15 on
+   Linux, MSYS2's on Windows) and fails when they differ from the committed
+   file.
 4. **Several units** (M3, wave W3). Every unit that includes a header
    reports that header's messages: a message several units report at one
    place, with the same code, severity and text, is kept once, with the
