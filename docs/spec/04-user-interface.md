@@ -173,7 +173,11 @@
   ([06 §6.14.12](06-compiler-pipeline.md#61412-turning-textbook-style-on-and-off-export)).
   The note under it says that a struct, enum or namespace named like a part
   of `std` then shows a problem until it is renamed, and that turning the
-  switch off removes those problems.
+  switch off removes those problems. A *Blocks* section after it has the
+  project's *Show advanced blocks* switch (`options.showAdvanced`, §4.2),
+  applied with the other settings as one edit; its note says that the
+  toolbox then shows the advanced blocks whenever the project is open, on
+  any computer, and also when the Settings page's setting is on.
 
 ## 4.2 Toolbox
 
@@ -233,7 +237,8 @@
 * **Beginner / Advanced.** Advanced categories and rarely used blocks are
   hidden until *Show advanced blocks* is on: the machine setting on the
   Settings page (§4.12) or the project's `options.showAdvanced`
-  ([05 §5.3](05-project-format.md#53-top-level-structure)) turns it on. The
+  ([05 §5.3](05-project-format.md#53-top-level-structure)), the project
+  settings page's *Blocks* switch (§4.1), turns it on. The
   gating service that decides this also hides what the project's C++
   standard or the selected toolchain cannot compile: a category, block,
   dropdown option or type whose catalog `requires` names a newer standard,
@@ -811,8 +816,9 @@ stored in a project.
   computer is set, and changing when it does), *Light* or *Dark* (§4.8).
 * **Blocks:** the *Expert mode* switch, *Block labels* (*Friendly* or *C++*,
   [03 §3.5.2](03-block-language.md#352-friendly-and-c-display-modes)) and
-  *Show advanced blocks* (§4.2). Blocks already in a project stay as they
-  are.
+  *Show advanced blocks* (§4.2; a project can also ask for the advanced
+  blocks on its project settings page, §4.1). Blocks already in a project
+  stay as they are.
 * **Code style:** the indent width of the generated C++, 2 or 4 spaces (§4.3).
 * **Run on errors:** *Disable Run* or *Show problems* (§4.4).
 * **Where programs run** (M3): *In the console* or *In a separate terminal

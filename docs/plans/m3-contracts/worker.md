@@ -541,6 +541,15 @@ The pipeline (`preview/pipeline.ts`):
 | `webview.preview-1000.main-p95` (new) | Per edit, the sum of the main-thread phases (`read`, `receive`, `commit`, `publish`) | no | none |
 | `webview.copy-1000.max-task`, `webview.paste-1000.max-task`, `webview.duplicate-1000.max-task` (new) | The longest main-thread task of one copy, paste or duplicate of a 20-block stack at 1,000 blocks, with and without a matching applied preview | no | N12: within 100 ms |
 
+**Reworked to the contract on 2026-12-21 (R12, `884f4ea`).** The clipboard
+benchmarks measured only the case with a matching applied preview; the case
+without one is measured too, as `webview.copy-1000.unmatched.max-task`,
+`webview.paste-1000.unmatched.max-task` and
+`webview.duplicate-1000.unmatched.max-task` (the table names no metric of
+its own for it): before each action the preview's answers are held (the
+end-to-end hook `holdPreviewAnswers`) and the project is renamed, so the core
+analyses the renamed document once. Reported against N12, not gated.
+
 M3-9 gates the small-program budgets on the guessing game's metrics
 (`webview.guessing-game.edit.max-task`, `webview.guessing-game.select.max-task`).
 The W5 pull request runs the A/B job, and no gated metric may regress. Its

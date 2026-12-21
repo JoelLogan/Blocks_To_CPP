@@ -86,7 +86,7 @@
 | **Frontend components** | Vitest + Testing Library + axe-core | Panels, dialogs, custom Blockly fields. Automated accessibility checks. |
 | **Desktop E2E** | selenium-webdriver + Vitest + `tauri-driver` (Windows + Linux) | Create project, Quick Insert, build, run with input, stop; open an untrusted project → Restricted Mode; trust flow; save/reload; crash recovery |
 | **Visual diff** | WebDriver screenshots + pixelmatch | The canvas with a known project on both systems |
-| **Chrome visual diff** | WebDriver screenshots + pixelmatch | In the smallest window (800×560): the whole window, the open main menu over the editor, the toolbar's Debug/Release drop-down closed and hovered, the toolbox after each category, the console after two runs (scrolled up, and at the bottom panel's tallest); light on both systems, dark on Linux (Windows dark with the Appearance setting, M3) |
+| **Chrome visual diff** | WebDriver screenshots + pixelmatch | In the smallest window (800×560): the whole window, the open main menu over the editor, the toolbar's Debug/Release drop-down closed and hovered, the toolbox after each category, the console after two runs (scrolled up, and at the bottom panel's tallest); light and dark on both systems (Windows dark with the Appearance setting) |
 | **Security regression** | Custom harness | `tests/security/projects/*.b2c` with asserted outcomes ([08 §8.12](08-security.md#812-threat-summary)) |
 | **Performance** | `criterion` + scripted workspace benchmarks | Codegen p95 at 1k blocks, edits and selections at 1k blocks, drag frame time at 5k blocks, cold start; typed drags and the keyboard mover's listing at 1k blocks and the longest main-thread task of every E2E flow (reported). More than 10% regression fails CI on the nightly benchmark job and on a pull request's A/B job. |
 | **Manual** | Per milestone | Screen readers (NVDA on Windows, Orca on Linux), high-contrast themes, real-world toolchain matrix (WinLibs, TDM, Scoop, Strawberry, distro GCCs), and sessions with first-time users where an exit criterion needs them; protocols and results in [`docs/manual-tests/`](../manual-tests/README.md) |
@@ -322,9 +322,13 @@ Details of each level as M2 sets them up:
   update that shifts every colour by more than about 3 levels fails every
   scene and needs new baselines; the measured runs had no WebView2 or font
   update. The chrome's
-  scenes (the table's row) are taken in one launch per theme, light and, on
-  Linux, dark (`GTK_THEME=Adwaita:dark`), each cut out of a screenshot of
-  the window and compared the same way. The whole-window scenes have the
+  scenes (the table's row) are taken in one launch per theme, light and
+  dark, each cut out of a screenshot of the window and compared the same
+  way. On Linux the dark launch sets `GTK_THEME=Adwaita:dark`; WebView2
+  follows Windows' own setting, which a runner cannot change for one app,
+  so on Windows the dark launch starts with the Appearance setting *Dark*
+  (`appearance.theme` in the test profile's `settings.json`,
+  [05 §5.9](05-project-format.md#59-machine-local-data)). The whole-window scenes have the
   *Program* category chosen. Before each one the pointer is parked (or rests
   on the drop-down it hovers), nothing has the focus, the caret and
   WebKitGTK's overlay scroll bars are hidden, the fonts have loaded, no
@@ -467,19 +471,22 @@ Details of each level as M2 sets them up:
     (`webview.declare-variable.toolbox-refresh`, on the guessing game and at
     1,000 blocks, with `webview.declare-variable.max-task`), to be gated
     once each has 5 baselines.
-  * Copy, paste and duplicate have three reported benchmarks at 1,000
+  * Copy, paste and duplicate have six reported benchmarks at 1,000
     blocks, with the preview worker on (ADR-0016). The core's main-thread
     instance cuts a copy's C++ from the applied preview and binds a paste
     against the scope index's answer at its target when they are of the
     document copied from or pasted into, and otherwise analyses that
     document once and keeps the analysis. The metrics are the longest
     main-thread task of `Ctrl+C`, `Ctrl+V` and `Ctrl+D` on a 20-block stack
-    at the end of `main`, C++ panel folded, until the page settles
-    (`webview.copy-1000.max-task`, `webview.paste-1000.max-task` and
-    `webview.duplicate-1000.max-task`, against N12's 100 ms, not gated). A
-    paste or a duplicate includes Blockly's re-rendering of `main`'s
-    statement list, which keeps both over 100 ms until Blockly's render
-    management is patched
+    at the end of `main`, C++ panel folded, until the page settles, with
+    the document's preview applied (`webview.copy-1000.max-task`,
+    `webview.paste-1000.max-task` and `webview.duplicate-1000.max-task`)
+    and without a matching one, right after a rename whose preview's
+    answer is held back (the same names with `.unmatched` before
+    `.max-task`); all against N12's 100 ms, not gated. A paste or a
+    duplicate includes Blockly's re-rendering of `main`'s statement list,
+    which keeps both over 100 ms until Blockly's render management is
+    patched
     ([10 §10.1](10-roadmap.md#101-milestones), M3).
   * M2 gates regressions. Absolute interaction budgets on small programs are
     reported in M2 and gated from M3 once the toolbox refreshes per section.

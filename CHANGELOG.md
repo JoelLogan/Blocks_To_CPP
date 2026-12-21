@@ -696,6 +696,19 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
 - The output flood flow checks the "… N lines skipped" marker on Windows too
   (RD-15), and a backend test floods a console that never acknowledges
   through each system's pseudo-terminal, ConPTY on Windows.
+- The project settings page has a _Blocks_ section with the project's own
+  _Show advanced blocks_ switch (`options.showAdvanced`), saved with the
+  page's other settings: the toolbox shows the advanced blocks whenever that
+  project is open, whatever the machine setting.
+- The visual diff takes the chrome's dark scenes on Windows too, with the
+  Appearance setting _Dark_; their baselines come from CI.
+- Reported benchmarks `webview.copy-1000.unmatched.max-task`,
+  `webview.paste-1000.unmatched.max-task` and
+  `webview.duplicate-1000.unmatched.max-task`: copy, paste and duplicate
+  right after a rename whose preview has not been applied, so the compiler
+  core analyses the document once; locally about 10 to 75 ms more than with
+  the preview applied. The end-to-end hook `holdPreviewAnswers` holds the
+  preview's answers for them.
 
 ### Changed
 

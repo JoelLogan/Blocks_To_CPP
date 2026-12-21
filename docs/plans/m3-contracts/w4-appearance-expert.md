@@ -424,6 +424,13 @@ the tests.
 *Done on 2026-12-20* (`34c0644`): every section above but 09 §9.2, since
 the visual diff has no Windows dark scenes yet. The project settings page
 has no control for `options.showAdvanced` (W4A-2), which the editor reads.
+**Reworked to the contract on 2026-12-21 (R12, `7d71c2c`, `699c09e`).**
+The project settings page has a *Blocks* section with the project's *Show
+advanced blocks* switch (`options.showAdvanced`, W4A-2), applied with the
+page's other settings as one edit, and 04 §4.1, §4.2 and §4.12 say so; the
+visual diff takes the dark scenes on Windows too, with `appearance.theme`
+set to `dark` in the profile (§7), and 09 §9.2 says so. Their Windows
+baselines come from a CI run's candidates.
 
 ## 9. Decisions for the owner
 

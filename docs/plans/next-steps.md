@@ -714,6 +714,41 @@ agent and a review):
      The owner decided on 2026-12-20 that the three benchmarks stay
      reported, not gated, and that a paste and a duplicate stay over N12
      because of Blockly's re-rendering, left to the render patch (M3-2).
+   - **R12, three gaps of the built product** (found by item 6's spec
+     work, 2026-12-20; the owner's rule: no deviations from the contract,
+     each gap built now):
+     - the project's _Show advanced blocks_ on the project settings page
+       (W4A-2): only the file could set `options.showAdvanced`, though the
+       editor reads it. _Done on 2026-12-21_ (`7d71c2c`): a _Blocks_
+       section after _Language_ with the switch and its note, applied with
+       the page's other settings as one edit (no undo step, as for them),
+       discarded by _Cancel_; component tests with axe, and a step of the
+       `project-name` flow (ticked and saved, the toolbox offers
+       `program.check`).
+     - the visual diff's dark scenes on Windows
+       (w4-appearance-expert.md §7, 09 §9.2). _Done on 2026-12-21_
+       (`699c09e`): the Windows dark launch starts with the Appearance
+       setting _Dark_ in the test profile's `settings.json`, Linux keeps
+       `GTK_THEME`; on Linux the setting gave the same pixels as
+       `GTK_THEME` for all 21 dark scenes. The 21 Windows dark scenes have
+       no baselines yet: they pass with a warning, and their candidates in
+       the `visual-candidates-windows` artifact of a CI run are to be
+       reviewed and committed under `baselines/windows/`.
+     - the clipboard benchmarks without a matching applied preview
+       (worker.md §9), and their texts, which still said that every action
+       analyses the document (false since R11). _Done on 2026-12-21_
+       (`884f4ea`): `webview.copy-1000.unmatched.max-task`,
+       `webview.paste-1000.unmatched.max-task` and
+       `webview.duplicate-1000.unmatched.max-task` (worker.md §9 names no
+       metric of its own for this case): the preview's answers are held
+       (the end-to-end hook `holdPreviewAnswers`) and the project renamed
+       before each action, so the core analyses the renamed document once.
+       Reported, not gated. This container, medians of 10 in two runs, with
+       a matching preview: copy 28 and 30 ms, paste 995.5 and 1,050 ms,
+       duplicate 1,051 and 1,062.5 ms; without one: copy 40 and 40 ms,
+       paste 1,031.5 and 1,123 ms, duplicate 1,096.5 and 1,111 ms: the
+       analysis adds 10–12 ms to a copy and 36–73 ms to a paste or a
+       duplicate, whose longest task stays Blockly's re-rendering of `main`.
 
 4. **A saving pass on the WebAssembly core** (owner decision of
    2026-11-24, with the budget raised to 2,100,000 bytes): measure what
@@ -759,10 +794,11 @@ agent and a review):
    run options and the runtime items as built, with R1 to R11. Not changed,
    because what they describe is not built: 08 §8.13's nightly security
    case for the worker (item 5; since built, `c8083f0`) and 09 §9.2's
-   Windows dark scenes. For the owner: `tests/consistency.rs` did not check
-   `WORKER_CSP` against 08 §8.8 (worker.md §8; it does since `90e0598`),
-   and the project settings page has no control for the project's
-   `options.showAdvanced`, which the editor reads (W4A-2).
+   Windows dark scenes (since built as R12, `699c09e`). For the owner:
+   `tests/consistency.rs` did not check `WORKER_CSP` against 08 §8.8
+   (worker.md §8; it does since `90e0598`), and the project settings page
+   had no control for the project's `options.showAdvanced`, which the
+   editor reads (W4A-2; built as R12, `7d71c2c`).
 7. **W6, the close-out** (§3.4).
 
 **For the owner:** W4A-4 (the title bar) and W4A-5 (the _View_ menu) from
