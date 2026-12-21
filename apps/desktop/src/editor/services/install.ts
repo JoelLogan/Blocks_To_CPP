@@ -9,6 +9,7 @@ import {
   type EditorServices,
   exprShadowState,
   type InputShadowFactory,
+  type SlotServices,
   configureMutators,
   installIdGenerator,
   newId,
@@ -86,6 +87,8 @@ export interface EditorServiceSet {
   readonly symbols: SymbolProvider;
   readonly types: TypeOracle;
   readonly dialogs: FieldDialogService;
+  /** What the expression-slot editor asks (./slots.ts); without it, it lexes and colours only. */
+  readonly slots?: SlotServices;
 }
 
 /**
@@ -98,6 +101,7 @@ export function installEditorServices(services: EditorServiceSet): () => void {
     symbols: services.symbols,
     types: services.types,
     dialogs: services.dialogs,
+    ...(services.slots === undefined ? {} : { slots: services.slots }),
   };
   setEditorServices(installed);
   configureMutators({

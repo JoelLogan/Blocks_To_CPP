@@ -5,14 +5,17 @@
 import * as Blockly from 'blockly/core';
 
 import { B2C_CSS_CLASS } from '../blocks/css';
+import type { SlotProblem } from '../fields/expr';
 import { B2cSymbolRefField } from '../fields/symbol-ref';
 import { B2cTypeField } from '../fields/type';
 import type { TokenJson, TypeClass } from '../generated/catalog';
-import { renderTokens, isTokenRange, type ExprShadowBlock } from './register';
+import { liveSlotValue } from './live';
+import { isTokenRange, renderTokens, type ExprShadowBlock } from './render';
 import {
   MAX_EXPR_TOKENS,
   copyTokens,
   isTokenJson,
+  isTokenList,
   makeToken,
   tokenParts,
   tokensEqual,
@@ -25,6 +28,23 @@ import {
   type ExprShadowValue,
   type TokenRange,
 } from './types';
+
+const TYPE_CLASSES: readonly TypeClass[] = ['any', 'number', 'integer', 'bool', 'text'];
+
+/** Whether `value` is expression shadow extra state. */
+export function isExprShadowExtra(value: unknown): value is ExprShadowExtra {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const { check, absent, draft, tokens } = value as Partial<Record<keyof ExprShadowExtra, unknown>>;
+  return (
+    typeof check === 'string' &&
+    TYPE_CLASSES.includes(check as TypeClass) &&
+    typeof absent === 'boolean' &&
+    typeof draft === 'boolean' &&
+    isTokenList(tokens)
+  );
+}
 
 /** Tokens that cannot be shown as a shadow: too many, or not tokens a project file accepts. */
 export class ExprShadowError extends Error {
@@ -132,14 +152,27 @@ export function readExprShadow(block: Blockly.Block): ExprShadowValue | null {
     return null;
   }
   const extra = shadow.b2cExpr;
-  if (block.type === EXPR_SHADOW_TYPE.tokens) {
-    return { tokens: copyTokens(extra.tokens), draft: extra.draft, absent: extra.absent };
+  const saved: ExprShadowValue =
+    block.type === EXPR_SHADOW_TYPE.tokens
+      ? { tokens: copyTokens(extra.tokens), draft: extra.draft, absent: extra.absent }
+      : (() => {
+          const tokens = currentTokens(shadow) ?? copyTokens(extra.tokens);
+          return {
+            tokens,
+            draft: false,
+            absent: extra.absent && tokensEqual(tokens, extra.tokens),
+          };
+        })();
+  const live = liveSlotValue(block);
+  if (live === undefined) {
+    return saved;
   }
-  const tokens = currentTokens(shadow) ?? copyTokens(extra.tokens);
+  // The expression editor is open on the slot: what is typed so far.
+  const unchanged = live.draft === saved.draft && tokensEqual(live.tokens, saved.tokens);
   return {
-    tokens,
-    draft: false,
-    absent: extra.absent && tokensEqual(tokens, extra.tokens),
+    tokens: copyTokens(live.tokens),
+    draft: live.draft,
+    absent: saved.absent && unchanged,
   };
 }
 
@@ -166,6 +199,38 @@ export function setTokenHighlight(block: Blockly.Block, range: TokenRange | null
       block.addClass(B2C_CSS_CLASS.tokenHighlight);
     }
   }
+}
+
+/**
+ * Sets the problems the analysis reports at an expression shadow's tokens (each with its token
+ * range, code, message and severity), or clears them with an empty list: the several-token shadow
+ * underlines each range with a wavy line, and every shadow's tooltip lists the messages
+ * (docs/plans/m3-contracts/expr-slots.md §2.2). They replace what the core's `slot_parse` said
+ * about the tokens an edit committed. Ranges outside the expression are left out. Does nothing for
+ * other blocks.
+ */
+export function setSlotProblems(block: Blockly.Block, problems: readonly SlotProblem[]): void {
+  const shadow = shadowOf(block);
+  if (shadow === null) {
+    return;
+  }
+  const length = block.type === EXPR_SHADOW_TYPE.tokens ? shadow.b2cExpr.tokens.length : 1;
+  shadow.b2cProblems = Object.freeze(
+    problems
+      .filter((problem) => isTokenRange(problem, length))
+      .map((problem) => Object.freeze({ ...problem })),
+  );
+  shadow.b2cParseProblem = null;
+  renderTokens(shadow);
+}
+
+/** The problems an expression shadow shows now (see {@link setSlotProblems}), or none. */
+export function getSlotProblems(block: Blockly.Block): readonly SlotProblem[] {
+  const shadow = shadowOf(block);
+  if (shadow === null) {
+    return [];
+  }
+  return shadow.b2cParseProblem === null ? shadow.b2cProblems : [shadow.b2cParseProblem];
 }
 
 /** The token range marked on a shadow, or null. */

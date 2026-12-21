@@ -6,8 +6,11 @@ import {
   B2C_CSS_CLASS,
   B2cSymbolRefField,
   EXPR_SHADOW_TYPE,
+  EXPR_TEXT_FIELD,
   b2cLightTheme,
   ExprShadowError,
+  TYPE_EXPRESSION_LABEL,
+  TYPE_EXPRESSION_VALUE,
   ZELOS_OUTPUT_SHAPE,
   catalogBlock,
   exprShadowState,
@@ -21,7 +24,7 @@ import {
   type TokenJson,
   type TypeClass,
 } from '../src';
-import { MAX_TOOLTIP_CHARS } from '../src/shadows/register';
+import { MAX_TOOLTIP_CHARS } from '../src/shadows/render';
 import { fakeSymbols, headlessWorkspace, renderedWorkspace, setUpBlocks, symbol } from './helpers';
 
 beforeEach(() => {
@@ -273,7 +276,11 @@ describe('shadows in a workspace', () => {
       { s_a: 'a' },
     );
     const field = shadow.getField('VALUE');
-    expect(field instanceof B2cSymbolRefField && field.menuOptions()).toEqual([['a', 's_a']]);
+    expect(field instanceof B2cSymbolRefField && field.menuOptions()).toEqual([
+      [TYPE_EXPRESSION_LABEL, TYPE_EXPRESSION_VALUE],
+      Blockly.FieldDropdown.SEPARATOR,
+      ['a', 's_a'],
+    ]);
     expect(queries).toEqual([`${parentId}/TIMES`]);
   });
 
@@ -291,7 +298,18 @@ describe('shadows in a workspace', () => {
   });
 });
 
-describe('read-only expressions', () => {
+/** The text a several-token shadow shows. */
+function shownText(shadow: Blockly.Block): string {
+  return shadow.getField(EXPR_TEXT_FIELD)?.getText() ?? '';
+}
+
+/** The drawn text of a rendered several-token shadow's tokens with class `className`. */
+function drawnWith(shadow: Blockly.Block, className: string): string[] {
+  const root = shadow.getField(EXPR_TEXT_FIELD)?.getSvgRoot();
+  return [...(root?.querySelectorAll(`tspan.${className}`) ?? [])].map((span) => span.textContent);
+}
+
+describe('several-token expressions', () => {
   it('show tokens with references by their current names', () => {
     fakeSymbols({}, { s_guess: 'guess', s_secret: 'secret' });
     const tokens: TokenJson[] = [
@@ -317,10 +335,10 @@ describe('read-only expressions', () => {
     const names: Record<string, string> = { s_guess: 'guess', s_secret: 'secret' };
     fakeSymbols({}, names);
     const shadow = shadowFor([{ ref: 's_guess' }, { op: '<' }, { ref: 's_secret' }]);
-    expect(shadow.getFieldValue('TEXT_BEFORE')).toBe('guess < secret');
+    expect(shownText(shadow)).toBe('guess < secret');
     names['s_guess'] = 'attempt';
     refreshSymbolNames(shadow.workspace);
-    expect(shadow.getFieldValue('TEXT_BEFORE')).toBe('attempt < secret');
+    expect(shownText(shadow)).toBe('attempt < secret');
     expect(shadow.getTooltip()).toBe('attempt < secret');
   });
 
@@ -343,7 +361,8 @@ describe('read-only expressions', () => {
     setTokenHighlight(shadow, { start: 0, end: 1 });
     await blocklyEventsDelivered();
 
-    expect(shadow.getFieldValue('TEXT_MARK')).toBe('attempt');
+    await Blockly.renderManagement.finishQueuedRenders();
+    expect(drawnWith(shadow, 'b2c-tok-mark')).toEqual(['attempt']);
     expect(events).toEqual([]);
     expect(workspace.getUndoStack()).toEqual([]);
     expect(Blockly.Events.isEnabled()).toBe(true);
@@ -395,26 +414,21 @@ describe('read-only expressions', () => {
     }
   });
 
-  it('mark the tokens a diagnostic points at', () => {
+  it('mark the tokens a diagnostic points at', async () => {
     fakeSymbols({}, { s_a: 'a', s_b: 'b' });
-    const shadow = shadowFor([
-      { ref: 's_a' },
-      { op: '<' },
-      { ref: 's_b' },
-      { op: '+' },
-      { num: '1' },
-    ]);
+    const shadow = shadowFor(
+      [{ ref: 's_a' }, { op: '<' }, { ref: 's_b' }, { op: '+' }, { num: '1' }],
+      { workspace: renderedWorkspace() },
+    );
     setTokenHighlight(shadow, { start: 2, end: 3 });
     expect(getTokenHighlight(shadow)).toEqual({ start: 2, end: 3 });
-    expect([
-      shadow.getFieldValue('TEXT_BEFORE'),
-      shadow.getFieldValue('TEXT_MARK'),
-      shadow.getFieldValue('TEXT_AFTER'),
-    ]).toEqual(['a < ', 'b', ' + 1']);
+    await Blockly.renderManagement.finishQueuedRenders();
+    expect(drawnWith(shadow, 'b2c-tok-mark')).toEqual(['b']);
     setTokenHighlight(shadow, { start: 0, end: 9 });
     expect(getTokenHighlight(shadow)).toBeNull();
-    expect(shadow.getFieldValue('TEXT_BEFORE')).toBe('a < b + 1');
-    expect(shadow.getField('TEXT_MARK')?.isVisible()).toBe(false);
+    await Blockly.renderManagement.finishQueuedRenders();
+    expect(shownText(shadow)).toBe('a < b + 1');
+    expect(drawnWith(shadow, 'b2c-tok-mark')).toEqual([]);
     setTokenHighlight(shadow, null);
     expect(getTokenHighlight(shadow)).toBeNull();
   });
@@ -423,7 +437,7 @@ describe('read-only expressions', () => {
     const long: TokenJson[] = Array.from({ length: 60 }, (_, index) => ({ num: String(index) }));
     const shadow = shadowFor(long, { draft: true });
     expect(shadow.getField('DRAFT')?.isVisible()).toBe(true);
-    expect(String(shadow.getFieldValue('TEXT_BEFORE')).length).toBeLessThanOrEqual(48);
+    expect(shownText(shadow).length).toBeLessThanOrEqual(48);
     expect(shadow.getTooltip()).toContain('An unfinished expression');
     expect(shadow.getTooltip()).toContain('59');
   });
@@ -439,7 +453,7 @@ describe('read-only expressions', () => {
       expect(expression.startsWith('"ab ab ab')).toBe(true);
       expect(expression.endsWith('…')).toBe(true);
       expect(rest).toEqual(draft ? ['An unfinished expression, kept as it is.'] : []);
-      expect(String(shadow.getFieldValue('TEXT_BEFORE')).length).toBeLessThanOrEqual(48);
+      expect(shownText(shadow).length).toBeLessThanOrEqual(48);
     }
     // Text that fits is shown whole.
     expect(shadowFor([{ str: 'ab' }, { op: '+' }, { num: '1' }]).getTooltip()).toBe('"ab" + 1');

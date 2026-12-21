@@ -5,7 +5,25 @@
  */
 export { readB2cField, writeB2cField } from './access';
 export { B2cCheckboxField, type CheckboxFieldConfig } from './checkbox';
-export { B2cDropdownField, type DropdownFieldConfig } from './dropdown';
+export {
+  B2cDropdownField,
+  TYPE_EXPRESSION_LABEL,
+  TYPE_EXPRESSION_VALUE,
+  type DropdownFieldConfig,
+} from './dropdown';
+export {
+  B2cExprField,
+  EXPR_TEXT_FIELD,
+  TOKEN_ERROR_CLASS,
+  TOKEN_MARK_CLASS,
+  shownExpression,
+  tokenKind,
+  tokenKindClass,
+  type ExprFieldConfig,
+  type ShownExpression,
+  type ShownToken,
+  type SlotProblem,
+} from './expr';
 export {
   B2cNamespaceField,
   STANDARD_NAMESPACES,
@@ -33,7 +51,13 @@ export {
   type SymbolRefKinds,
 } from './symbol-ref';
 export { B2cTextField, type TextFieldConfig } from './text';
-export { B2cTextInputBase, MAX_FIELD_DISPLAY_CHARS, type TextEntryConfig } from './text-input-base';
+export {
+  B2cTextInputBase,
+  MAX_FIELD_DISPLAY_CHARS,
+  type InlineEditor,
+  type InlineEditorFactory,
+  type TextEntryConfig,
+} from './text-input-base';
 export { B2cTypeField, NO_TYPE_LABEL, type TypeFieldConfig } from './type';
 export * from './type-picker';
 export {

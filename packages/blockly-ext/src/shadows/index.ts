@@ -1,11 +1,27 @@
 /** Internal expression shadows for value inputs (docs/spec/03-block-language.md §3.4, M2). */
-export { isExprShadowExtra, registerExpressionShadows, type ExprShadowBlock } from './register';
+export { registerExpressionShadows, type ExprShadowBlock } from './register';
+export {
+  ANNOUNCE_DELAY_MS,
+  SLOT_EDIT_EVENT,
+  SLOT_VALUE_EVENT,
+  SlotEditEvent,
+  SlotValueEvent,
+  applySlotValue,
+  editorLabel,
+  openSlotEditor,
+  setSlotTokens,
+  type SlotValue,
+} from './edit';
+export { DRAFT_FIELD, MAX_TOOLTIP_CHARS } from './render';
 export {
   ExprShadowError,
   exprShadowState,
+  getSlotProblems,
   getTokenHighlight,
+  isExprShadowExtra,
   readExprShadow,
   refreshSymbolNames,
+  setSlotProblems,
   setTokenHighlight,
 } from './state';
 export {

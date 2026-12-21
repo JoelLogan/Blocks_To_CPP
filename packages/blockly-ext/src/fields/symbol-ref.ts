@@ -46,6 +46,7 @@ import {
 import { blockSignature, TypeEnv, type TypePattern } from '../types/pattern';
 import { NO_FACTS, parseType, typeLabel, type TypeFactsTs } from '../types/static-type';
 import { visibleInvisibles } from '../text';
+import { TYPE_EXPRESSION_LABEL, TYPE_EXPRESSION_VALUE } from './dropdown';
 import { isSymbolRefValue, type SymbolRefValue } from './values';
 
 /**
@@ -207,6 +208,8 @@ export class B2cSymbolRefField extends Blockly.FieldDropdown {
   private menuLabel: string;
   /** Whether the menu's accessible name was given ({@link SymbolRefFieldConfig.ariaLabel}). */
   private readonly labelGiven: boolean;
+  /** What *Type an expression…* does, when the menu offers it. */
+  private expressionEntry: ((field: B2cSymbolRefField) => void) | null = null;
 
   constructor(value: SymbolRefValue | null = null, config?: SymbolRefFieldConfig) {
     super(Blockly.Field.SKIP_SETUP);
@@ -222,6 +225,15 @@ export class B2cSymbolRefField extends Blockly.FieldDropdown {
     if (value !== null) {
       this.setRef(value);
     }
+  }
+
+  /**
+   * Starts the menu with *Type an expression…*, which calls `open` instead of choosing a symbol
+   * (an expression slot's reference shadow, docs/plans/m3-contracts/expr-slots.md §2.2), or with
+   * `null` takes the item away. A block in the toolbox's flyout never offers it.
+   */
+  setExpressionEntry(open: ((field: B2cSymbolRefField) => void) | null): void {
+    this.expressionEntry = open;
   }
 
   /** The reference, or null when nothing is chosen. */
@@ -446,6 +458,12 @@ export class B2cSymbolRefField extends Blockly.FieldDropdown {
     if (options.length === 0) {
       options.push([EMPTY_LABELS[this.kinds], NOTHING]);
     }
+    if (this.expressionEntry !== null && this.getSourceBlock()?.isInFlyout === false) {
+      options.unshift(
+        [TYPE_EXPRESSION_LABEL, TYPE_EXPRESSION_VALUE],
+        Blockly.FieldDropdown.SEPARATOR,
+      );
+    }
     return options;
   }
 
@@ -518,6 +536,10 @@ export class B2cSymbolRefField extends Blockly.FieldDropdown {
 
   /** Accepts a symbol ID, or a `{ref}` value. Refuses everything else, including the empty entry. */
   protected override doClassValidation_(newValue?: unknown): string | null {
+    if (newValue === TYPE_EXPRESSION_VALUE) {
+      this.expressionEntry?.(this);
+      return null;
+    }
     if (isSymbolRefValue(newValue)) {
       return newValue.ref;
     }

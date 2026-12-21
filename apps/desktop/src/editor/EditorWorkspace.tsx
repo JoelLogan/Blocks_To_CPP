@@ -31,6 +31,7 @@ import { appCoreHost, type CoreHost } from './preview/coreHost';
 import type { PreviewService } from './preview/service';
 import { appWorkerPreviewService } from './preview/worker/spawn';
 import {
+  createSlotServices,
   createSymbolServices,
   fieldDialogs,
   installEditorServices,
@@ -136,6 +137,13 @@ export function attachEditor(workspace: Blockly.WorkspaceSvg, deps: EditorDeps):
     symbols: services.symbols,
     types: services.types,
     dialogs: fieldDialogs(deps.dialogs),
+    // Typing into expression slots: the core's parser, std and namespaces, labels, announcements.
+    slots: createSlotServices({
+      core: () => deps.host.current(),
+      preview: () => deps.store.getState().analysis.preview,
+      document: () => deps.store.getState().project?.document ?? null,
+      workspace,
+    }),
   });
   // Dropdown menus list only the options the editor's mode offers (W4's gating; *change*'s bitwise
   // forms need *Show advanced blocks*, w2.md §1.9).

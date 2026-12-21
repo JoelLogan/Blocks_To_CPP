@@ -10,7 +10,7 @@
  * Every call into a service is guarded: a service that throws is treated like one that has no
  * answer, and the field keeps working.
  */
-import type { TypeJson } from '@blocks2cpp/b2c-core-wasm';
+import type { SlotParse, SlotParseRequest, TypeJson } from '@blocks2cpp/b2c-core-wasm';
 import type * as Blockly from 'blockly/core';
 
 import { setCheckerTypeOracle } from './checker/oracle';
@@ -199,18 +199,47 @@ export interface DialogService {
   alert(message: string): Promise<void>;
 }
 
+/**
+ * What the expression-slot editor asks of the app (docs/plans/m3-contracts/expr-slots.md §2.2).
+ * Every method is optional: without one, the editor lexes and colours as typed and leaves the rest
+ * to the analysis (no parse as you type, no qualified user names, no announcements).
+ */
+export interface SlotServices {
+  /**
+   * The core's `slot_parse` for one slot's tokens (on the main instance, synchronously), or null
+   * when no core is running.
+   */
+  parse?(request: SlotParseRequest): SlotParse | null;
+  /**
+   * Whether unqualified standard names are visible in input `input` of block `blockId`: the
+   * project's Textbook style, or a `use namespace std` that reaches it.
+   */
+  stdVisible?(blockId: string, input: string): boolean;
+  /**
+   * The namespace symbol ID a definition is declared in, or null at global scope (the lexer's
+   * `LexScope.namespaceOf`).
+   */
+  namespaceOf?(symId: string): string | null;
+  /** The accessible name of the editor of input `input` of `parent`, or null for the default. */
+  label?(parent: Blockly.Block, input: string): string | null;
+  /** Says `text` in the editor's live region of `workspace`; whether it could. */
+  announce?(workspace: Blockly.Workspace, text: string): boolean;
+}
+
 /** Everything {@link setEditorServices} installs. */
 export interface EditorServices {
   readonly symbols: SymbolProvider;
   readonly types: TypeOracle;
   /** Optional: without it, {@link DEFAULT_EDITOR_SERVICES}'s dialogs (which cancel) answer. */
   readonly dialogs?: DialogService;
+  /** Optional: what the expression-slot editor asks ({@link SlotServices}). */
+  readonly slots?: SlotServices;
 }
 
 const NO_SYMBOLS: readonly SymbolInfo[] = Object.freeze([]);
 
 /** The services in effect before the app installs its own: nothing known, every dialog cancels. */
-export const DEFAULT_EDITOR_SERVICES: Required<EditorServices> = Object.freeze({
+export const DEFAULT_EDITOR_SERVICES: Required<Omit<EditorServices, 'slots'>> = Object.freeze({
   symbols: Object.freeze({
     symbolsAt: () => NO_SYMBOLS,
     nameOf: () => null,
@@ -351,6 +380,67 @@ export function projectModules(): readonly ProjectModule[] {
     return Array.isArray(modules) ? (modules as readonly ProjectModule[]) : [];
   } catch {
     return [];
+  }
+}
+
+/** The installed slot services, or none. */
+function slotServices(): SlotServices | null {
+  return current.slots ?? null;
+}
+
+/** {@link SlotServices.parse}, or null when there is none or it fails. */
+export function parseSlot(request: SlotParseRequest): SlotParse | null {
+  try {
+    const answer = slotServices()?.parse?.(request) ?? null;
+    return typeof answer === 'object' && answer !== null && typeof answer.ok === 'boolean'
+      ? answer
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** {@link SlotServices.stdVisible}; false when there is none or it fails. */
+export function slotStdVisible(blockId: string, input: string): boolean {
+  try {
+    return slotServices()?.stdVisible?.(blockId, input) === true;
+  } catch {
+    return false;
+  }
+}
+
+/** {@link SlotServices.namespaceOf} as a function, or undefined when there is none. */
+export function slotNamespaceOf(): ((symId: string) => string | null) | undefined {
+  const services = slotServices();
+  if (services?.namespaceOf === undefined) {
+    return undefined;
+  }
+  return (symId) => {
+    try {
+      const answer = services.namespaceOf?.(symId) ?? null;
+      return typeof answer === 'string' ? answer : null;
+    } catch {
+      return null;
+    }
+  };
+}
+
+/** {@link SlotServices.label}, or null when there is none or it fails. */
+export function slotLabel(parent: Blockly.Block, input: string): string | null {
+  try {
+    const label = slotServices()?.label?.(parent, input) ?? null;
+    return typeof label === 'string' && label.length > 0 ? label : null;
+  } catch {
+    return null;
+  }
+}
+
+/** {@link SlotServices.announce}; false when there is none or it fails. */
+export function announceSlot(workspace: Blockly.Workspace, text: string): boolean {
+  try {
+    return slotServices()?.announce?.(workspace, text) === true;
+  } catch {
+    return false;
   }
 }
 

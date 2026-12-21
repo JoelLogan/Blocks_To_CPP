@@ -41,6 +41,7 @@ export {
   setToolboxSymbols,
   toolboxSymbolGroups,
   type DialogService,
+  type SlotServices,
   type EditorServices,
   type PassMode,
   type ProjectModule,

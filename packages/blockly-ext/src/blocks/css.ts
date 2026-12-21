@@ -5,6 +5,8 @@
  */
 import * as Blockly from 'blockly/core';
 
+import { SLOT_PALETTE, SLOT_TOKEN_KINDS, type ThemeMode } from '../theme/themes';
+
 /** CSS classes used by the blocks. */
 export const B2C_CSS_CLASS = Object.freeze({
   /** The part of an expression a diagnostic points at. */
@@ -15,7 +17,71 @@ export const B2C_CSS_CLASS = Object.freeze({
   missingPack: 'b2cMissingPackBadge',
 });
 
+/**
+ * The expression slots' token colours and underlines (docs/plans/m3-contracts/expr-slots.md §2.2):
+ * `fill` for the block's SVG text and `color` for the editor's mirror, per theme (Blockly puts the
+ * theme's class on the injection `div` and on the widget `div` of an open editor).
+ */
+function slotCss(): string {
+  const rules: string[] = [];
+  for (const mode of ['light', 'dark'] as const satisfies readonly ThemeMode[]) {
+    const palette = SLOT_PALETTE[mode];
+    const theme = `.b2c-${mode}-theme`;
+    for (const kind of SLOT_TOKEN_KINDS) {
+      const colour = palette.tokens[kind];
+      rules.push(`${theme} .b2c-tok-${kind} { fill: ${colour}; color: ${colour}; }`);
+    }
+    rules.push(
+      `${theme} .b2c-tok-error { text-decoration: underline wavy ${palette.error}; ` +
+        `text-decoration-skip-ink: none; }`,
+      `${theme}.b2c-expr-editor .b2c-expr-mirror { background: ${palette.background}; }`,
+      `${theme}.b2c-expr-editor .b2c-expr-input { caret-color: ${palette.tokens.op}; }`,
+    );
+  }
+  return rules.join('\n');
+}
+
 const CSS = `
+.b2c-tok-text {
+  text-decoration: underline dotted;
+}
+.b2c-tok-mark {
+  text-decoration: underline;
+}
+.b2c-expr-editor .b2c-expr-mirror {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 0 4px;
+  overflow: hidden;
+  white-space: pre;
+  border-radius: inherit;
+  pointer-events: none;
+  font: inherit;
+}
+.b2c-expr-editor input.b2c-expr-input {
+  position: relative;
+  padding: 0 4px;
+  text-align: left;
+  color: transparent;
+  background: transparent;
+  font: inherit;
+}
+.b2c-expr-editor input.b2c-expr-input::selection {
+  color: transparent;
+  background: rgba(29, 79, 184, 0.3);
+}
+.b2c-expr-editor .b2c-expr-message {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+${slotCss()}
 .blocklyText.${B2C_CSS_CLASS.tokenHighlight} {
   text-decoration: underline;
   font-weight: bold;

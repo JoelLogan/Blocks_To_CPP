@@ -10,6 +10,8 @@ import {
   EXPRESSION_BLOCK_STYLE,
   NEUTRAL_COLOUR,
   PLACEHOLDER_BLOCK_STYLE,
+  SLOT_PALETTE,
+  SLOT_TOKEN_KINDS,
   TOOLBOX,
   b2cDarkTheme,
   b2cLightTheme,
@@ -178,6 +180,28 @@ describe('themes', () => {
       b2cLightTheme,
     );
     expect(Blockly.registry.getObject(Blockly.registry.Type.THEME, 'b2c-dark')).toBe(b2cDarkTheme);
+  });
+});
+
+describe('expression slot colours', () => {
+  it.each(MODES)(
+    'reach 4.5:1 on the slot in the %s theme, for every token kind and the error line',
+    (mode) => {
+      const palette = SLOT_PALETTE[mode];
+      expect(isHexColour(palette.background)).toBe(true);
+      for (const kind of SLOT_TOKEN_KINDS) {
+        const colour = palette.tokens[kind];
+        expect(isHexColour(colour), kind).toBe(true);
+        expect(contrastRatio(colour, palette.background), kind).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(contrastRatio(palette.error, palette.background)).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+
+  it('tell the main kinds apart by colour too (colour is never the only cue)', () => {
+    const { tokens } = SLOT_PALETTE.light;
+    const main = [tokens.num, tokens.str, tokens.var, tokens.fn, tokens.op, tokens.kw, tokens.text];
+    expect(new Set(main).size).toBe(main.length);
   });
 });
 

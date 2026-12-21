@@ -23,6 +23,7 @@ export {
   registerEditorBlocks,
 } from './install';
 export { MAX_LAST_KNOWN_NAMES, SymbolNames } from './names';
+export { createSlotServices, type SlotServiceDeps } from './slots';
 export {
   analysisScope,
   createSymbolProvider,

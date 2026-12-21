@@ -9,6 +9,7 @@
  * | `B2C-W0508` | *Add cases for List, Quit*: a case per missing value of the enum, in the empty cases first, up to the switch's 64 parts |
  * | `B2C-E0405` | *Add “when program starts”*: the program block, in the view |
  * | `B2C-E0403` | *Give back a value*: the result type's start value in the `return` |
+ * | `B2C-E0441` | *Use “score”*: a name typed in a slot within two edits of exactly one symbol in scope, replaced by that symbol (../slots/quickFix.ts) |
  *
  * A fix is offered only while it still applies (the reference still dangles, the function still
  * has no `return` at its end), checked when it is offered and again when it is applied. Applying
@@ -29,6 +30,7 @@ import {
 import type { Diagnostic } from '@blocks2cpp/ipc-types';
 import * as Blockly from 'blockly/core';
 
+import { useNameFix } from '../slots/quickFix';
 import { blockState, presetBlock } from '../toolbox/presets';
 import { giveStartValue } from '../toolbox/reshape';
 import type { SymbolSource } from '../toolbox/scope';
@@ -501,6 +503,17 @@ function addMainFix(diagnostic: Diagnostic, context: FixContext): QuickFix | nul
   };
 }
 
+// --- B2C-E0441: use the symbol a misspelt slot name is near -------------------------------------
+
+function useNameInSlotFix(diagnostic: Diagnostic, context: FixContext): QuickFix | null {
+  return useNameFix(diagnostic, {
+    workspace: context.workspace,
+    moduleId: context.moduleId,
+    // The scope the slot's lexer resolved names in (the parent block and the slot's input).
+    symbolsAt: (blockId, input) => getEditorServices().symbols.symbolsAt(blockId, input),
+  });
+}
+
 /** The fix makers by diagnostic code. */
 const FIXES: Readonly<
   Record<string, (diagnostic: Diagnostic, context: FixContext) => QuickFix | null>
@@ -510,6 +523,7 @@ const FIXES: Readonly<
   'B2C-W0508': addCasesFix,
   'B2C-E0405': addMainFix,
   'B2C-E0403': returnValueFix,
+  'B2C-E0441': useNameInSlotFix,
 };
 
 /** The codes that have a quick fix. */

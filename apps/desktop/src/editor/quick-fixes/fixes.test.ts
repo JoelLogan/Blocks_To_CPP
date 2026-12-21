@@ -84,12 +84,13 @@ async function undoOnce(workspace: Blockly.WorkspaceSvg): Promise<void> {
 }
 
 describe('which diagnostics', () => {
-  it('get a fix: the five of §2.5 only', () => {
+  it('get a fix: the five of §2.5 and the slots’ Use “score” only', () => {
     expect([...FIXABLE_CODES].sort()).toEqual([
       'B2C-E0201',
       'B2C-E0403',
       'B2C-E0405',
       'B2C-E0410',
+      'B2C-E0441',
       'B2C-W0508',
     ]);
     const context = canvas([{ type: 'program.main', id: 'main' }]);

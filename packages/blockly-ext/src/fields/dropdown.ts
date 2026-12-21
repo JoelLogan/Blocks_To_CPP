@@ -2,7 +2,7 @@
  * `b2c_dropdown`: one of the catalog's `[label, value]` options. The value is stored; the label is
  * shown (docs/spec/03-block-language.md §3.11.1).
  */
-import type * as Blockly from 'blockly/core';
+import * as Blockly from 'blockly/core';
 
 import { optionOffered } from './option-filter';
 import { B2cOptionsFieldBase, isOptionList, type OptionPair } from './options-base';
@@ -17,10 +17,41 @@ export interface DropdownFieldConfig {
   readonly ariaLabel?: string;
 }
 
+/**
+ * The value of the *Type an expression…* item an expression slot's menu starts with
+ * (docs/plans/m3-contracts/expr-slots.md §2.2). It is never a value: choosing it opens the slot's
+ * expression editor.
+ */
+export const TYPE_EXPRESSION_VALUE = '\u0000b2c-type-expression';
+
+/** The label of the *Type an expression…* item. */
+export const TYPE_EXPRESSION_LABEL = 'Type an expression…';
+
 /** A fixed-choice field. */
 export class B2cDropdownField extends B2cOptionsFieldBase {
+  /** What *Type an expression…* does, when the menu offers it. */
+  private expressionEntry: ((field: B2cDropdownField) => void) | null = null;
+
   constructor(options: readonly OptionPair[], value: string | null = null, ariaLabel = 'Choices') {
     super(options, value, ariaLabel);
+  }
+
+  /**
+   * Starts the menu with *Type an expression…*, which calls `open` instead of choosing a value
+   * (an expression slot's keyword shadow), or with `null` takes the item away. A block in the
+   * toolbox's flyout never offers it.
+   */
+  setExpressionEntry(open: ((field: B2cDropdownField) => void) | null): void {
+    this.expressionEntry = open;
+  }
+
+  /** *Type an expression…* opens the expression editor; everything else as the base accepts. */
+  protected override doClassValidation_(newValue?: unknown): string | null {
+    if (newValue === TYPE_EXPRESSION_VALUE) {
+      this.expressionEntry?.(this);
+      return null;
+    }
+    return super.doClassValidation_(newValue);
   }
 
   /**
@@ -41,7 +72,14 @@ export class B2cDropdownField extends B2cOptionsFieldBase {
         option[1] === current ||
         optionOffered(block, name, option[1]),
     );
-    return offered.length > 0 ? offered : all;
+    const listed = offered.length > 0 ? offered : all;
+    return this.expressionEntry === null || block.isInFlyout
+      ? listed
+      : [
+          [TYPE_EXPRESSION_LABEL, TYPE_EXPRESSION_VALUE],
+          Blockly.FieldDropdown.SEPARATOR,
+          ...listed,
+        ];
   }
 
   /**
