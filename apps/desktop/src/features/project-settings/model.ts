@@ -352,6 +352,23 @@ export function withTextbookStyle(
   return on ? { ...rest, usingNamespaceStd: true } : rest;
 }
 
+/**
+ * The note under the project's *Show advanced blocks* switch (docs/plans/m3-contracts/
+ * w4-appearance-expert.md §2.3, decision W4A-2): the toolbox shows the advanced blocks when this
+ * project asks for them or the Settings page's setting is on.
+ */
+export const SHOW_ADVANCED_NOTE =
+  'Adds the advanced categories and blocks to the toolbox whenever this project is open, on any ' +
+  'computer. They are also shown when Show advanced blocks is on in Settings.';
+
+/** `options` with the project's *Show advanced blocks* (`showAdvanced`) turned `on` or off. */
+export function withShowAdvanced(
+  options: BdmProject['options'],
+  on: boolean,
+): BdmProject['options'] {
+  return { ...options, showAdvanced: on };
+}
+
 /** `value` as JSON with the keys of every object sorted, for comparing settings. */
 export function canonicalJson(value: unknown): string {
   return JSON.stringify(value, (_key, inner: unknown) =>

@@ -24,8 +24,10 @@ import {
   rowKey,
   settingsChanged,
   settingsFrom,
+  SHOW_ADVANCED_NOTE,
   STANDARDS,
   TEXTBOOK_STYLE_NOTE,
+  withShowAdvanced,
   withTextbookStyle,
 } from './model';
 import './projectSettings.css';
@@ -34,7 +36,9 @@ import './projectSettings.css';
  * The project settings page (docs/spec/04-user-interface.md §4.1; ≡ → *Project settings…*): the
  * project's name, its C++ standard and *Textbook style* (docs/plans/m3-contracts/w3-modules.md §1.4:
  * `using namespace std;`, applied with the rest, its problems shown in Problems as for any edit,
- * with no preview in M3, §6 W3M-D13), its Debug and Release configurations, its defines and how its
+ * with no preview in M3, §6 W3M-D13), its *Show advanced blocks* option (`options.showAdvanced`,
+ * which the editor reads with the machine setting: docs/plans/m3-contracts/w4-appearance-expert.md
+ * §2.3, decision W4A-2), its Debug and Release configurations, its defines and how its
  * program runs (arguments and working folder), and the two run options kept on this computer (the
  * input file and the separate terminal window), which apply at once.
  *
@@ -218,6 +222,18 @@ function ProjectSettingsForm({
           }}
           description={TEXTBOOK_STYLE_NOTE}
           testId="project-settings-textbook"
+        />
+      </PageSection>
+
+      <PageSection title="Blocks" testId="project-settings-blocks">
+        <CheckField
+          label="Show advanced blocks"
+          checked={draft.options.showAdvanced}
+          onChange={(on) => {
+            update({ options: withShowAdvanced(draft.options, on) });
+          }}
+          description={SHOW_ADVANCED_NOTE}
+          testId="project-settings-show-advanced"
         />
       </PageSection>
 

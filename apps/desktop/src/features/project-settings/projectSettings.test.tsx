@@ -10,6 +10,7 @@ import type { EditorHandle, ProjectInfo } from '../../app/editor-types';
 import { resetAppStore, useAppStore } from '../../app/store';
 import { expectNoAxeViolations } from '../../test/axe';
 import { documentFixture, projectFixture, settingsFixture } from '../../app/testing/fixtures';
+import { editorMode } from '../../editor/gating/mode';
 import { present, testCore } from '../../editor/sync/testing';
 import { featureContext, renderScreen, type TestFeatureContext } from '../settings/page/testing';
 import { projectSettingsFeature } from './feature';
@@ -20,6 +21,7 @@ import {
   draftProblems,
   settingsChanged,
   settingsFrom,
+  SHOW_ADVANCED_NOTE,
   TEXTBOOK_STYLE_NOTE,
 } from './model';
 
@@ -522,6 +524,102 @@ describe('the page', () => {
       fireEvent.click(textbookSwitch());
       fireEvent.click(screen.getByTestId('project-settings-save'));
       expect(problemCodes(core)).not.toContain('B2C-E0215');
+    });
+  });
+
+  describe('Show advanced blocks (w4-appearance-expert.md §2.3, W4A-2)', () => {
+    function advancedSwitch(): HTMLInputElement {
+      return screen.getByRole<HTMLInputElement>('checkbox', { name: 'Show advanced blocks' });
+    }
+
+    it('is a switch in its own Blocks section with its note, showing the project’s option', async () => {
+      const { container } = openPage();
+      await settle();
+      const sections = [...container.querySelectorAll('[data-testid^="project-settings-"]')]
+        .map((element) => element.getAttribute('data-testid'))
+        .filter((id) =>
+          ['project', 'language', 'blocks', 'build', 'run'].some(
+            (name) => id === `project-settings-${name}`,
+          ),
+        );
+      expect(sections).toEqual([
+        'project-settings-project',
+        'project-settings-language',
+        'project-settings-blocks',
+        'project-settings-build',
+        'project-settings-run',
+      ]);
+      expect(screen.getByTestId('project-settings-blocks').contains(advancedSwitch())).toBe(true);
+      expect(advancedSwitch().checked).toBe(false);
+      const note = document.getElementById(advancedSwitch().getAttribute('aria-describedby') ?? '');
+      expect(note?.textContent).toBe(SHOW_ADVANCED_NOTE);
+      await expectNoAxeViolations(container);
+
+      cleanup();
+      act(() => {
+        useAppStore
+          .getState()
+          .actions.setProject(
+            projectFixture({ document: documentFixture('Guessing Game', { showAdvanced: true }) }),
+          );
+      });
+      openPage();
+      await settle();
+      expect(advancedSwitch().checked).toBe(true);
+    });
+
+    it('is saved with the other settings as one edit, and the editor’s mode follows it', async () => {
+      const infos: ProjectInfo[] = [];
+      test.ctx.editor = () =>
+        ({
+          updateProjectInfo: (info: ProjectInfo) => {
+            infos.push(info);
+          },
+        }) as unknown as EditorHandle;
+      openPage();
+      await settle();
+      fireEvent.click(advancedSwitch());
+      expect(advancedSwitch().checked).toBe(true);
+      fireEvent.click(screen.getByTestId('project-settings-save'));
+      expect(infos).toHaveLength(1);
+      expect(infos[0]?.settings?.options).toEqual({
+        ...documentFixture().project.options,
+        showAdvanced: true,
+      });
+
+      // Without an editor the page edits the document itself: an unsaved change that turns the
+      // toolbox's advanced blocks on, though the machine setting is off; off again turns them off.
+      test.ctx.editor = () => null;
+      cleanup();
+      expect(editorMode(useAppStore.getState()).showAdvanced).toBe(false);
+      openPage();
+      await settle();
+      fireEvent.click(advancedSwitch());
+      fireEvent.click(screen.getByTestId('project-settings-save'));
+      const saved = useAppStore.getState().project;
+      expect(saved?.dirty).toBe(true);
+      expect(saved?.document.project.options.showAdvanced).toBe(true);
+      expect(useAppStore.getState().settings.value?.editor.showAdvanced).toBe(false);
+      expect(editorMode(useAppStore.getState()).showAdvanced).toBe(true);
+      cleanup();
+      openPage();
+      await settle();
+      expect(advancedSwitch().checked).toBe(true);
+      fireEvent.click(advancedSwitch());
+      fireEvent.click(screen.getByTestId('project-settings-save'));
+      expect(useAppStore.getState().project?.document.project.options).toEqual(
+        documentFixture().project.options,
+      );
+      expect(editorMode(useAppStore.getState()).showAdvanced).toBe(false);
+    });
+
+    it('is discarded by Cancel', async () => {
+      openPage();
+      await settle();
+      const before = useAppStore.getState().project?.document;
+      fireEvent.click(advancedSwitch());
+      fireEvent.click(screen.getByTestId('project-settings-cancel'));
+      expect(useAppStore.getState().project?.document).toBe(before);
     });
   });
 
