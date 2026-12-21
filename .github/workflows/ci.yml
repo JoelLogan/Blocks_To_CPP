@@ -156,6 +156,31 @@ jobs:
           B2C_REQUIRE_GXX: "1" # fail, rather than skip, tests that need g++
           B2C_REQUIRE_MAKE: "1" # fail, rather than skip, the export's make builds
 
+      # The friendly g++ messages of the editor (07 §7.5.3 step 3) are tested
+      # on messages recorded from each compiler, in
+      # apps/desktop/src/features/build-run/fixtures/ (gcc-<major>-<platform>.json).
+      # The step records them from this job's g++ (GCC 13 on Linux, MSYS2's on
+      # Windows) as builds report them and fails when they differ from the
+      # committed file, printing the file it should be between two
+      # `----- BEGIN/END friendly fixture` lines. It runs after a failed test
+      # step too, since a new compiler's file is made from this output.
+      - name: Check the friendly g++ messages' fixtures
+        if: ${{ !cancelled() && matrix.part == 'b2c-build' }}
+        run: cargo test --locked -p b2c-build --lib friendly_fixtures
+        env:
+          B2C_FRIENDLY_FIXTURES: check
+
+      # The standard-name table (see the GCC jobs' step) against MSYS2's g++,
+      # the newest GCC CI has. As there, the step prints the list for
+      # `tools/gen-std-names.py --merge` and fails when the table lacks a name.
+      # PYTHONUTF8: g++'s messages are read as UTF-8, not the runner's code page.
+      - name: Check the standard-name table against MSYS2's GCC
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.part == 'b2c-build' }}
+        shell: pwsh
+        run: python tools/gen-std-names.py --check --print --compiler g++
+        env:
+          PYTHONUTF8: "1"
+
       # The default members (crates/*) other than b2c-build, as a plain
       # `cargo test` runs them; the desktop crate has jobs of its own.
       - name: Test the other crates
@@ -165,10 +190,11 @@ jobs:
           B2C_REQUIRE_GXX: "1" # fail, rather than skip, tests that need g++
           B2C_REQUIRE_MAKE: "1" # fail, rather than skip, the export's make builds
 
-  # The oldest supported GCC (b2c_toolchain::probe::MIN_GCC_MAJOR) and the
-  # newest, next to the Linux job's GCC 13 (spec §9.2, golden end-to-end), in
-  # the official gcc images pinned by digest. Only the crates that compile C++
-  # are tested here; the others do not depend on the compiler.
+  # The oldest supported GCC (b2c_toolchain::probe::MIN_GCC_MAJOR), GCC 12
+  # and 14, and the newest, next to the Linux job's GCC 13 (spec §9.2, golden
+  # end-to-end), in the official gcc images pinned by digest. Only the crates
+  # that compile C++ are tested here; the others do not depend on the
+  # compiler.
   gcc:
     name: Test with GCC ${{ matrix.gcc }} (Linux)
     runs-on: ubuntu-24.04
@@ -181,6 +207,10 @@ jobs:
         include:
           - gcc: "11"
             image: gcc:11@sha256:63aaebc5db8930a70241051619cba77781a5466fb3e4dc99d2ff3b752cb715f2 # 11.5.0
+          - gcc: "12"
+            image: gcc:12@sha256:b6ab190a6791e8d310ff90af98c399cca705949cc017d96b3ecf32bb9e3b8c4a # 12.5.0
+          - gcc: "14"
+            image: gcc:14.3.0@sha256:4e2d22617a3b4af1ad0150ba6ca3cb8a975c44c1abac6f9a09870b93cb5c363b # 14.3.0
           - gcc: "15"
             image: gcc:15@sha256:ead103e6d03b69232962d467f3520c3f70b6718c69ff71efcc08efe9011fadb6 # 15.3.0
     container:
@@ -225,9 +255,18 @@ jobs:
           B2C_REQUIRE_GXX: "1" # fail, rather than skip, tests that need g++
           B2C_REQUIRE_MAKE: "1" # fail, rather than skip, the export's make builds
 
+      # The friendly g++ messages' fixtures from this image's GCC, as in the
+      # test job.
+      - name: Check the friendly g++ messages' fixtures
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p b2c-build --lib friendly_fixtures
+        env:
+          B2C_FRIENDLY_FIXTURES: check
+
       # The standard-name table (crates/b2c-ir/src/std_names.rs,
       # docs/plans/m3-contracts/w3-modules.md §2.12) is made from the local
-      # g++ 11 to 14; GCC 15 is only here. The step prints what GCC 15 declares
+      # g++ 11 to 14; GCC 15 is only here (and GCC 16 only in the Windows test
+      # job, which checks it the same way). The step prints what GCC 15 declares
       # in std and in the standard sub-namespaces a directive may nominate, as
       # a list for `tools/gen-std-names.py --merge`, and fails when the table
       # lacks one of those names. It runs after a failed test step too, since
