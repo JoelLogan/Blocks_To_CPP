@@ -32,6 +32,7 @@ if (loaded.ok) {
 | `conversionTable()`                                           | `[{from, to, conversion}]` for every pair of static types: the analyser's rule (06 §6.6)                                                                                                            |
 | `clipboardMake(documentJson, blockIds, options, reuse?)`      | `{ok: true, payload, text?, diagnostics: []}`: the clipboard payload (05 §5.12) and the blocks' C++                                                                                                 |
 | `pastePrepare(text, documentJson, target, seedHex, visible?)` | `{ok: true, blocks, unresolved, diagnostics}`: a payload's blocks ready to insert at `target`                                                                                                       |
+| `slotParse({tokens, names, draft?})`                          | `{ok: true, tree}` or `{ok: false, code, start, end, message}`: one expression slot parsed on its own, with the analysis's messages                                                                 |
 
 - **Every document that enters the editor goes through `load()` first.** Never build editor state
   from a plain `JSON.parse` of untrusted text, and never merge loaded objects into others with
@@ -128,6 +129,22 @@ The editor uses the DOM `copy`, `cut` and `paste` events with `application/x-blo
   - `visible` is the editor's scope index answer at `target`, `{contentHash, symbols}` (its
     `visibleAt`): when the document has that content hash, references bind against these symbols
     by the same rules and nothing is analysed; otherwise it is ignored, as `reuse` is.
+
+### Expression slots
+
+`slotParse({tokens, names, draft?})` parses one expression slot's tokens on its own, without a
+document and without touching the kept analysis, with the analysis's own parser (the Rust parser
+of 03 §3.4): what the slot editor asks on every keystroke, so a syntax error is underlined before
+the preview has answered
+([expr-slots.md §2.2](../../docs/plans/m3-contracts/expr-slots.md#22-the-slot-editor)). `tokens`
+are the slot's tokens as a file stores them, `names` the display name of each `ref` token in
+token order (`null` when there is none; the messages quote them), and `draft` whether the slot is
+a draft. The answer is the tree, nodes `{k, op?, start, end, kids?}` with their token ranges, or
+the first problem with the code, token range and message the analysis reports for the same
+tokens (`B2C-E0440` to `B2C-E0443`). A draft is parsed too: its first problem is reported, and a
+draft that parses is `B2C-E0441` over the whole slot. A token a file could not hold, or a `names`
+list without one entry per `ref`, is `invalidArguments`. The editor makes the tokens with
+`lexSlot` of `@blocks2cpp/blockly-ext`, which needs no core.
 
 ### Errors
 

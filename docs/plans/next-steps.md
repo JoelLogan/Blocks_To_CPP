@@ -758,7 +758,11 @@ agent and a review):
      R13a (lexer and `slot_parse`), R13b (the slot editor), R13e (the
      forms), R13s (a saving step, if needed), R13c (_Expand_ and
      _Collapse_), R13d (Quick Insert) and R13f (the spec), with thirteen
-     decisions for the owner.
+     decisions for the owner. R13a _Done on 2026-12-21_ (`0136cfc`,
+     `93f2c51`): the lexer `lexSlot` in `blockly-ext/src/slots/` and the
+     core export `slot_parse` with the analysis's messages; drafts now
+     report their first problem. The core is 1,904,076 bytes after
+     wasm-opt -Oz (+5,823), under the R13s trigger of 1,915,000.
 
 4. **A saving pass on the WebAssembly core** (owner decision of
    2026-11-24, with the budget raised to 2,100,000 bytes): measure what

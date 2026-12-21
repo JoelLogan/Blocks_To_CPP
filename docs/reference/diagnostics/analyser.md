@@ -1054,8 +1054,11 @@ Codes by area:
 ## B2C-E0441 Unfinished expression
 
 * **Severity:** error
-* **Meaning:** a slot holds an unfinished draft, or a word that is neither a
-  known variable or function nor quoted text.
+* **Meaning:** a slot holds a word that is neither a known variable or
+  function nor quoted text, or it is an unfinished draft whose text parses
+  (the message is then over the whole slot). A draft that does not parse
+  reports its first problem instead, at its tokens: `B2C-E0440`, for
+  example.
 * **Example:** `score + bonsu` typed in a slot, where no variable is called
   `bonsu`.
 * **Message:** "`foo` isn't understood here. Use a variable or function that

@@ -709,6 +709,13 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   core analyses the document once; locally about 10 to 75 ms more than with
   the preview applied. The end-to-end hook `holdPreviewAnswers` holds the
   preview's answers for them.
+- The first part of typing in expression slots: a lexer in the editor
+  (`lexSlot`) that turns typed text into a slot's tokens, with names
+  resolved strictly against the symbols in scope and library names from a
+  closed table, and a compiler core export, `slot_parse`, that parses one
+  slot on its own with the analysis's parser and messages. A slot marked
+  as a draft now reports its first problem (`B2C-E0440`, …) at its tokens;
+  only a draft that parses is `B2C-E0441` over the whole slot.
 
 ### Changed
 
