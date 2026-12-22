@@ -908,16 +908,19 @@ _Closing them, 2026-12-21_ (owner: close them now; `afcbba1`, `ea9a543`,
    parameter quotes the declaration (`'int x'`, now read as `x`). The
    program-still-running message has no recording (it needs a running
    program on Windows) and keeps its hand-written fixture. Every GCC job
-   and the b2c-build part of the test job now check the recordings. GCC 12,
-   15 and 16 (MSYS2): _waiting for CI's output_; each job prints its file
-   between `----- BEGIN friendly fixture` and `----- END friendly fixture`,
-   to be committed as it is (GCC 14's job uses 14.3.0, so it may print a
-   file too).
+   and the b2c-build part of the test job now check the recordings. GCC 15
+   and 16 (MSYS2) are committed from CI's output (`748b7e9`), and GCC 12
+   from CI's run of `da5f11f` (12.4.0; it differs from GCC 11's only in the
+   `-Wmaybe-uninitialized` wording). Each job prints its file between
+   `----- BEGIN friendly fixture` and `----- END friendly fixture` when it
+   differs, to be committed as it is.
 2. **The standard-name table against GCC 16**: the Windows b2c-build part
-   runs `gen-std-names.py --check --print` with MSYS2's g++. _Waiting for
-   CI's output_: if it fails, its list goes to `--merge`.
+   runs `gen-std-names.py --check --print` with MSYS2's g++. Its list and
+   GCC 15's (68 names) were merged in `748b7e9`; the check has passed since
+   (`da5f11f`).
 3. **Golden examples with GCC 12 and 14**: the gcc job has `gcc:12.4.0`
-   (12.5 was under 7 days old) and `gcc:14.3.0` beside 11 and 15. _Waiting for CI._
+   (12.5 was under 7 days old) and `gcc:14.3.0` beside 11 and 15. Both
+   jobs' test steps, golden examples included, passed on `da5f11f`.
 
 **(c) Docs and the getting-started guide** (`44a6dd2`, `f6ac6d1`): the
 README's status and _What works today (M3)_, the user guide's index and the
@@ -954,8 +957,7 @@ M6 against the code at `1f2ba17`. No session has been run.
   them as deferred, as for M2;
 - the gaps of (b): whether to record the friendly rules' fixtures from
   GCC 11, 14 and 16 and to check the standard-name table against GCC 16.
-  _Decided on 2026-12-21_: close them now; done above, but for CI's GCC 12,
-  15 and 16 output;
+  _Decided on 2026-12-21_: close them now; done above;
 - the roadmap's M3 list still names _Expression slots_ (typing into a
   slot, _Expand_ and _Collapse_): they were not built in M3 (decision W4E-4
   of [w4-editor-tools.md](m3-contracts/w4-editor-tools.md) left the slots
