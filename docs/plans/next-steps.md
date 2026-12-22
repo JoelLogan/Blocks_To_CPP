@@ -766,7 +766,18 @@ agent and a review):
      _Done on 2026-12-21_ (`27738fc`): typing into every value and
      condition slot, coloured by token kind, parsed as you type, one undo
      step per edit, drafts underlined, the quick fix _Use “score”_, and the
-     flow `expr-slots` at three window sizes; no Rust.
+     flow `expr-slots` at three window sizes; no Rust. R13e _Done on
+     2026-12-22_ (`41bbaf7`, `46f7a2a`, `821077c`, `4ad68a6`, `9768b4f`,
+     `b453140`, `5d33828`): the bitwise operators and shifts, `[ ]` and
+     `.at`, fields, the closed member and library calls, `static_cast` to
+     the four basic types and brace lists, each lowered to its block's
+     node; number suffixes read and refused (`B2C-E0310`); the forms of M4
+     explained; new codes `B2C-E0444` and `B2C-E0445`. The core is
+     1,930,263 bytes after wasm-opt -Oz (+24,411), over the R13s trigger
+     of 1,915,000, so R13s runs before R13d. The benchmark
+     `webview.slot-typing-1000.max-task` (reported, not gated): medians of
+     1,027.5 and 1,025 ms per keystroke here, mostly Blockly re-rendering
+     `main`.
 
 4. **A saving pass on the WebAssembly core** (owner decision of
    2026-11-24, with the budget raised to 2,100,000 bytes): measure what

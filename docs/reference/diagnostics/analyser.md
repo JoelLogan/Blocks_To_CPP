@@ -435,7 +435,13 @@ Codes by area:
   `mod` on text, comparing text with a number or character, `and`/`or`/`not`
   on text, `change by` on a text variable, `change … add to the end` on a
   variable that is not text, or a bitwise `change` (`&=`, `|=`, `^=`, `<<=`,
-  `>>=`) on a variable that is not an `int`. Arithmetic, the signs and
+  `>>=`) on a variable that is not an `int`. In a slot, the bitwise
+  operators `&`, `|`, `^`, `~` and the shifts `<<`, `>>` take whole numbers
+  only (`int` or `char`; a true/false value is refused, since `&&` and `||`
+  are meant), and `[ ]`, `.at`, `size()`, `length()`, `empty()`, `front()`,
+  `top()`, `contains` and `substr` are refused on values they do not work
+  on ("`length()` works on text, but `v` is a list of int."). Arithmetic,
+  the signs and
   `change by` need numbers (or true/false values), and `and`, `or` and `not`
   true/false values (or numbers), so a list or a struct is refused there
   too. Two values that are not numbers, true/false values or text can be
@@ -496,7 +502,9 @@ Codes by area:
 * **Meaning:** a call gives a function more values than it has inputs, or
   fewer than its inputs without a default value, or *new … with* has a
   number of parts other than its struct's fields, or the pattern of
-  *format … with* has a number of places (`{}`) other than its values.
+  *format … with* has a number of places (`{}`) other than its values, or a
+  member function or library function in a slot gets another number of
+  values than it takes ("`substr()` takes 2 values, but 1 is given.").
 * **Example:** `area (5)` typed in a slot, where `area` has the inputs
   `width` and `height`.
 * **Message:** "`area` needs 2 values, but 1 is given." / "`greet` needs 1
@@ -570,11 +578,17 @@ Codes by area:
   (with optional `'` separators); decimal numbers like `3.14`, `.5` or `1e-3`.
   A number may start with one `-` or `+` (`-1`, `+3`), which is applied as a
   sign. A whole number with a leading `0` is not allowed, because C++ would
-  read it as octal; it gets its own message.
-* **Example:** `1.2.3`, `--1`, `012`.
+  read it as octal; it gets its own message. A number with a C++ suffix
+  (`5u`, `10L`, `10ull`, `10z`, `2.5f`) is read and checked, then refused,
+  because its type (`unsigned`, `long`, `std::size_t`, `float`) is none that
+  Blocks2Cpp has yet; the message names the type and what to write instead.
+* **Example:** `1.2.3`, `--1`, `012`, `5u`.
 * **Message:** "`1.2.3` is not a number. Write whole numbers like 42 and
   decimal numbers like 3.14." For a leading zero: "Write `12`, not `012`: in
-  C++ a number that starts with 0 is octal."
+  C++ a number that starts with 0 is octal." For a suffix: "`5u` is an
+  unsigned number (unsigned int), which Blocks2Cpp doesn't have yet: write
+  `5`." / "`2.5f` is a float, which Blocks2Cpp doesn't have yet: write `2.5`
+  for a double."
 * **How to fix:** correct the number.
 
 ## B2C-E0311 Different kinds of values in a conditional value
@@ -659,8 +673,12 @@ Codes by area:
 * **Meaning:** a block that takes its type from the place it is plugged into
   (such as `list of`, whose items' type comes from the variable it is stored
   in) is plugged in where nothing says which type it should have: in
-  `print`, in a `create` block whose type is `auto`, or in `for each`.
-* **Example:** `create [auto] [scores] = (list of (1) (2))`.
+  `print`, in a `create` block whose type is `auto`, or in `for each`. A
+  list in braces typed in a slot (`{1, 2, 3}`) is the same: it takes its
+  type from the slot's place (a `create` with a chosen type, `set`,
+  `return`, a function's input, an item of another list).
+* **Example:** `create [auto] [scores] = (list of (1) (2))`, or `{1, 2}`
+  typed in a `print`.
 * **Message:** "This block takes its type from where it is plugged in, but
   nothing there says which type it should have. Plug it in where the type is
   known, such as the value of a 'create' block with a chosen type."
@@ -1045,8 +1063,11 @@ Codes by area:
   after it, a member function without its brackets, `( )` after something
   that is not a function, or an operator that slots do not accept. Slots
   only compute values: `=`, `+=` and `++` change variables (use `set` and
-  `change` blocks), and `->`, `::` and keywords other than `true` and
-  `false` are not available yet.
+  `change` blocks). The forms whose types come later (M4) are explained:
+  `->`, unary `*` and `&`, `this` and `nullptr` (pointers and classes),
+  `const_cast` and `dynamic_cast`, template arguments (`f<int>(x)`) and
+  `<=>`; and so are those no slot takes: `reinterpret_cast`, `new`,
+  `delete`, `sizeof`, lambdas and a type name where a value is expected.
 * **Example:** `x = 1` in a condition.
 * **Message:** "`=` changes a variable, which an expression can't do. Use a
   'set' block to change a variable, or `==` to compare."
@@ -1324,8 +1345,12 @@ Codes by area:
   always 0 whose result (infinity or `nan`) goes straight into a whole
   number: a whole-number or character variable, parameter or return value,
   a count, loop bound, random-number bound or exit code, `(x) as [int]`, or
-  `change [x] divided by (0.0)` on a whole-number variable. A part of an
-  expression that never runs is not reported, as for `B2C-E0316`.
+  `change [x] divided by (0.0)` on a whole-number variable. A shift in a
+  slot that the analyser works out is reported too when C++ leaves it
+  undefined: by a negative amount or by 32 or more (`1 << 32`), and, in a
+  C++17 project, a negative number shifted left or a result beyond 32 bits
+  (`5 << 30`), which C++20 defines. A part of an expression that never runs
+  is not reported, as for `B2C-E0316`.
 * **Example:** `create [int] [big] = (3000000000)`, or `(2147483647) + (1)`.
 * **Message:** "`3000000000` is too large for a whole number (the largest is
   2147483647). Write it as a decimal number, such as 3000000000.0, if you

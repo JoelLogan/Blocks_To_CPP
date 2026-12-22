@@ -725,6 +725,22 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   misspelt name one or two letters from a variable offers the quick fix
   _Use “score”_. Number, text and character slots keep their look and open
   the same editor.
+- More C++ in expression slots: the bitwise operators `&`, `|`, `^`, `~` and
+  the shifts `<<`, `>>` on whole numbers; `v[i]` and `v.at(i)` on lists,
+  deques, maps and text; a struct's fields (`p.x`); the member functions
+  `size`, `length`, `empty`, `front`, `top`, `contains` and `substr`; the
+  library functions of the math and text blocks (`std::sqrt`, `std::max`,
+  `std::to_string`, `std::stoi`, …); `static_cast` to `int`, `double`,
+  `char` and `bool`; and brace lists such as `{1, 2, 3}` where the type is
+  known. Each becomes the block that writes the same C++, with its checks;
+  `v.size()` is an `int`. New diagnostics `B2C-E0444` (no such field) and
+  `B2C-E0445` (a member function a slot can't call yet).
+- Number suffixes (`5u`, `10L`, `2.5f`) are read and explained: their types
+  do not exist yet, so the message says what to write instead. Pointers,
+  `this`, `nullptr`, template arguments and `<=>` are explained as coming
+  in a later version.
+- A benchmark of typing into a slot at 1,000 blocks
+  (`webview.slot-typing-1000.max-task`), reported, not gated.
 
 ### Changed
 

@@ -788,4 +788,37 @@ Agreed, 2026-12-21: the owner decided §11 as recommended.
   * A problem is announced when typing pauses (700 ms), once per message.
   * The context-menu key's *Expand into blocks* is R13c's; the benchmark
     `webview.slot-typing-1000.max-task` of §6 is not built.
-* Next: R13e, the grammar and number forms.
+* **R13e, the grammar and number forms: done on 2026-12-22** (`41bbaf7`,
+  `46f7a2a`, `821077c`, `4ad68a6`, `9768b4f`, `b453140`, `5d33828`). The
+  core is 1,930,263 bytes after wasm-opt -Oz (1,905,852 before, +24,411),
+  over EXP-9's trigger of 1,915,000, so R13s runs before R13d; it passed
+  1,915,000 with the postfix forms (1,919,185). The benchmark
+  `webview.slot-typing-1000.max-task` of §6, assigned to R13e by the
+  coordinator, gave medians of 1,027.5 and 1,025 ms per keystroke in two
+  runs here (reported, not gated); the preview's spans are ~77 ms of it,
+  the rest Blockly re-rendering `main`, as for a paste. As built, beyond
+  or short of §2.5:
+  * The Rust table is `b2c-lang/src/library.rs`; a test there reads
+    `slots/library.ts` and holds the two equal, name for name.
+  * The bitwise operators and shifts take `int` and `char`; a `bool` is
+    `B2C-E0302` too. The checks know the project's standard: a shift by a
+    negative amount or by 32 or more is `B2C-E0517` in both; a negative
+    number shifted left, or a result beyond 32 bits, only in C++17 (C++20
+    defines both, and g++ warns about the first under C++17). The printer
+    parenthesises every operand of a bitwise operator that is another
+    operator, as `-Wparentheses` asks.
+  * `s[i]` on text is *letter of*, written `s.at(i)`; `m[k]` on a map is
+    written `m.at(k)`, as *item of* writes it. `std::to_string` is *as
+    text* and written as it writes it (`b2c::to_text(d)` for a `double`).
+  * `s.empty()` on text and `v.front()` on a list are refused (no block
+    writes them); the message names what to use.
+  * A brace list is taken where C++ takes one: a whole slot, a call's
+    argument, an item of a list; elsewhere it is `B2C-E0440`. A slot that
+    starts with `{` is put off as a place-typed block is, so `create`,
+    `set`, `return`, calls and *add* give it their type.
+  * The suffix message for a leading zero is the existing one ("Write
+    `17`, not `017`").
+  * `slot_parse`'s tree has the kinds `index`, `member`, `method` (`op`
+    the member), `lib` (`op` the function), `cast` (`op` the type) and
+    `list`.
+* Next: R13s, the saving step (EXP-9), then R13c and R13d.
