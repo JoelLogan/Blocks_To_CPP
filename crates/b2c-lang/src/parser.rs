@@ -6,6 +6,9 @@
 //! precedence:
 //!
 //! ```ebnf
+//! slot           = init ;
+//! init           = brace_list | expr ;
+//! brace_list     = "{" [ init { "," init } ] "}" ;
 //! expr           = logical_or [ "?" expr ":" expr ] ;
 //! logical_or     = logical_and { ( "||" | "or" ) logical_and } ;
 //! logical_and    = bit_or { ( "&&" | "and" ) bit_or } ;
@@ -21,7 +24,7 @@
 //! postfix        = primary { "[" expr "]" | "." ref | "." member call_args } ;
 //! primary        = num | str | chr | "true" | "false" | ref [ call_args ] | library call_args
 //!                | "static_cast" "<" type ">" "(" expr ")" | "(" expr ")" ;
-//! call_args      = "(" [ expr { "," expr } ] ")" ;
+//! call_args      = "(" [ init { "," init } ] ")" ;
 //! ```
 //!
 //! A `member` and a `library` function are `kw` tokens of the closed
@@ -148,6 +151,11 @@ pub(crate) enum SyntaxKind<'t> {
         /// The value converted.
         value: Box<Syntax<'t>>,
     },
+    /// A brace list `{a, b}`, typed by its place.
+    List {
+        /// The items in order.
+        items: Vec<Syntax<'t>>,
+    },
     /// `object[index]`.
     Index {
         /// The collection or text.
@@ -228,6 +236,8 @@ pub(crate) enum ParseErrorKind {
     UnknownMember,
     /// `static_cast` not followed by `<type>(`.
     CastSyntax,
+    /// A `{` without its `}`.
+    UnclosedBrace,
 }
 
 /// A parse error and the token range it points at.
@@ -266,7 +276,11 @@ pub(crate) fn parse(tokens: &[Token], draft: bool) -> Result<Syntax<'_>, ParseEr
         });
     }
     let mut parser = Parser { tokens, pos: 0 };
-    let expr = parser.expr(0)?;
+    let expr = parser.init_expr(0)?;
+    if parser.pos < tokens.len() && matches!(expr.kind, SyntaxKind::List { .. }) {
+        // `{1} + 2`: a brace list is no operand (explained at its `{`).
+        return Err(Parser::error(ParseErrorKind::UnsupportedOp, 0));
+    }
     if parser.pos < tokens.len() {
         return Err(parser.unexpected(Expected::End));
     }
@@ -327,6 +341,8 @@ enum Expected {
     ArgSeparator(usize),
     /// The `]` closing the `[` at this index.
     CloseBracket(usize),
+    /// `,` or `}` in the brace list opened at this index.
+    BraceSeparator(usize),
     /// The end of the slot.
     End,
 }
@@ -378,6 +394,41 @@ impl<'t> Parser<'t> {
             else_value: Box::new(else_value),
         };
         Syntax::node(kind, span, levels, question)
+    }
+
+    /// An expression where C++ also takes a brace list (`init = brace_list
+    /// | expr`): a whole slot, a call's argument, an item of a brace list.
+    fn init_expr(&mut self, depth: usize) -> Result<Syntax<'t>, ParseError> {
+        if self.peek_op() != Some("{") {
+            return self.expr(depth);
+        }
+        // `brace_list = "{" [ init { "," init } ] "}"`.
+        let open = self.pos;
+        self.pos += 1;
+        let mut items = Vec::new();
+        if self.peek_op() == Some("}") {
+            self.pos += 1;
+        } else {
+            loop {
+                if depth >= MAX_EXPR_DEPTH {
+                    return Err(Self::error(
+                        ParseErrorKind::TooDeep,
+                        self.pos.min(self.tokens.len() - 1),
+                    ));
+                }
+                items.push(self.init_expr(depth + 1)?);
+                match self.peek_op() {
+                    Some(",") => self.pos += 1,
+                    Some("}") => {
+                        self.pos += 1;
+                        break;
+                    }
+                    _ => return Err(self.unexpected(Expected::BraceSeparator(open))),
+                }
+            }
+        }
+        let levels = items.iter().map(|item| item.levels).max().unwrap_or(0);
+        Syntax::node(SyntaxKind::List { items }, (open, self.pos), levels, open)
     }
 
     /// An expression one nesting level deeper.
@@ -603,7 +654,13 @@ impl<'t> Parser<'t> {
             return Ok(args);
         }
         loop {
-            args.push(self.nested_expr(depth)?);
+            if depth >= MAX_EXPR_DEPTH {
+                return Err(Self::error(
+                    ParseErrorKind::TooDeep,
+                    self.pos.min(self.tokens.len() - 1),
+                ));
+            }
+            args.push(self.init_expr(depth + 1)?);
             match self.peek_op() {
                 Some(",") => self.pos += 1,
                 Some(")") => {
@@ -624,6 +681,7 @@ impl<'t> Parser<'t> {
             return match expected {
                 Expected::Close(open) | Expected::ArgSeparator(open) => Self::error(K::UnclosedParen, open),
                 Expected::CloseBracket(open) => Self::error(K::UnclosedBracket, open),
+                Expected::BraceSeparator(open) => Self::error(K::UnclosedBrace, open),
                 Expected::Colon(question) => Self::error(K::MissingColon, question),
                 Expected::Value | Expected::End => {
                     Self::error(K::Incomplete, self.tokens.len().saturating_sub(1))
@@ -639,6 +697,9 @@ impl<'t> Parser<'t> {
                 ("]", Expected::End) => K::UnmatchedBracket,
                 (_, Expected::CloseBracket(open)) if op == ")" || op == "," => {
                     return Self::error(K::UnclosedBracket, open);
+                }
+                (_, Expected::BraceSeparator(open)) if op == ")" || op == "]" => {
+                    return Self::error(K::UnclosedBrace, open);
                 }
                 (")" | ",", Expected::Colon(question)) => return Self::error(K::MissingColon, question),
                 (":", _) => K::StrayColon,
@@ -750,6 +811,9 @@ mod tests {
                 };
                 format!("cast<{ty}>({})", show(value))
             }
+            SyntaxKind::List { items } => {
+                format!("{{{}}}", items.iter().map(show).collect::<Vec<_>>().join(", "))
+            }
             SyntaxKind::Index { object, index } => format!("{}[{}]", show(object), show(index)),
             SyntaxKind::Member { object, field } => {
                 format!("{}.{}", show(object), field.as_str().trim_start_matches("sym_"))
@@ -780,6 +844,31 @@ mod tests {
             }
         }
         tokens
+    }
+
+    #[test]
+    fn brace_lists() {
+        use ParseErrorKind as K;
+        assert_eq!(ok("{1, a + 2, f(3)}"), "{1, (a Add 2), f(3)}");
+        assert_eq!(ok("{}"), "{}");
+        assert_eq!(ok("{{1, 2}, {}}"), "{{1, 2}, {}}");
+        assert_eq!(ok("f({1}, {a, b})"), "f({1}, {a, b})");
+        assert_eq!(err("{1, 2"), (K::UnclosedBrace, 0, 1));
+        assert_eq!(err("{1 2}"), (K::MissingOperator, 2, 3));
+        assert_eq!(err("{1, 2)"), (K::UnclosedBrace, 0, 1));
+        // Only where C++ takes a brace list.
+        assert_eq!(err("1 + {2}"), (K::UnsupportedOp, 2, 3));
+        assert_eq!(err("{1} + 2"), (K::UnsupportedOp, 0, 1));
+        assert_eq!(err("(a ? {1} : {2})"), (K::UnsupportedOp, 3, 4));
+        // Each level of braces is a level of the tree.
+        let deep = format!("{}1{}", "{".repeat(MAX_EXPR_DEPTH), "}".repeat(MAX_EXPR_DEPTH));
+        assert_eq!(parse(&toks(&deep), false).map(|t| t.levels), Ok(MAX_EXPR_DEPTH));
+        let deep = format!(
+            "{}1{}",
+            "{".repeat(MAX_EXPR_DEPTH + 1),
+            "}".repeat(MAX_EXPR_DEPTH + 1)
+        );
+        assert_eq!(parse(&toks(&deep), false).map_err(|e| e.kind), Err(K::TooDeep));
     }
 
     #[test]

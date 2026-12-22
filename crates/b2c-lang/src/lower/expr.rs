@@ -7,7 +7,7 @@ use b2c_ir::ids::{BlockId, SymbolId};
 use b2c_ir::sast::{BinaryOp, Expr, ExprKind, Origin, PassMode, UnaryOp};
 use b2c_ir::sig::PartType;
 use b2c_ir::text::{CharLit, NumError, NumLit, NumType, StrLit};
-use b2c_ir::types::{Type, TypeClass};
+use b2c_ir::types::{LibType, Type, TypeClass};
 use b2c_model::{Block, ExprInput, Input, Token};
 
 use super::convert::Subject;
@@ -765,13 +765,25 @@ impl Lowerer<'_> {
 
     /// Parses and lowers an expression slot.
     fn slot(&mut self, block: &BlockId, input: &str, slot: &ExprInput) -> Expr {
+        self.slot_in(block, input, slot, None)
+    }
+
+    /// [`Self::slot`] with the type its place expects, which a brace list
+    /// in it reads (as *list of* reads its place; slots.md §3).
+    pub(super) fn slot_in(
+        &mut self,
+        block: &BlockId,
+        input: &str,
+        slot: &ExprInput,
+        place: Option<&Type>,
+    ) -> Expr {
         let ctx = Slot {
             block,
             input,
             tokens: &slot.expr,
         };
         let expr = match parser::parse(&slot.expr, slot.draft) {
-            Ok(tree) => self.syntax(&tree, &ctx),
+            Ok(tree) => self.syntax_in(&tree, &ctx, place),
             Err(error) => {
                 self.report_parse_error(&error, &ctx);
                 error_expr(self.slot_origin(&ctx, 0, ctx.tokens.len()))
@@ -796,6 +808,13 @@ impl Lowerer<'_> {
     }
 
     fn syntax(&mut self, tree: &Syntax<'_>, ctx: &Slot<'_>) -> Expr {
+        self.syntax_in(tree, ctx, None)
+    }
+
+    /// [`Self::syntax`] where the value's place expects `place`, which only
+    /// a brace list reads.
+    #[allow(clippy::too_many_lines, reason = "one arm per form of the grammar")]
+    fn syntax_in(&mut self, tree: &Syntax<'_>, ctx: &Slot<'_>, place: Option<&Type>) -> Expr {
         let origin = self.slot_origin(ctx, tree.start, tree.end);
         match &tree.kind {
             SyntaxKind::Number(text) => {
@@ -822,7 +841,16 @@ impl Lowerer<'_> {
             SyntaxKind::Call { callee, args } => {
                 let location = self.slot_origin(ctx, tree.start, tree.start + 1).location();
                 let sig = self.resolve_function(callee, &location);
-                let args = args.iter().map(|arg| self.syntax(arg, ctx)).collect();
+                // Each argument's place is its parameter's type.
+                let params: Vec<Type> = sig
+                    .as_ref()
+                    .map(|sig| sig.params.iter().map(|param| param.ty.clone()).collect())
+                    .unwrap_or_default();
+                let args = args
+                    .iter()
+                    .enumerate()
+                    .map(|(index, arg)| self.syntax_in(arg, ctx, params.get(index)))
+                    .collect();
                 self.finish_call(callee, sig, args, origin, false, None)
             }
             SyntaxKind::Unary { op, operand } => {
@@ -858,6 +886,22 @@ impl Lowerer<'_> {
                 let at = self.slot_origin(ctx, tree.start + 2, tree.start + 3).location();
                 let value = self.syntax(value, ctx);
                 self.slot_cast(ty, value, at, origin)
+            }
+            SyntaxKind::List { items } => {
+                // Each item's place is the list's element type.
+                let item = match place {
+                    Some(Type::Lib(app))
+                        if matches!(app.ty(), LibType::Vector | LibType::Deque | LibType::Set) =>
+                    {
+                        app.args().first().cloned()
+                    }
+                    _ => None,
+                };
+                let items = items
+                    .iter()
+                    .map(|entry| self.syntax_in(entry, ctx, item.as_ref()))
+                    .collect();
+                self.slot_list(items, item.as_ref(), place, origin)
             }
             SyntaxKind::Index { object, index } => {
                 let object = self.syntax(object, ctx);

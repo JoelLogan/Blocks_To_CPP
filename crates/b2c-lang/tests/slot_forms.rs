@@ -587,7 +587,7 @@ fn items_fields_and_member_functions_check_their_values() {
     );
     assert_eq!(
         member_problem("v.size"),
-        "B2C-E0440: `size` is a member function: call it with brackets, as in size()."
+        "B2C-E0440: `size` is a function: call it with brackets, as in size()."
     );
     assert_eq!(
         member_problem("line . 5"),
@@ -694,4 +694,98 @@ fn library_calls_and_casts_check_their_values() {
          from -2147483648 to 2147483647), so C++ gives an unpredictable result. Use smaller values, or keep it \
          a decimal number."
     );
+}
+
+// --- Brace lists -------------------------------------------------------------------------
+
+/// `int total(const std::vector<int>& items)` and `std::vector<int>
+/// pair()`, for the brace lists of calls and of `return`.
+fn list_functions() -> Vec<Value> {
+    let list = json!({"std::vector": "int"});
+    vec![
+        json!({"id": "fn_total", "type": "func.define", "v": 1,
+               "fields": {"NAME": {"sym": sym("total"), "name": "total"}, "RETURNS": "int"},
+               "extra": {"params": [{"sym": sym("items"), "name": "items", "type": list.clone(), "mode": "read_only"}]},
+               "statements": {"BODY": [ret(Some(slot("items.size()")))]}}),
+        json!({"id": "fn_pair", "type": "func.define", "v": 1,
+               "fields": {"NAME": {"sym": sym("pair"), "name": "pair"}, "RETURNS": list},
+               "statements": {"BODY": [ret(Some(slot("{1, 2}")))]}}),
+    ]
+}
+
+#[test]
+fn brace_lists_take_the_type_of_their_place() {
+    let grid = json!({"std::vector": {"std::vector": "int"}});
+    let code = cpp(program_with(
+        list_functions(),
+        vec![
+            create(json!({"std::vector": "int"}), "v", slot("{1, i, j + 1}")),
+            create(json!({"std::deque": "double"}), "q", slot("{1, 2.5, d}")),
+            create(json!({"std::set": "char"}), "t", slot("{'a', c}")),
+            create(grid.clone(), "g", slot("{{1, 2}, {}, {i}}")),
+            set("v", slot("{}")),
+            json!({"id": id(), "type": "coll.add", "v": 1, "fields": {"LIST": {"ref": sym("g")}},
+                   "inputs": {"VALUE": slot("{4, 5}")}}),
+            set("i", slot("total({3, 4}) + total(pair()) + total(v)")),
+            print(vec![slot("q.size()"), slot("t.size()"), slot("g.size()")]),
+        ],
+    ));
+    holds(
+        &code,
+        &[
+            "std::vector<int> v = {1, i, j + 1};",
+            "std::deque<double> q = {1, 2.5, d};",
+            "std::set<char> t = {'a', c};",
+            "std::vector<std::vector<int>> g = {{1, 2}, {}, {i}};",
+            "v = {};",
+            "g.push_back({4, 5});",
+            "i = total({3, 4}) + total(pair()) + total(v);",
+            "return {1, 2};",
+        ],
+    );
+}
+
+#[test]
+fn brace_lists_need_a_list_place() {
+    let no_place = "B2C-E0315: A list in braces takes its type from where it is, but nothing here says which type \
+                    it should have. Use it where the type is known, such as the value of a 'create' block with a \
+                    chosen type, or an input of a function.";
+    assert_eq!(problem("{1, 2}"), no_place);
+    let a = analysed("c++20", program(vec![create(json!("auto"), "x", slot("{1}"))]));
+    assert_eq!(reported(&a), [no_place]);
+    let a = analysed("c++20", program(vec![set("i", slot("{1}"))]));
+    assert_eq!(
+        reported(&a),
+        ["B2C-E0301: A list in braces makes a list, a deque or a set, but a whole number is needed here."]
+    );
+    let a = analysed(
+        "c++20",
+        program(vec![create(
+            json!({"std::vector": "int"}),
+            "v",
+            slot("{1, \"two\"}"),
+        )]),
+    );
+    assert_eq!(
+        reported(&a),
+        [
+            "B2C-E0301: An item of the list needs a whole number, but this is text. Text is not turned into a number \
+          automatically."
+        ]
+    );
+    let a = analysed(
+        "c++20",
+        program(vec![create(json!({"std::vector": "int"}), "v", slot("{2.5}"))]),
+    );
+    assert_eq!(codes(&a), ["B2C-W0518"]);
+    assert_eq!(
+        problem("1 + {2}"),
+        "B2C-E0440: A list in braces, such as {1, 2, 3}, can only be a whole value or an input of a function, \
+         not part of a calculation."
+    );
+    assert_eq!(
+        problem("{1, 2"),
+        "B2C-E0440: This `{` is never closed. Add a matching `}`, with a `,` between the items."
+    );
+    assert_eq!(problem("std::abs({1})"), no_place);
 }

@@ -343,3 +343,38 @@ fn library_calls_and_casts() {
         "1.5 128 2 3 7\n9 1.5 5 5\n42 2 7!\n22 H 3.5\ntrue 97\n",
     );
 }
+
+#[test]
+fn brace_lists() {
+    let list = json!({"std::vector": "int"});
+    runs(
+        "lists",
+        &[json!({"id": "fn_total", "type": "func.define", "v": 1,
+                 "fields": {"NAME": {"sym": sym("total"), "name": "total"}, "RETURNS": "int"},
+                 "extra": {"params": [{"sym": sym("items"), "name": "items", "type": list.clone(),
+                                       "mode": "read_only"}]},
+                 "statements": {"BODY": [{"id": id(), "type": "func.return", "v": 1,
+                                          "inputs": {"VALUE": slot("items[0] + items.size()")}}]}})],
+        &[
+            create(list.clone(), "v", "{4, 5, 6}"),
+            create(
+                json!({"std::vector": {"std::vector": "int"}}),
+                "g",
+                "{{1, 2}, {}, {3}}",
+            ),
+            create(json!({"std::set": "char"}), "t", "{'b', 'a', 'b'}"),
+            create(json!({"std::deque": "double"}), "q", "{1, 2.5}"),
+            add("g", "{7, 8, 9}"),
+            print(&[
+                "v.size()",
+                "g.size()",
+                "g[0][1]",
+                "g[3].size()",
+                "t.size()",
+                "q[0] + q[1]",
+            ]),
+            print(&["total({10, 20})", "total(v)"]),
+        ],
+        "3 4 2 3 2 3.5\n12 7\n",
+    );
+}

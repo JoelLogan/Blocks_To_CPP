@@ -253,10 +253,15 @@ impl<'d> Lowerer<'d> {
     /// when it holds a place-typed block. A required part that is absent or
     /// disabled is reported as [`Lowerer::required_input`] reports it.
     pub(super) fn typed_input(&mut self, block: &Block, typed: &mut Typed<'_>, part: &str, required: bool) {
-        let place_typed = matches!(
-            crate::access::input(block, part),
-            Some(Input::Block(nested)) if !nested.block.disabled && self.is_place_typed(&nested.block)
-        );
+        // A block that takes its type from its place, or a slot that is a
+        // brace list (`{1, 2}`, *list of* typed).
+        let place_typed = match crate::access::input(block, part) {
+            Some(Input::Block(nested)) => !nested.block.disabled && self.is_place_typed(&nested.block),
+            Some(Input::Expr(slot)) => {
+                matches!(slot.expr.first(), Some(b2c_model::Token::Op(op)) if op == "{")
+            }
+            None => false,
+        };
         let value = if place_typed {
             Value::Deferred
         } else if required {
@@ -307,6 +312,7 @@ impl<'d> Lowerer<'d> {
             };
             let lowered = match crate::access::input(block, part) {
                 Some(Input::Block(nested)) => self.value_block(&nested.block, expects.as_ref()),
+                Some(Input::Expr(slot)) => self.slot_in(&block.id, part, slot, expects.as_ref()),
                 _ => error_expr(self.origin(&block.id, Part::Input { name: part.clone() })),
             };
             *value = Value::Lowered(lowered);

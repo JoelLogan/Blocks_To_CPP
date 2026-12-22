@@ -7,7 +7,8 @@
 //! that writes the same C++ lowers to (*item of*, *letter of*, *of*,
 //! *length of*, *is empty*, *next item of*, *contains*, *part of*, the math
 //! blocks, *as text*, *as number*, *convert*), with that block's checks, so
-//! later stages cannot tell a slot from the block.
+//! later stages cannot tell a slot from the block; and a brace list, *list
+//! of*, typed by its place.
 
 use b2c_ir::diag::Location;
 use b2c_ir::ids::SymbolId;
@@ -344,5 +345,55 @@ impl Lowerer<'_> {
             }
         };
         self.convert_value(to, value, origin)
+    }
+
+    /// A brace list `{a, b}` (*list of*): its type is its place's, which
+    /// must be a list, a deque or a set (`B2C-E0301`); without a place it is
+    /// `B2C-E0315`. Each item (already lowered with `item`, the element
+    /// type, as its place) is checked against the element type.
+    pub(super) fn slot_list(
+        &mut self,
+        items: Vec<Expr>,
+        item: Option<&Type>,
+        place: Option<&Type>,
+        origin: Origin,
+    ) -> Expr {
+        let location = origin.location();
+        let ty = match place {
+            None => {
+                self.diags.error(
+                    codes::NO_PLACE_TYPE,
+                    location,
+                    "A list in braces takes its type from where it is, but nothing here says which type it \
+                     should have. Use it where the type is known, such as the value of a 'create' block with a \
+                     chosen type, or an input of a function.",
+                );
+                Type::Error
+            }
+            Some(Type::Error) => Type::Error,
+            Some(place) => match (item, place.is_in(TypeClass::Listable, &self.symbols)) {
+                (Some(_), Some(true)) => place.clone(),
+                (_, Some(_)) => {
+                    let message = format!(
+                        "A list in braces makes a list, a deque or a set, but {} is needed here.",
+                        a_type(place, &self.symbols)
+                    );
+                    self.diags.error(codes::CONVERSION, location, message);
+                    Type::Error
+                }
+                (_, None) => Type::Error,
+            },
+        };
+        if let (Some(item), true) = (item, ty != Type::Error) {
+            let subject = phrase(String::from("An item of the list"), true);
+            for value in &items {
+                self.check_conversion(value, item, &subject);
+            }
+        }
+        Expr {
+            kind: ExprKind::ListOf(items),
+            ty,
+            origin,
+        }
     }
 }

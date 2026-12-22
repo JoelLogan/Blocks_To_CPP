@@ -28,8 +28,8 @@ use crate::typing::op_symbol;
 pub struct SlotNode {
     /// What it is: `num`, `str`, `chr`, `bool`, `ref`, `call`, `unary`,
     /// `binary`, `cond`, `index` (`v[i]`), `member` (`p.x`, its field the
-    /// node's last token), `method` (`v.size()`), `lib` (`std::sqrt(x)`) or
-    /// `cast` (`static_cast<int>(x)`).
+    /// node's last token), `method` (`v.size()`), `lib` (`std::sqrt(x)`),
+    /// `cast` (`static_cast<int>(x)`) or `list` (`{1, 2}`).
     pub kind: &'static str,
     /// The operator of a `unary` or `binary` node, in its C++ spelling (`!`
     /// for `not`, `&&` for `and`, `||` for `or`), the member's name of a
@@ -44,8 +44,8 @@ pub struct SlotNode {
     /// token), the operand of a `unary`, the two of a `binary`, the
     /// condition and both values of a `cond`, the value and the position of
     /// an `index`, the value of a `member`, the value and the arguments of
-    /// a `method`, the arguments of a `lib` call and the value of a `cast`.
-    /// Empty for the others.
+    /// a `method`, the arguments of a `lib` call, the value of a `cast` and
+    /// the items of a `list`. Empty for the others.
     pub kids: Vec<SlotNode>,
 }
 
@@ -138,6 +138,13 @@ fn node(tree: &Syntax<'_>) -> SlotNode {
             };
             ("cast", to, vec![node(value)])
         }
+        SyntaxKind::List { items } => {
+            let mut kids = Vec::with_capacity(items.len());
+            for item in items {
+                kids.push(node(item));
+            }
+            ("list", None, kids)
+        }
         SyntaxKind::Index { object, index } => ("index", None, vec![node(object), node(index)]),
         SyntaxKind::Member { object, .. } => ("member", None, vec![node(object)]),
         SyntaxKind::Method { object, name, args } => {
@@ -195,6 +202,7 @@ fn describe(token: Option<&Token>, name_of: &dyn Fn(&SymbolId) -> String) -> Str
 
 /// The code and message of a slot that does not parse: the one place both
 /// the analysis and [`parse_slot`] take them from.
+#[allow(clippy::too_many_lines, reason = "one arm per kind of error")]
 pub(crate) fn parse_error_message(
     error: &ParseError,
     tokens: &[Token],
@@ -287,6 +295,10 @@ pub(crate) fn parse_error_message(
                  can call size, length, empty, at, front, top, contains and substr."
             ),
         ),
+        K::UnclosedBrace => (
+            codes::SLOT_SYNTAX,
+            String::from("This `{` is never closed. Add a matching `}`, with a `,` between the items."),
+        ),
         K::CastSyntax => (
             codes::SLOT_SYNTAX,
             String::from("Write a cast as static_cast<int>(value), with int, double, char or bool."),
@@ -314,7 +326,11 @@ fn unsupported_op_message(token: Option<&Token>) -> String {
         "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=" | "++" | "--" => format!(
             "{shown_op} changes a variable, which an expression can't do. Use a 'change' block instead."
         ),
-        ";" | "{" | "}" => {
+        "{" => String::from(
+            "A list in braces, such as {1, 2, 3}, can only be a whole value or an input of a function, not part \
+             of a calculation.",
+        ),
+        ";" | "}" => {
             format!("{shown_op} can't be used in an expression: an expression is a single value.")
         }
         "->" | "::" => format!("{shown_op} can't be used in expressions yet."),
