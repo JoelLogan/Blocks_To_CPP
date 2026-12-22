@@ -399,6 +399,26 @@ function withoutRefused(text: string): string {
 
 let nextMessageId = 1;
 
+/**
+ * The range inside the quotes of `text` when `tokens` is one text or character literal and
+ * `text` is it as the editor shows it (`"hi"`, `'a'`), else null.
+ */
+export function quotedInner(
+  tokens: readonly TokenJson[],
+  text: string,
+): { readonly start: number; readonly end: number } | null {
+  const only = tokens.length === 1 ? tokens[0] : undefined;
+  if (only === undefined) {
+    return null;
+  }
+  const { kind } = tokenParts(only);
+  const quote = kind === 'str' ? '"' : kind === 'chr' ? "'" : null;
+  if (quote === null || text.length < 2 || !text.startsWith(quote) || !text.endsWith(quote)) {
+    return null;
+  }
+  return { start: 1, end: text.length - 1 };
+}
+
 /** The editor open on each field, while it is open. */
 const openEditors = new WeakMap<B2cTextInputBase, SlotEditor>();
 
@@ -486,20 +506,39 @@ class SlotEditor implements InlineEditor {
     this.update(input.value, false);
   }
 
+  /**
+   * A slot that holds one text or character literal opens with the characters inside its quotes
+   * selected, so typing replaces the words and keeps the quotes (`"hi"` → `"Hello"`): a slot takes
+   * C++ (03 §3.4), and the quotes are what make the words text. Ctrl+A selects them too.
+   */
+  opened(input: HTMLInputElement): void {
+    const inner = quotedInner(this.before.tokens, input.value);
+    if (inner !== null) {
+      input.setSelectionRange(inner.start, inner.end);
+    }
+  }
+
   keyDown(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
       this.cancelled = true;
     }
   }
 
-  /** Replaces what is typed (a printable key that opened the editor), caret at the end. */
+  /**
+   * Types what a printable key that opened the editor typed, caret after it: in place of the
+   * words inside the quotes of a lone text or character literal (as {@link opened} selects
+   * them), else in place of everything.
+   */
   type(text: string): void {
     const input = this.input;
     if (input === null) {
       return;
     }
-    input.value = text;
-    input.setSelectionRange(text.length, text.length);
+    const inner = quotedInner(this.before.tokens, input.value);
+    const start = inner?.start ?? 0;
+    const end = inner?.end ?? input.value.length;
+    input.value = input.value.slice(0, start) + text + input.value.slice(end);
+    input.setSelectionRange(start + text.length, start + text.length);
     input.dispatchEvent(new Event('input'));
   }
 

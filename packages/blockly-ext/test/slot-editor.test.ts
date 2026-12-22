@@ -349,6 +349,29 @@ describe('the one-token shadows', () => {
     }
   });
 
+  it('select the words inside a text or character literal’s quotes, so typing keeps them', async () => {
+    for (const [tokens, start, end] of [
+      [[{ num: '5' }], 0, 1],
+      [[{ str: 'hi' }], 1, 3],
+      [[{ chr: 'a' }], 1, 2],
+    ] as const) {
+      const setup = await setUp(tokens);
+      const input = open(setup);
+      expect([input.selectionStart, input.selectionEnd]).toEqual([start, end]);
+      press(input, 'Escape');
+    }
+  });
+
+  it('type a printable key inside a text literal’s quotes', async () => {
+    const setup = await setUp([{ str: 'hi' }]);
+    expect(openSlotEditor(slotOf(setup), 'H')).toBe(true);
+    const input = editorInput();
+    expect(input.value).toBe('"H"');
+    expect([input.selectionStart, input.selectionEnd]).toEqual([2, 2]);
+    press(input, 'Enter');
+    expect(readExprShadow(slotOf(setup))?.tokens).toEqual([{ str: 'H' }]);
+  });
+
   it('keep their type for one literal of their kind, a signed number included', async () => {
     const setup = await setUp([{ num: '5' }]);
     const shadow = slotOf(setup);

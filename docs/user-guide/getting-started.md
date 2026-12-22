@@ -145,7 +145,8 @@ when program starts
    0_ below the first one. Click the name _value_ and type `guess`. Leave its
    value at `0`.
 4. **Say hello.** From **Input / Output**, drag a _print_ block below the
-   variables. Click its text and type `Guess a number from 1 to 100!`.
+   variables. Click its text and type `Guess a number from 1 to 100!`. The
+   quotes around it stay: they are what make the words text.
 5. **Repeat until the guess is right.** From **Loops**, drag _repeat while_
    below the print, then click _while_ and choose _until_ in its menu. From
    **Math**, drag the comparison block (`0 < 0`) into the loop's condition
@@ -176,7 +177,9 @@ or condition slot: click it (or reach it with the keyboard and press
 variables, functions and operators each have their own colour), and names
 are looked up among the variables and functions that exist there. **Enter**,
 **Tab** or a click elsewhere keeps what you typed, as one step that
-**Ctrl+Z** takes back; **Escape** puts the slot back as it was. On a slot
+**Ctrl+Z** takes back; **Escape** puts the slot back as it was. In a slot
+that holds text, what you type replaces the words inside the quotes; press
+**Ctrl+A** first to replace the quotes too. On a slot
 that shows a variable menu, choose _Type an expression…_ at the top of the
 menu. Something the editor cannot understand yet, such as a misspelt name,
 is kept as you typed it and underlined with a wavy line; its message is in

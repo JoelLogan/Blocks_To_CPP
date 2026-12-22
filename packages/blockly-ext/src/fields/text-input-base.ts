@@ -29,6 +29,11 @@ export interface InlineEditor {
   readonly initialText: string;
   /** The input exists (in Blockly's widget div `div`): label it, listen to it, decorate it. */
   attach(input: HTMLInputElement, div: HTMLElement): void;
+  /**
+   * The editor is shown, focused and its text selected (Blockly selects it all): an editor may
+   * select less.
+   */
+  opened?(input: HTMLInputElement): void;
   /** A key went down in the input, before Blockly acts on it (Enter, Escape, Tab close the editor). */
   keyDown(event: KeyboardEvent): void;
   /** The editor has closed (after Blockly's own clean-up): commit or drop the edit. */
@@ -136,6 +141,18 @@ export abstract class B2cTextInputBase extends Blockly.FieldTextInput {
       this.inlineEditor.attach(input, div);
     }
     return input;
+  }
+
+  protected override showEditor_(
+    e?: Event,
+    quietInput?: boolean,
+    manageEphemeralFocus?: boolean,
+  ): void {
+    super.showEditor_(e, quietInput, manageEphemeralFocus);
+    const input = this.editorInput();
+    if (input !== null && quietInput !== true) {
+      this.inlineEditor?.opened?.(input);
+    }
   }
 
   protected override onHtmlInputKeyDown_(event: KeyboardEvent): void {

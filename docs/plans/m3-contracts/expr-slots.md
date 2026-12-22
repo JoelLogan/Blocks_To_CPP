@@ -774,6 +774,11 @@ Agreed, 2026-12-21: the owner decided §11 as recommended.
   * A printable key opens the editor except the editor's one-key
     shortcuts (`M` moves the block a slot is in, `T` opens the toolbox),
     which keep their meaning there; Enter opens the editor.
+  * A slot that holds one text or character literal opens with the
+    characters inside its quotes selected, and a printable key that opens it
+    types there, so typing `Hello` into `"hi"` gives `"Hello"` (added on
+    2026-12-22 after the guessing-game exit test typed the words without
+    quotes and got a draft; `getting-started.md` says so).
   * While the editor is open the slot's live tokens are what the canvas
     reads (`readExprShadow`), with an event Blockly does not record for
     undo; the commit is one `SlotEditEvent` in the editor's event group.
