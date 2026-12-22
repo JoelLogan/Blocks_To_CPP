@@ -29,6 +29,11 @@ overrides:
   # markdownlint 0.42.0 (through markdownlint-cli2 0.24.0) pins 2.8.6. 2.8.8 is the last
   # 2.8 patch release; drop this once markdownlint pins 2.8.7 or later.
   re2js: 2.8.8
+  # GHSA-wp8c-jm64-5g84 (high; parse5 >=7.0.0 <8.1.1, denial of service through incorrect
+  # low-surrogate pairing): jsdom 26.1.0 (through blockly and Vitest) asks for ^7. 8.1.1 is
+  # the fixed release; jsdom 26 loads it through require(esm). Drop this once jsdom 27 or
+  # later is the only one in the lockfile.
+  parse5: 8.1.1
 
 # Tracked `pnpm audit` exceptions (docs/spec/08-security.md §8.9). Each one names the
 # only path that reaches the package and is reviewed by its date.
