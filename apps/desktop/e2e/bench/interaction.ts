@@ -394,6 +394,30 @@ export async function timedShortcut(app: App, key: string, what: string): Promis
   return pressMeasurement(what, result);
 }
 
+/**
+ * Presses one key (`key`, a character or a WebDriver key) with real key input, as a person
+ * typing does, and times the page's tasks from the press until it has run no long task for
+ * {@link SETTLE_MS} (`what` names the press in messages), as {@link timedShortcut} does.
+ */
+export async function timedKey(app: App, key: string, what: string): Promise<TimedClick> {
+  const started: unknown = await app.driver.executeScript(
+    TASKS_START_SCRIPT,
+    TASKS_KEY,
+    LONG_TASK_MS,
+  );
+  if (started !== true) {
+    throw new Error('A task recorder was already running in the page');
+  }
+  await app.driver.actions({ async: true }).sendKeys(key).perform();
+  const result: unknown = await app.driver.executeAsyncScript(
+    TASKS_SETTLE_SCRIPT,
+    TASKS_KEY,
+    SETTLE_MS,
+    INTERACTION_TIMEOUT_MS,
+  );
+  return pressMeasurement(what, result);
+}
+
 /** The console's state line, and what it says once a program has ended (panels/console/header.ts). */
 export const CONSOLE_STATE = '[data-testid="console-state"]';
 export const CONSOLE_FINISHED = 'Finished';

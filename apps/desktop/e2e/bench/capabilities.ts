@@ -62,6 +62,16 @@ export const BENCH_HOOK_METHODS = {
   console: ['document', 'insertBlocks', 'consoleText'],
   // Opening the document, centring on the handle, where the handle is and where to grab it.
   drag: ['blockElement', 'code', 'selectBlock', 'grabPoint'],
+  // Opening the document, scrolling the slot's block into view, where its field is, and the
+  // slot's tokens after each round of typing.
+  'slot-typing': [
+    'blockElement',
+    'code',
+    'scrollCanvasBy',
+    'grabPoint',
+    'fieldElement',
+    'document',
+  ],
   // Opening the document, centring on the number block, where it and the column's inputs are, the
   // document after each drop, and the keyboard listing's span.
   'typed-slots': [
