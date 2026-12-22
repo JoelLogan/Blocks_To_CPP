@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use b2c_ir::BlockId;
+use b2c_ir::CollectBTree;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -153,7 +154,7 @@ pub fn security_summary(document: &Document) -> SecuritySummary {
             summary.file_system_blocks.push(block.id.clone());
         }
     });
-    let libraries: BTreeSet<&String> = document.project.build.libraries.iter().collect();
+    let libraries: BTreeSet<&String> = document.project.build.libraries.iter().collect_set();
     summary.libraries = libraries.into_iter().cloned().collect();
     summary
 }

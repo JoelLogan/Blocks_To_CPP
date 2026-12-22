@@ -54,6 +54,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
+use b2c_ir::CollectBTree;
 use b2c_ir::types::NoFacts;
 use b2c_ir::{BlockId, Location, ModuleId, Part, SymbolId, Type, TypeTerm};
 use b2c_model::{Block, Document, ExprInput, FieldValue, Input};
@@ -108,7 +109,7 @@ fn run_with(document: &Document, catalog: &Catalog, upgrades: &BlockUpgrades<'_>
         .modules
         .iter()
         .map(|module| module.id.as_str().to_owned())
-        .collect();
+        .collect_set();
     let has_blocks = completed.modules.iter().any(|m| !m.workspace.blocks.is_empty());
     if catalog.blocks.is_empty() {
         if has_blocks {

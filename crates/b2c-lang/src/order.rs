@@ -49,6 +49,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use b2c_ir::CollectBTree;
 use b2c_ir::diag::{DiagSource, Diagnostic, Location, Part};
 use b2c_ir::ids::{BlockId, SymbolId};
 use b2c_ir::layout::Layout;
@@ -331,7 +332,7 @@ impl Graph {
     /// go through them.
     pub(crate) fn report_cycles_except(&self, skip: &BTreeSet<usize>, diags: &mut Diags) {
         for cycle in self.cycles() {
-            let members: BTreeSet<usize> = cycle.iter().copied().collect();
+            let members: BTreeSet<usize> = cycle.iter().copied().collect_set();
             // One walk round the cycle serves every node on it; a node off
             // that walk gets its own.
             let start = cycle.first().copied();
@@ -342,8 +343,11 @@ impl Graph {
                 .iter()
                 .all(|node| self.nodes[*node].kind == NodeKind::Struct)
                 && round.iter().all(|dep| dep.field);
-            let on_round: BTreeMap<usize, usize> =
-                round.iter().enumerate().map(|(at, dep)| (dep.on, at)).collect();
+            let on_round: BTreeMap<usize, usize> = round
+                .iter()
+                .enumerate()
+                .map(|(at, dep)| (dep.on, at))
+                .collect_map();
             for &node in cycle.iter().filter(|node| !skip.contains(node)) {
                 let path: Vec<&Dep> = match on_round.get(&node) {
                     _ if Some(node) == start => round.clone(),
@@ -843,7 +847,7 @@ impl<'p> Reach<'p> {
             .iter()
             .copied()
             .filter(|id| is_global(id, symbols))
-            .collect();
+            .collect_set();
         for id in start.calls.iter().chain(&start.types).chain(built) {
             if let Some(&at) = self.place.get(*id) {
                 read.extend(self.reads[at].iter().copied());
@@ -1039,7 +1043,7 @@ fn function_seq(module: &Module, symbols: &SymbolTable) -> BTreeMap<usize, usize
                 .iter()
                 .enumerate()
                 .map(|(seq, item)| (*item, seq))
-                .collect()
+                .collect_map()
         })
         .unwrap_or_default()
 }
@@ -1109,7 +1113,7 @@ pub(crate) fn order_declarations<'p>(
                     let found = &graph.nodes[node];
                     item_symbol(modules.get(found.module)?.items.get(found.item)?)
                 })
-                .collect()
+                .collect_set()
         })
         .collect()
 }

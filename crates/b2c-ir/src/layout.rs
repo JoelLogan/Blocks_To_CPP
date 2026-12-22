@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::CollectBTree;
 use crate::ids::{ModuleId, SymbolId};
 use crate::sast::{ItemKind, Module, PassMode, SymbolTable};
 use crate::text::FileStem;
@@ -61,7 +62,7 @@ impl Layout {
             .iter()
             .filter_map(|module| FileStem::new(&module.name).ok())
             .map(|stem| stem.as_str().to_owned())
-            .collect();
+            .collect_set();
         // A name an earlier module has (the loader refuses that, but code
         // generation never trusts it) also takes the fallback.
         let mut claimed: BTreeSet<String> = BTreeSet::new();

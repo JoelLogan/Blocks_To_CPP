@@ -21,9 +21,11 @@
 //! * [`std_names`] and [`std_namespaces`]: the names the standard library
 //!   declares, and the standard namespaces a directive may nominate.
 //! * [`source_map`]: generated files and the map back to blocks.
+//! * [`btree`]: collecting into a `BTreeSet` or `BTreeMap` without a sort.
 //!
 //! It performs no I/O and compiles for `wasm32-unknown-unknown`.
 
+pub mod btree;
 pub mod diag;
 pub mod headers;
 pub mod ids;
@@ -40,6 +42,7 @@ pub mod std_namespaces;
 pub mod text;
 pub mod types;
 
+pub use btree::CollectBTree;
 pub use diag::{DiagCode, DiagSource, Diagnostic, Location, Part, Severity, has_errors};
 pub use headers::{Header, ItemHeaders};
 pub use ids::{BlockId, IdError, ModuleId, ProjectId, SymbolId};

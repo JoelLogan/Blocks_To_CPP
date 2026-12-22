@@ -54,6 +54,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use b2c_ir::CollectBTree;
 use b2c_ir::diag::Part;
 use b2c_ir::ids::{BlockId, ModuleId, SymbolId};
 use b2c_ir::sast::{Expr, ItemKind, Program, Stmt, Symbol, SymbolKind, SymbolTable};
@@ -325,7 +326,7 @@ impl ScopeIndex {
             }
         }
         if self.shared.iter().any(|(module, _, _)| *module != point.module) {
-            let own: BTreeSet<&str> = own.iter().map(|(key, _)| key.as_str()).collect();
+            let own: BTreeSet<&str> = own.iter().map(|(key, _)| key.as_str()).collect_set();
             for (module, key, sym) in &self.shared {
                 if *module != point.module && !names.contains(own_name(key)) && !own.contains(key.as_str()) {
                     found.push(sym);
@@ -555,7 +556,7 @@ fn shared_symbols(program: &Program) -> BTreeSet<&SymbolId> {
             ItemKind::Global(def) => Some(&def.symbol),
             ItemKind::Main(_) | ItemKind::UseHeader { .. } | ItemKind::UseModule { .. } => None,
         })
-        .collect()
+        .collect_set()
 }
 
 /// A position of the scope index ([`ScopeIndexParts`]).

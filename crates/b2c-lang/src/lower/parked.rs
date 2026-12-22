@@ -20,6 +20,7 @@
 //! block in a namespace's mouth that is not a definition is not parked, and
 //! stays out of the sandbox.
 
+use b2c_ir::CollectBTree;
 use b2c_model::Block;
 
 use super::{ItemCtx, Lowerer, is_value_type};
@@ -58,7 +59,7 @@ impl Lowerer<'_> {
             return parked;
         }
         let program_symbols: std::collections::BTreeSet<b2c_ir::ids::SymbolId> =
-            self.symbols.symbols.keys().cloned().collect();
+            self.symbols.symbols.keys().cloned().collect_set();
         let saved = std::mem::take(&mut self.diags);
         for (index, module, top, list) in lists {
             self.enter_module(index, &module.id);

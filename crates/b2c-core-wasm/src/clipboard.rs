@@ -138,6 +138,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use b2c_ir::CollectBTree;
 use b2c_ir::diag::Part;
 use b2c_ir::{BlockId, DiagSource, Diagnostic, Location, ModuleId, SymbolId, SymbolInfo, SymbolInfoKind};
 use b2c_model::limits::MAX_QUALIFIED_NAME_LEN;
@@ -163,7 +164,7 @@ const MAX_QUOTED_NAME_CHARS: usize = 64;
 /// [`FacadeError::InvalidArguments`] when an ID is not a block of the
 /// document.
 pub(crate) fn select(document: &Document, ids: &[BlockId]) -> Result<Vec<Block>, FacadeError> {
-    let wanted: BTreeSet<&BlockId> = ids.iter().collect();
+    let wanted: BTreeSet<&BlockId> = ids.iter().collect_set();
     let mut chosen: BTreeMap<&BlockId, &Block> = BTreeMap::new();
     let mut covered: BTreeSet<&BlockId> = BTreeSet::new();
     let roots = document
@@ -840,7 +841,7 @@ pub(crate) fn unresolved_diagnostics(
     refs: &BTreeMap<SymbolId, ClipboardRef>,
     module: &ModuleId,
 ) -> Vec<Diagnostic> {
-    let wanted: BTreeSet<&SymbolId> = unresolved.iter().map(|u| &u.sym).collect();
+    let wanted: BTreeSet<&SymbolId> = unresolved.iter().map(|u| &u.sym).collect_set();
     let places = first_references(blocks, &wanted);
     unresolved
         .iter()

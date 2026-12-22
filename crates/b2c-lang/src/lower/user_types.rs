@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use b2c_ir::CollectBTree;
 use b2c_ir::diag::{Location, Part};
 use b2c_ir::ids::SymbolId;
 use b2c_ir::sast::{Expr, SymbolKind, SymbolTable};
@@ -305,7 +306,7 @@ impl Lowerer<'_> {
             .iter()
             .enumerate()
             .map(|(index, (id, ..))| (id, index))
-            .collect();
+            .collect_map();
         let mut dependents: Vec<Vec<usize>> = vec![Vec::new(); structs.len()];
         for (index, (_, fields, ..)) in structs.iter().enumerate() {
             for field in fields {
@@ -320,7 +321,7 @@ impl Lowerer<'_> {
         let mut flags: BTreeMap<SymbolId, (bool, bool)> = structs
             .iter()
             .map(|(id, ..)| (id.clone(), (false, false)))
-            .collect();
+            .collect_map();
         let mut queued: Vec<bool> = (0..structs.len()).map(ticked).collect();
         let mut work: VecDeque<usize> = (0..structs.len()).filter(|&index| queued[index]).collect();
         while let Some(index) = work.pop_front() {

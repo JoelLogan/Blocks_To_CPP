@@ -81,6 +81,7 @@ mod w2_tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use b2c_ir::CollectBTree;
 use b2c_ir::sast::Program;
 use b2c_ir::sig::SigTable;
 use b2c_ir::{BlockId, DiagSource, Diagnostic, Part, Severity, SymbolId, Type};
@@ -181,7 +182,7 @@ pub fn analyze_checked_with(
         .iter()
         .filter(|d| d.source == DiagSource::Catalog && d.severity == Severity::Error)
         .filter_map(|d| Some((d.primary.block.as_ref()?, PartKey::of(&d.primary.part)?)))
-        .collect();
+        .collect_set();
     analysis.diagnostics.retain(|diagnostic| {
         if diagnostic.code.0 != codes::INCOMPLETE_BLOCK {
             return true;

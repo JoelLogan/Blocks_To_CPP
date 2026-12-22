@@ -59,6 +59,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use b2c_ir::CollectBTree;
 use b2c_ir::diag::{DiagSource, Diagnostic, Location, Part};
 use b2c_ir::ids::{ModuleId, SymbolId};
 use b2c_ir::layout::{Layout, ModuleFiles};
@@ -189,7 +190,7 @@ pub(crate) fn includes(layout: &mut Layout, needs: &Needs<'_>, symbols: &SymbolT
             .into_iter()
             .flat_map(BTreeMap::keys)
             .copied()
-            .collect();
+            .collect_set();
         if files.header {
             source.insert(m);
         }
@@ -202,7 +203,7 @@ pub(crate) fn includes(layout: &mut Layout, needs: &Needs<'_>, symbols: &SymbolT
                 .into_iter()
                 .flat_map(BTreeMap::keys)
                 .copied()
-                .collect();
+                .collect_set();
             let mut forward: Vec<(&str, &SymbolId)> = needs
                 .forward
                 .get(m)
@@ -550,7 +551,7 @@ impl<'p> Needs<'p> {
             let in_header: BTreeSet<usize> = layout
                 .modules
                 .get(m)
-                .map(|files| files.header_order.iter().copied().collect())
+                .map(|files| files.header_order.iter().copied().collect_set())
                 .unwrap_or_default();
             for (index, item) in module.items.iter().enumerate() {
                 if let ItemKind::UseModule { module: named } = &item.kind {
@@ -733,7 +734,7 @@ impl<'p> Needs<'p> {
             if layout.modules.get(m).is_some_and(|files| files.header) {
                 queue.push_back(m);
             }
-            let mut seen: BTreeSet<usize> = queue.iter().copied().collect();
+            let mut seen: BTreeSet<usize> = queue.iter().copied().collect_set();
             while let Some(h) = queue.pop_front() {
                 let next: Vec<usize> = self.header[h].keys().copied().collect();
                 for n in next {
@@ -1071,7 +1072,7 @@ fn check_header_cycles(
             .iter()
             .copied()
             .filter(|m| reach[*m].contains(&start))
-            .collect();
+            .collect_set();
         done.extend(members.iter().copied());
         for &a in &members {
             for (&b, reasons) in needs.header.get(a).into_iter().flatten() {
