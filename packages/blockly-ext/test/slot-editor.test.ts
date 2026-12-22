@@ -502,6 +502,12 @@ describe('problems on a slot', () => {
       ['+', 'b2c-tok-op'],
       ['std::sqrt', 'b2c-tok-lib'],
     ]);
+    // Each span sits on the field's baseline (SVG 1.1 does not inherit it, and WebKit follows it).
+    const text = spans[0]?.parentElement;
+    expect(text?.getAttribute('dominant-baseline')).toBe('central');
+    for (const span of spans) {
+      expect(span.getAttribute('dominant-baseline')).toBe('central');
+    }
     await delivered();
     expect(setup.events).toEqual([]);
   });

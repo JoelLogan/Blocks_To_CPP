@@ -230,6 +230,9 @@ export class B2cExprField extends B2cTextInputBase {
     const highlight = block?.b2cHighlight ?? null;
     const errors = this.problems();
     const document = element.ownerDocument;
+    // SVG 1.1 does not inherit `dominant-baseline`, and WebKit follows it: without their own, the
+    // spans sit on the alphabetic baseline, above the middle the field centres its text on.
+    const baseline = element.getAttribute('dominant-baseline');
     const children: Node[] = [];
     let at = 0;
     for (const part of shown.tokens) {
@@ -238,6 +241,9 @@ export class B2cExprField extends B2cTextInputBase {
       }
       const span = document.createElementNS(SVG_NS, 'tspan');
       span.setAttribute('class', this.partClasses(part, highlight, errors));
+      if (baseline !== null) {
+        span.setAttribute('dominant-baseline', baseline);
+      }
       span.append(document.createTextNode(drawn.slice(part.start, part.end)));
       children.push(span);
       at = part.end;
