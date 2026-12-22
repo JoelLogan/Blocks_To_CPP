@@ -826,4 +826,13 @@ Agreed, 2026-12-21: the owner decided §11 as recommended.
   * `slot_parse`'s tree has the kinds `index`, `member`, `method` (`op`
     the member), `lib` (`op` the function), `cast` (`op` the type) and
     `list`.
-* Next: R13s, the saving step (EXP-9), then R13c and R13d.
+* Next: R13s, the saving step (EXP-9), then R13c and R13d. Then
+  **R13p, the cost of a keystroke** (added on 2026-12-22 so R13e's
+  measurement is acted on, not only reported): about 1 s per keystroke at
+  1,000 blocks is far from §6's few milliseconds for the lexing, and comes
+  from each keystroke's live tokens making Blockly re-render the stack the
+  slot is in. R13p keeps the live tokens off the block's render while the
+  editor is open (the editor's mirror already shows them) and sizes the
+  field once per pause, aiming at a longest task under N12's 100 ms per
+  keystroke in `webview.slot-typing-1000.max-task`; if that needs the
+  render patch of M3-2 instead, it says so and the owner decides.
