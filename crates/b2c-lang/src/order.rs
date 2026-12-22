@@ -261,7 +261,9 @@ impl Graph {
                 looped.then_some(component)
             })
             .collect();
-        components.sort();
+        // The components are disjoint and non-empty, so no two are equal:
+        // the unstable sort gives the stable sort's order.
+        components.sort_unstable();
         components
     }
 

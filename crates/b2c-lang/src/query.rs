@@ -440,7 +440,7 @@ impl Analysis {
             // of a type, which are reached through the type.
             visible.retain(|info| info.name != own.name || is_member(info));
             visible.push(own);
-            visible.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+            sort_by_name(&mut visible);
         }
         Some(visible)
     }
@@ -535,9 +535,16 @@ impl Analysis {
                 Some(info)
             })
             .collect();
-        infos.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+        sort_by_name(&mut infos);
         infos
     }
+}
+
+/// Sorts symbol records by name, then by symbol ID: the order of every
+/// list of symbols the scope query answers with. One function for every
+/// such sort, so the WebAssembly core holds one copy.
+fn sort_by_name(infos: &mut [SymbolInfo]) {
+    infos.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
 }
 
 /// The symbols of the program's shared definitions (ADR-0019): the

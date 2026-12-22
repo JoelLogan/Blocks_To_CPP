@@ -392,7 +392,9 @@ impl<'p> Nominated<'p> {
             UsedNamespace::Standard(sub) => {
                 if !out.subs.contains(sub) {
                     out.subs.push(*sub);
-                    out.subs.sort();
+                    // Pushed only when absent, so the namespaces are unique:
+                    // the unstable sort gives the stable sort's order.
+                    out.subs.sort_unstable();
                 }
             }
             UsedNamespace::User(_) => {
@@ -1108,7 +1110,9 @@ impl Lowerer<'_> {
                 (name, standing, block)
             })
             .collect();
-        named.sort();
+        // One entry per key of `user`, so the symbol IDs are unique: the
+        // unstable sort gives the stable sort's order.
+        named.sort_unstable();
         for (_, standing, _) in &named {
             // The modules whose headers declare the namespace: those that
             // share one of its members, at any depth.

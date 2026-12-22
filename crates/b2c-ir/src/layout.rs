@@ -138,7 +138,9 @@ fn function_order(module: &Module, symbols: &SymbolTable) -> Vec<usize> {
             Some(((name, signature, &item.origin.block), index))
         })
         .collect();
-    functions.sort();
+    // Each entry ends with its item's index, so the entries are unique: the
+    // unstable sort gives the stable sort's order.
+    functions.sort_unstable();
     functions.into_iter().map(|(_, index)| index).collect()
 }
 

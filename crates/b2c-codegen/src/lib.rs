@@ -153,7 +153,9 @@ pub fn generate_with_report(program: &Program, options: &CodegenOptions) -> Gene
         .collect_map();
     let stems_of = |modules: &[ModuleId]| -> Vec<&FileStem> {
         let mut listed: Vec<&FileStem> = modules.iter().filter_map(|id| stems.get(id).copied()).collect();
-        listed.sort();
+        // Equal stems are equal values, and `dedup` keeps one of them:
+        // the unstable sort gives the stable sort's result.
+        listed.sort_unstable();
         listed.dedup();
         listed
     };

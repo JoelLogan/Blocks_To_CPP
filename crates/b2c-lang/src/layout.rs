@@ -180,7 +180,10 @@ pub(crate) fn includes(layout: &mut Layout, needs: &Needs<'_>, symbols: &SymbolT
             .into_iter()
             .filter(|n| headers.get(*n).copied().unwrap_or(false))
             .collect();
-        modules.sort_by(|a, b| stems[*a].cmp(&stems[*b]).then(a.cmp(b)));
+        // The indices come from a set, so they are unique and the order
+        // (stem, then index) is strict: the unstable sort gives the stable
+        // sort's order.
+        modules.sort_unstable_by(|a, b| stems[*a].cmp(&stems[*b]).then(a.cmp(b)));
         modules.into_iter().map(|n| ids[n].clone()).collect()
     };
     for (m, files) in layout.modules.iter_mut().enumerate() {
@@ -212,7 +215,9 @@ pub(crate) fn includes(layout: &mut Layout, needs: &Needs<'_>, symbols: &SymbolT
                 .filter(|(_, (module, _))| !included.contains(module))
                 .filter_map(|(id, _)| Some((symbols.get(id)?.name.as_str(), *id)))
                 .collect();
-            forward.sort();
+            // One entry per key of a map of symbol IDs, so the entries are
+            // unique: the unstable sort gives the stable sort's order.
+            forward.sort_unstable();
             files.forward = forward.into_iter().map(|(_, id)| id.clone()).collect();
             files.header_includes = listed(included);
         } else {
