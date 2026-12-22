@@ -826,4 +826,81 @@ Agreed, 2026-12-21: the owner decided §11 as recommended.
   * `slot_parse`'s tree has the kinds `index`, `member`, `method` (`op`
     the member), `lib` (`op` the function), `cast` (`op` the type) and
     `list`.
-* Next: R13s, the saving step (EXP-9), then R13c and R13d.
+* **R13c, *Expand into blocks* and *Collapse to text*: done on 2026-12-22**
+  (TypeScript only: the core is unchanged). `editor/slots/mapping.ts` holds
+  §2.3's table both ways over project data (`slot_parse`'s tree to a
+  `BdmBlock` tree, a `BdmBlock` subtree to tokens), `expand.ts` and
+  `collapse.ts` put the result on the canvas as one event group, `plugin.ts`
+  registers the two block-menu items and the slot's menu key, and
+  `app/editorPlugins.ts` attaches it after the quick fixes. As built, beyond
+  or short of §2.3:
+  * **Leaves stay slots.** Inside an expanded tree a literal, a signed number
+    and a variable stay the one-token slot of their input (an editable literal
+    or a variable menu), so *Expand* on `a * (b + 1)` gives two blocks, as
+    §7's E2E says; only a whole slot that is one of them becomes its block
+    (`5` gives *number*). The menu offers *Expand* on every slot whose root
+    has a block, a one-token slot included.
+  * **Which slot.** Blockly gives a shadow's right click to its block, so
+    *Expand into blocks* is an item of the menu of the block the slot is in,
+    acting on the slot right-clicked. From the keyboard, Blockly's block-menu
+    key (`Ctrl+Enter`; the app has no other context-menu key on the canvas)
+    on a slot or its field opens that same menu for that slot, with its first
+    item highlighted; on any other block it stays Blockly's own.
+  * **Collapse is checked by Expand** (EXP-11): besides the excluded cases
+    (a comment, a disabled block, a non-default ⚙ setting, a block outside the
+    table, a draft or a slot that does not parse), it is offered only when
+    *Expand* of the tokens written gives the same expression. That excludes a
+    *join* with a number, `bool` or character part (C++'s `+` does not convert
+    them), arithmetic on text, *item of* on text or a set, and *convert* to
+    `char` or `bool`; a collapsed block is excluded too (its `collapsed` would
+    be lost). No block of the table has a ⚙ setting, so that check is the
+    catalog's `popover` fields, tested on *create*.
+  * **Enum values are expanded, not collapsed.** The core refuses an
+    enumerator `ref` in a slot (`B2C-E0207`, *use the enum value block*), so
+    `C::red` typed in a slot expands into *enum value* (fixing that error) but
+    an *enum value* block is never collapsed.
+  * ***convert* goes to `int` or `double`**: the block's `TO` offers only
+    those, so a slot's `static_cast<char>` or `<bool>` has no block and stays
+    as tokens.
+  * **Chains.** `a && b && c` and `s + t + u` (text) expand into one variadic
+    block; a *join*, *and* or *or* first in another of its kind collapses in
+    parentheses (`(s + t) + u`), so *Expand* keeps both blocks. `+` with one
+    text operand and one that is not (a character) has no block.
+  * **Round trip (1)** holds for trees whose leaves are slots (the trees
+    *Expand* builds); a nested one-token block (*number*, a variable) comes
+    back as its slot, and a slot holding `b + 1` comes back as its block.
+  * **Round trip (3), two differences of the core**, both of C++ text, not
+    meaning, and both in Rust outside R13c's files: (a) a *join* whose first
+    part is not a `std::string` object (quoted text, a field, *as text*) and
+    whose second is writes `std::string("Hi ") + name`, the slot
+    `"Hi " + name` (`b2c-codegen`'s `join` converts its first part, `+` only
+    when neither side is an object); (b) a library call's slot form warns
+    `B2C-W0510` about a division of whole numbers in an argument
+    (`std::max(a / 2, 1)`), the block does not. Both are offered and listed
+    here; §11 has no decision on them (see the R13c report).
+  * The new blocks are built as project data by the loader's builder
+    (`sync/bdmToWorkspace.ts`'s `buildBlockTree`, as a paste is) rather than
+    `toolbox/presets.ts`: the same catalog blocks and defaults, with new
+    `blk_` IDs, and a `BlockCreate` and a connection that undo and redo. The
+    input's shadow goes back to the catalog default under them through a
+    recorded `SlotShadowEvent` (in `expand.ts`), so one undo puts the slot
+    back and redo the blocks.
+  * Tests, all with the real core's `slot_parse`: `mapping` through
+    `expand.test.ts` (54: every row, leaves, no-block nodes, not offered, IDs,
+    undo and redo, the default shadow, focus and announcement),
+    `collapse.test.ts` (53: every row, parentheses, each exclusion, undo and
+    redo, focus and announcement), `roundTrip.test.ts` (5; 160 random trees
+    with the real core's analysis: the same tree after *Collapse* then
+    *Expand*, the same C++ and diagnostics but for the two differences; and
+    *Expand* then *Collapse* normalising `and`, `not` and parentheses), and
+    `plugin.test.ts` (6: the right click, `Ctrl+Enter`, choosing each item
+    from the keyboard, registration, axe on the menu without Blockly's own
+    `aria-selected` on `menuitem`); `app/features.test.ts` lists the plugin.
+    The E2E flow's second part, at the default size and 800 × 560: *Expand* on
+    `a * (b + 1)` from the menu a right click on the slot opens gives two
+    blocks, *Collapse* from the block's menu opened by `Ctrl+Enter` gives the
+    tokens back, one `Ctrl+Z` each, and the C++ stays the same. Both items are
+    chosen with the arrow keys and Enter: Blockly's menu takes a click only
+    from the pointer that opened it, and the test driver's clicks come from a
+    new one.
+* Next: R13s, the saving step (EXP-9), then R13d.

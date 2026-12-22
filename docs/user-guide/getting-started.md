@@ -186,6 +186,17 @@ is kept as you typed it and underlined with a wavy line; its message is in
 the slot's tooltip and in Problems, and for a name that is one or two
 letters off Problems offers a fix such as _Fix: Use “score”_.
 
+**Blocks and text, both ways.** Right-click a slot (or reach it with the
+keyboard and press **Ctrl+Enter**) and choose _Expand into blocks_: what it
+holds becomes blocks, so `a * (b + 1)` becomes a _×_ block with a _+_ block
+in it, and the numbers and variables stay in their slots. The other way, a
+block's _Collapse to text_ turns it and the blocks in it into C++ in the slot
+it sits in, with only the brackets it needs. The program stays the same,
+and one **Ctrl+Z** takes either back. _Collapse to text_ is offered only
+when nothing would be lost: not for a block with a comment, a disabled or
+collapsed block, an enum value, a _join_ of text with a number, or a block
+that typed C++ cannot write yet.
+
 ## Run it
 
 Press **► Run** (or **F5**). Blocks2Cpp builds the program first (the
@@ -440,18 +451,17 @@ The canvas works with the keyboard alone, too: Tab moves through the
 toolbar, the toolbox, its blocks and the canvas; on the canvas the arrow keys
 move from block to block, **Enter** edits a field, **M** moves the block (the
 arrow keys choose where, Enter puts it there), **T** opens the toolbox to add
-a block, and **Ctrl+Enter** opens the block's menu.
+a block, and **Ctrl+Enter** opens the block's menu (on a slot, the menu of
+the block it is in, with _Expand into blocks_).
 
 ## What is not here yet
 
 This version of the editor has the blocks of
 [the block reference](../reference/blocks/README.md) and nothing that a later
-milestone adds. A typed expression stays text in its slot: turning it into
-blocks and back (_Expand into blocks_, _Collapse to text_) is not here yet,
-and Quick Insert reads only the simple lines above. There are no blocks for
-classes, lambdas, pointers and memory, templates or threads, no library
-packs or Raw C++ blocks, no blocks that delete files or list a folder, and
-no random seed or clock (milestone M4); no debugger, outline, rename or
+milestone adds. Quick Insert reads only the simple lines above. There are
+no blocks for classes, lambdas, pointers and memory, templates or threads, no
+library packs or Raw C++ blocks, no blocks that delete files or list a
+folder, and no random seed or clock (milestone M4); no debugger, outline, rename or
 search across the project (M5); and no installers (M6). The app has no
 buttons or menus for those yet; the
 [roadmap](../spec/10-roadmap.md#101-milestones) lists what comes in which
