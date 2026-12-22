@@ -1378,6 +1378,11 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   Insert, the type picker, quick fixes, the friendly g++ messages and _Copy
   bug report_, the Appearance and expert-mode settings, the project
   settings page's sections, program input and arguments, and export.
+- The WebAssembly core is 1,764,929 bytes after `wasm-opt -Oz` (1,930,263
+  before; budget 1,950,000): collecting into a `BTreeSet` or `BTreeMap`
+  inserts one item at a time instead of sorting, each sort comparator has
+  one copy, and seven sorts of unique elements use the unstable sort. The
+  generated C++ and every diagnostic are unchanged.
 
 ### Removed
 
