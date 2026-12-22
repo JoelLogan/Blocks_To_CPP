@@ -303,11 +303,79 @@ pub(crate) fn parse_error_message(
             codes::SLOT_SYNTAX,
             String::from("Write a cast as static_cast<int>(value), with int, double, char or bool."),
         ),
-        K::UnsupportedKeyword => (
+        K::UnsupportedKeyword => (codes::SLOT_SYNTAX, keyword_message(tokens, error.start, &token)),
+        K::Refused => (
             codes::SLOT_SYNTAX,
-            format!(
-                "{token} can't be used in an expression; the only keywords allowed are `true` and `false`."
-            ),
+            match tokens.get(error.start) {
+                Some(Token::Op(op)) if op == "[" => String::from(
+                    "A lambda (`[](…) { … }`) can't be used in a slot: a slot is one value. Use a function block \
+                     instead.",
+                ),
+                _ => format!(
+                    "{token} as a prefix works on pointers (dereference, or address of), which come in a later \
+                     version (M4). Use the variable itself."
+                ),
+            },
+        ),
+    }
+}
+
+/// The type names a slot may hold as keywords, which are no values.
+const TYPES: [&str; 13] = [
+    "int",
+    "double",
+    "char",
+    "bool",
+    "float",
+    "long",
+    "short",
+    "unsigned",
+    "signed",
+    "void",
+    "auto",
+    "wchar_t",
+    "std::string",
+];
+
+/// The message of a keyword where a value is expected (`token`, the one at
+/// `at`): the forms whose meaning is M4's (expr-slots.md §2.5, decision
+/// EXP-5), the ones no slot takes, a type name (a template's argument
+/// after `name<`, M4's too), and any other keyword.
+fn keyword_message(tokens: &[Token], at: usize, token: &str) -> String {
+    let word = match tokens.get(at) {
+        Some(Token::Kw(word)) => word.as_str(),
+        _ => "",
+    };
+    let after_name = at >= 2
+        && matches!(tokens.get(at - 1), Some(Token::Op(op)) if op == "<")
+        && matches!(tokens.get(at - 2), Some(Token::Ref(_) | Token::Kw(_)));
+    match word {
+        _ if after_name && TYPES.contains(&word) => String::from(
+            "Template arguments, as in f<int>(x), come with generic functions in a later version (M4).",
+        ),
+        "this" => String::from(
+            "`this` is the object a member function runs on; classes with member functions come in a later \
+             version (M4).",
+        ),
+        "nullptr" => String::from("`nullptr` is a pointer, and pointers come in a later version (M4)."),
+        "const_cast" | "dynamic_cast" => format!(
+            "{token} works on pointers and classes, which come in a later version (M4). To convert a number, \
+             write static_cast<int>(value)."
+        ),
+        "reinterpret_cast" => String::from(
+            "`reinterpret_cast` reads memory as another type, which a slot never does. To convert a number, \
+             write static_cast<int>(value).",
+        ),
+        "new" | "delete" => format!("{token} manages memory by hand, which a slot can't do."),
+        "sizeof" | "alignof" | "typeid" | "decltype" | "noexcept" => {
+            format!("{token} can't be used in a slot.")
+        }
+        _ if TYPES.contains(&word) => format!(
+            "{token} is a type, not a value. To convert a value, write static_cast<{}>(value).",
+            shown(word)
+        ),
+        _ => format!(
+            "{token} can't be used in an expression; the only keywords allowed are `true` and `false`."
         ),
     }
 }
@@ -333,7 +401,18 @@ fn unsupported_op_message(token: Option<&Token>) -> String {
         ";" | "}" => {
             format!("{shown_op} can't be used in an expression: an expression is a single value.")
         }
-        "->" | "::" => format!("{shown_op} can't be used in expressions yet."),
+        "->" => String::from(
+            "`->` reads a member through a pointer, and pointers come in a later version (M4). Use `.` on a \
+             struct value.",
+        ),
+        "::" => String::from(
+            "`::` belongs inside a name: a slot holds `std::sqrt` or `Color::red` as one name, typed without \
+             spaces.",
+        ),
+        "<=>" => String::from(
+            "The three-way comparison `<=>` gives a std::strong_ordering, which no block can use yet (M4). \
+             Compare with <, == or > instead.",
+        ),
         _ => format!("{shown_op} isn't an operator that can be used here."),
     }
 }
@@ -426,7 +505,9 @@ mod tests {
         assert!(msg("=").contains("'set' block"));
         assert!(msg("++").contains("'change' block"));
         assert!(msg(";").contains("single value"));
-        assert!(msg("->").contains("yet"));
+        assert!(msg("->").contains("M4"));
+        assert!(msg("<=>").contains("M4"));
+        assert!(msg("::").contains("one name"));
         assert!(msg("@").contains("isn't an operator"));
         assert!(unsupported_op_message(None).contains("isn't an operator"));
     }

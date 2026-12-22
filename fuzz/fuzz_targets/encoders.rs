@@ -881,6 +881,11 @@ fn check_integer_parse(text: &str, ty: NumType) {
                 shown(text)
             );
         }
+        Err(NumError::Suffix {
+            text: reported,
+            plain,
+            ..
+        }) => check_suffixed(text, &reported, &plain),
         Err(NumError::Syntax(reported)) => {
             assert!(
                 reported == text,
@@ -968,6 +973,11 @@ fn check_double_parse(text: &str) {
                 shown(text)
             );
         }
+        Err(NumError::Suffix {
+            text: reported,
+            plain,
+            ..
+        }) => check_suffixed(text, &reported, &plain),
         Err(NumError::Syntax(reported)) => {
             assert!(
                 reported == text,
@@ -1052,4 +1062,29 @@ fn check_int(value: i32) {
     if value != i32::MIN {
         check_printed_integer(&lit);
     }
+}
+
+/// A number refused for its C++ suffix (expr-slots.md, decision EXP-6): the
+/// text as given, a number without the suffix, and only suffix letters
+/// after it.
+fn check_suffixed(text: &str, reported: &str, plain: &str) {
+    assert!(
+        reported == text && text.starts_with(plain) && plain.len() < text.len(),
+        "NumLit::parse({}) reported the suffixed number {reported:?} / {plain:?}",
+        shown(text)
+    );
+    assert!(
+        text[plain.len()..]
+            .chars()
+            .all(|c| matches!(c, 'u' | 'U' | 'l' | 'L' | 'z' | 'Z' | 'f' | 'F')),
+        "NumLit::parse({}) took {:?} for a suffix",
+        shown(text),
+        &text[plain.len()..]
+    );
+    assert!(
+        decimal_hex_or_binary(plain).is_some() || cpp_decimal_float(plain).is_some(),
+        "NumLit::parse({}) took {} for a number",
+        shown(text),
+        shown(plain)
+    );
 }

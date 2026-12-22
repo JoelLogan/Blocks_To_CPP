@@ -258,17 +258,22 @@ fn parse_errors() {
         (1, 2),
         "separate the values given to a function",
     );
-    syntax_error("* a", "B2C-E0440", (0, 1), "A value is missing before `*`");
+    syntax_error("/ a", "B2C-E0440", (0, 1), "A value is missing before `/`");
     syntax_error("5 (3)", "B2C-E0440", (1, 2), "Only functions can be called");
     syntax_error("a = b", "B2C-E0440", (1, 2), "'set' block");
     syntax_error("a += 1", "B2C-E0440", (1, 2), "'change' block");
     syntax_error("a ; 1", "B2C-E0440", (1, 2), "an expression is a single value");
-    syntax_error("a -> b", "B2C-E0440", (1, 2), "can't be used in expressions yet");
+    syntax_error(
+        "a -> b",
+        "B2C-E0440",
+        (1, 2),
+        "pointers come in a later version (M4)",
+    );
     syntax_error(
         "nullptr",
         "B2C-E0440",
         (0, 1),
-        "only keywords allowed are `true` and `false`",
+        "`nullptr` is a pointer, and pointers come in a later version (M4).",
     );
     syntax_error("a + \"x\" \"y\"", "B2C-E0440", (3, 4), "the text \"y\"");
     syntax_error("a + $foo", "B2C-E0441", (2, 3), "`foo` isn't understood here");

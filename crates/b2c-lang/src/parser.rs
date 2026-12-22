@@ -238,6 +238,9 @@ pub(crate) enum ParseErrorKind {
     CastSyntax,
     /// A `{` without its `}`.
     UnclosedBrace,
+    /// A form slots do not take where a value is expected: unary `*` and
+    /// `&` (pointers are M4's), a lambda's `[`.
+    Refused,
 }
 
 /// A parse error and the token range it points at.
@@ -569,7 +572,14 @@ impl<'t> Parser<'t> {
                     return Err(Self::error(ParseErrorKind::UnsupportedKeyword, at));
                 };
                 if self.tokens.get(at + 1) != Some(&Token::Op(String::from("("))) {
-                    return Err(Self::error(ParseErrorKind::MissingCall, at));
+                    // `std::max<double>(…)`: template arguments are M4's.
+                    let template = self.tokens.get(at + 1) == Some(&Token::Op(String::from("<")))
+                        && matches!(self.tokens.get(at + 2), Some(Token::Kw(_)));
+                    return Err(if template {
+                        Self::error(ParseErrorKind::UnsupportedKeyword, at + 2)
+                    } else {
+                        Self::error(ParseErrorKind::MissingCall, at)
+                    });
                 }
                 self.pos = at + 1;
                 let args = self.call_args(depth)?;
@@ -691,6 +701,7 @@ impl<'t> Parser<'t> {
         let kind = match token {
             Token::Op(op) if !is_supported_op(op) => K::UnsupportedOp,
             Token::Op(op) => match (op.as_str(), expected) {
+                ("*" | "&" | "[", Expected::Value) => K::Refused,
                 (_, Expected::Value) => K::ExpectedValue,
                 ("(", _) => K::NotCallable,
                 (")", Expected::End) => K::UnmatchedClose,
@@ -1066,7 +1077,10 @@ mod tests {
         assert_eq!(err("f(,)"), (K::ExpectedValue, 2, 3));
         assert_eq!(err("5(3)"), (K::NotCallable, 1, 2));
         assert_eq!(err("(a)(b)"), (K::NotCallable, 3, 4));
-        assert_eq!(err("* a"), (K::ExpectedValue, 0, 1));
+        assert_eq!(err("* a"), (K::Refused, 0, 1));
+        assert_eq!(err("a + & b"), (K::Refused, 2, 3));
+        assert_eq!(err("[x] (1)"), (K::Refused, 0, 1));
+        assert_eq!(err("/ a"), (K::ExpectedValue, 0, 1));
         assert_eq!(err(")"), (K::ExpectedValue, 0, 1));
         assert_eq!(err("a = b"), (K::UnsupportedOp, 1, 2));
         assert_eq!(err("a++"), (K::UnsupportedOp, 1, 2));

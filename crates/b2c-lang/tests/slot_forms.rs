@@ -789,3 +789,104 @@ fn brace_lists_need_a_list_place() {
     );
     assert_eq!(problem("std::abs({1})"), no_place);
 }
+
+// --- Forms left to M4, and forms no slot takes ---------------------------------------------
+
+#[test]
+fn the_forms_of_m4_are_explained_not_built() {
+    let syntax = |src: &str| {
+        let found = problem(src);
+        found
+            .strip_prefix("B2C-E0440: ")
+            .unwrap_or_else(|| panic!("{src}: {found}"))
+            .to_owned()
+    };
+    assert_eq!(
+        syntax("i -> x"),
+        "`->` reads a member through a pointer, and pointers come in a later version (M4). Use `.` on a struct \
+         value."
+    );
+    assert_eq!(
+        syntax("*i"),
+        "`*` as a prefix works on pointers (dereference, or address of), which come in a later version (M4). \
+         Use the variable itself."
+    );
+    assert_eq!(
+        syntax("j + &i"),
+        "`&` as a prefix works on pointers (dereference, or address of), which come in a later version (M4). \
+         Use the variable itself."
+    );
+    assert_eq!(
+        syntax("this"),
+        "`this` is the object a member function runs on; classes with member functions come in a later \
+         version (M4)."
+    );
+    assert_eq!(
+        syntax("i == nullptr"),
+        "`nullptr` is a pointer, and pointers come in a later version (M4)."
+    );
+    assert_eq!(
+        syntax("const_cast(i)"),
+        "`const_cast` works on pointers and classes, which come in a later version (M4). To convert a number, \
+         write static_cast<int>(value)."
+    );
+    assert_eq!(
+        syntax("dynamic_cast(i)"),
+        "`dynamic_cast` works on pointers and classes, which come in a later version (M4). To convert a \
+         number, write static_cast<int>(value)."
+    );
+    assert_eq!(
+        syntax("i <=> j"),
+        "The three-way comparison `<=>` gives a std::strong_ordering, which no block can use yet (M4). \
+         Compare with <, == or > instead."
+    );
+    assert_eq!(
+        syntax("f<int>(i)"),
+        "Template arguments, as in f<int>(x), come with generic functions in a later version (M4)."
+    );
+    assert_eq!(
+        syntax("std::max<double>(i, d)"),
+        "Template arguments, as in f<int>(x), come with generic functions in a later version (M4)."
+    );
+    // Forms no slot takes.
+    assert_eq!(
+        syntax("reinterpret_cast(i)"),
+        "`reinterpret_cast` reads memory as another type, which a slot never does. To convert a number, write \
+         static_cast<int>(value)."
+    );
+    assert_eq!(
+        syntax("new int"),
+        "`new` manages memory by hand, which a slot can't do."
+    );
+    assert_eq!(syntax("sizeof(i)"), "`sizeof` can't be used in a slot.");
+    assert_eq!(
+        syntax("int"),
+        "`int` is a type, not a value. To convert a value, write static_cast<int>(value)."
+    );
+    assert_eq!(
+        syntax("[i](j)"),
+        "A lambda (`[](…) { … }`) can't be used in a slot: a slot is one value. Use a function block instead."
+    );
+    assert_eq!(
+        syntax("i :: j"),
+        "`::` belongs inside a name: a slot holds `std::sqrt` or `Color::red` as one name, typed without \
+         spaces."
+    );
+    assert_eq!(
+        syntax("i = 1"),
+        "`=` changes a variable, which an expression can't do. Use a 'set' block to change a variable, or `==` \
+         to compare."
+    );
+    assert_eq!(
+        syntax("i++"),
+        "`++` changes a variable, which an expression can't do. Use a 'change' block instead."
+    );
+    assert_eq!(
+        syntax("i, j"),
+        "A `,` can only separate the values given to a function, as in f(a, b)."
+    );
+    assert_eq!(
+        syntax("i; j"),
+        "`;` can't be used in an expression: an expression is a single value."
+    );
+}
