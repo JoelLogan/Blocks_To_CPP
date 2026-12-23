@@ -6,7 +6,8 @@
  *
  * The trees are those *Expand* builds: blocks for operators and calls, literals and variables as
  * the one-token slots of their inputs (a whole slot that is one becomes its block), and now and
- * then a slot with no block (a shift).
+ * then a slot with no block (a shift). `B2C_ROUND_TRIP_SEED` and `B2C_ROUND_TRIP_TREES` change the
+ * seed and the number of trees.
  */
 import type {
   BdmBlock,
@@ -53,8 +54,23 @@ afterEach(() => {
   disposeWorkspaces();
 });
 
+/**
+ * A whole number from the environment variable `name`, else `fallback`: the property's seed and
+ * count can be changed for a longer run (`B2C_ROUND_TRIP_SEED=7 B2C_ROUND_TRIP_TREES=300`).
+ */
+function fromEnvironment(name: string, fallback: number): number {
+  const environment = (globalThis as { process?: { env?: Record<string, string | undefined> } })
+    .process?.env;
+  const text = environment?.[name] ?? '';
+  const value = Number(text);
+  return text !== '' && Number.isSafeInteger(value) && value > 0 ? value : fallback;
+}
+
+/** The seed of the random trees. */
+const SEED = fromEnvironment('B2C_ROUND_TRIP_SEED', 0x5107);
+
 /** How many trees the property tries. */
-const TREES = 160;
+const TREES = fromEnvironment('B2C_ROUND_TRIP_TREES', 160);
 
 const { num, str, chr, kw, op, ref } = T;
 
@@ -206,6 +222,14 @@ class Trees {
           ),
         () => this.block('math.convert', { TO: 'double' }, { VALUE: value('int') }),
         () => this.block('text.to_number', { TO: 'double' }, { TEXT: value('text') }),
+        // A decimal call with a whole-number value, which it converts (a division warns).
+        () =>
+          this.block(
+            'math.minmax',
+            { FN: this.pick(['min', 'max']) },
+            { A: value('double'), B: value('int') },
+          ),
+        () => this.block('math.fn', { FN: this.pick(['sqrt', 'floor']) }, { VALUE: value('int') }),
       ],
       bool: [
         () =>
@@ -283,77 +307,6 @@ function output(wasm: CoreWasm, document: BdmDocument): { code: string; codes: s
   };
 }
 
-/**
- * Whether a part of a *join* is a `std::string` object for the code generator
- * (`b2c-codegen`'s `is_std_string`): a variable, a call, a join, an item of a list.
- */
-function isStringObject(value: InputValue | undefined): boolean {
-  if (value === undefined) {
-    return false;
-  }
-  if ('expr' in value) {
-    return value.expr.length === 1 && value.expr[0] !== undefined && 'ref' in value.expr[0];
-  }
-  return ['func.call', 'text.join', 'coll.item'].includes(value.block.type);
-}
-
-/**
- * Whether a tree has a *join* whose first part is not a `std::string` object and whose second is:
- * the block writes `std::string("Hi ") + name`, the slot `"Hi " + name` (the C++ `+` needs no
- * conversion when one side is an object), the one known difference (expr-slots.md §12, R13c).
- */
-function hasConvertedJoin(node: BdmBlock): boolean {
-  if (
-    node.type === 'text.join' &&
-    !isStringObject(node.inputs?.['ITEM0']) &&
-    isStringObject(node.inputs?.['ITEM1'])
-  ) {
-    return true;
-  }
-  return Object.values(node.inputs ?? {}).some(
-    (value) => 'block' in value && hasConvertedJoin(value.block),
-  );
-}
-
-/** The library blocks: their slot form is checked by the core's own rules for `std::` calls. */
-const LIBRARY_BLOCKS: ReadonlySet<string> = new Set([
-  'math.fn',
-  'math.abs',
-  'math.fn_two',
-  'math.minmax',
-  'math.clamp',
-]);
-
-/** Whether a value divides, in a block or in a slot. */
-function divides(value: InputValue): boolean {
-  if ('expr' in value) {
-    return value.expr.some((token) => 'op' in token && token.op === '/');
-  }
-  const block = value.block;
-  return (
-    (block.type === 'math.arithmetic' && block.fields?.['OP'] === 'div') ||
-    Object.values(block.inputs ?? {}).some(divides)
-  );
-}
-
-/**
- * Whether a tree has a division of whole numbers in an argument of a library call: the core warns
- * about it (`B2C-W0510`) in the call's slot form and not in the block's, the other known
- * difference (expr-slots.md §12, R13c).
- */
-function hasLibraryDivision(node: BdmBlock): boolean {
-  const inputs = Object.values(node.inputs ?? {});
-  if (LIBRARY_BLOCKS.has(node.type) && inputs.some(divides)) {
-    return true;
-  }
-  return inputs.some((value) => 'block' in value && hasLibraryDivision(value.block));
-}
-
-/** The codes of a document's diagnostics, without the integer division warning when `loose`. */
-function codesOf(codes: readonly string[], loose: boolean): string[] {
-  return loose ? codes.filter((code) => code !== 'B2C-W0510') : [...codes];
-}
-
 /** The block the print's item holds now, as the project stores it. */
 function printed(workspace: ReturnType<typeof headlessWorkspace>): BdmBlock | null {
   const print = workspace.getBlockById(PRINT_ID);
@@ -364,14 +317,13 @@ function printed(workspace: ReturnType<typeof headlessWorkspace>): BdmBlock | nu
 describe.skipIf(core === null)('Collapse then Expand', () => {
   it(
     `gives the same tree and the same C++ for ${String(TREES)} random trees`,
-    { timeout: 120_000 },
+    { timeout: 60_000 + TREES * 500 },
     () => {
       if (core === null) {
         return;
       }
       installSlotServices(core, symbols);
-      const trees = new Trees(0x5107);
-      let known = 0;
+      const trees = new Trees(SEED);
       for (let round = 0; round < TREES; round += 1) {
         const tree = trees.root();
         const what = `tree ${String(round)}: ${JSON.stringify(tree)}`;
@@ -384,15 +336,11 @@ describe.skipIf(core === null)('Collapse then Expand', () => {
         expect(root, what).not.toBeNull();
         const shadow = root === null ? null : collapseBlock(root);
         expect(shadow, `${what} collapses`).not.toBeNull();
+        // The slot form prints the same C++ with the same diagnostics, with no exception: a *join*
+        // converts its first part only when C++ needs it, as `+` does, and `B2C-W0510` is checked
+        // alike for a library call's values (expr-slots.md §12, R13q).
         const collapsed = output(core, readModule(workspace, document, 'mod_main'));
-        const loose = hasLibraryDivision(tree);
-        known += hasConvertedJoin(tree) || loose ? 1 : 0;
-        if (!hasConvertedJoin(tree)) {
-          expect(collapsed.code, `${what} as text`).toEqual(before.code);
-        }
-        expect(codesOf(collapsed.codes, loose), `${what} as text`).toEqual(
-          codesOf(before.codes, loose),
-        );
+        expect(collapsed, `${what} as text`).toEqual(before);
 
         const expanded = shadow === null ? null : expandSlot(shadow);
         expect(expanded, `${what} expands`).not.toBeNull();
@@ -402,8 +350,6 @@ describe.skipIf(core === null)('Collapse then Expand', () => {
         expect(output(core, readModule(workspace, document, 'mod_main')), what).toEqual(before);
         workspace.dispose();
       }
-      // Most trees have no such join.
-      expect(known).toBeLessThan(TREES / 3);
     },
   );
 });
