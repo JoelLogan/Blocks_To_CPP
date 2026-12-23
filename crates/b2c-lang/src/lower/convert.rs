@@ -100,8 +100,21 @@ pub(super) fn constant_int(expr: &Expr) -> Option<i64> {
 }
 
 impl Lowerer<'_> {
-    /// Checks that `value` can be used where `target` is expected.
+    /// Checks that `value` can be used where `target` is expected, and
+    /// warns `B2C-W0510` when a decimal number is expected and `value`
+    /// divides two whole numbers.
     pub(super) fn check_conversion(&mut self, value: &Expr, target: &Type, subject: &Subject) {
+        self.check_fit(value, target, subject);
+        if *target == Type::Double && self.checking() {
+            self.warn_integer_division(value);
+        }
+    }
+
+    /// [`Self::check_conversion`] without the `B2C-W0510` check, for a value
+    /// whose place says whether it is converted to a decimal number only
+    /// once all the values are known (the values of a library call,
+    /// [`Self::warn_decimal_values`]).
+    pub(super) fn check_fit(&mut self, value: &Expr, target: &Type, subject: &Subject) {
         let location = value.origin.location();
         let phrase = subject.phrase();
         if !self.checking() {
@@ -159,8 +172,22 @@ impl Lowerer<'_> {
                 );
             }
         }
-        if *target == Type::Double {
-            self.warn_integer_division(value);
+    }
+
+    /// Warns `B2C-W0510` for each of the values of a math call (*square
+    /// root*, *larger*, `std::pow(…)`) that divides two whole numbers and
+    /// is converted to a decimal number: when `decimal`, that is when the
+    /// call takes decimal numbers, as `std::sqrt` does and `std::max` does
+    /// when one of its values is decimal (`std::max<double>(i / 2, d)`). A
+    /// whole-number call (`std::max<int>(i / 2, 1)`) converts nothing, so
+    /// its values are not warned about, wherever its result goes. Both the
+    /// blocks and their slot forms are checked here (expr-slots.md §12,
+    /// R13q).
+    pub(super) fn warn_decimal_values(&mut self, values: &[Expr], decimal: bool) {
+        if decimal && self.checking() {
+            for value in values {
+                self.warn_integer_division(value);
+            }
         }
     }
 

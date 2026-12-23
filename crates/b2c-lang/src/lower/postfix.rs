@@ -309,8 +309,9 @@ impl Lowerer<'_> {
             LibFn::Clamp => (MathOp::Clamp, number_type(&args)),
         };
         for arg in &args {
-            self.check_conversion(arg, &Type::Double, &subject);
+            self.check_fit(arg, &Type::Double, &subject);
         }
+        self.warn_decimal_values(&args, ty == Type::Double);
         Self::math_call(op, args, ty, origin)
     }
 

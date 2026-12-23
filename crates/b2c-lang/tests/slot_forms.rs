@@ -696,6 +696,116 @@ fn library_calls_and_casts_check_their_values() {
     );
 }
 
+/// A block of `block_type` with these fields and inputs, as an input.
+fn value_block(block_type: &str, fields: Value, inputs: Value) -> Value {
+    json!({"block": {"id": id(), "type": block_type, "v": 1, "fields": fields, "inputs": inputs}})
+}
+
+/// The codes of the errors and warnings of `create <ty> r = value`.
+fn codes_of(ty: &str, value: Value) -> Vec<String> {
+    let a = analysed("c++20", program(vec![create(json!(ty), "r", value)]));
+    reported(&a)
+        .into_iter()
+        .map(|line| line.split(':').next().unwrap_or_default().to_owned())
+        .collect()
+}
+
+/// `B2C-W0510` for a value of a library call that divides two whole numbers
+/// is reported where the call converts that value to a decimal number, as
+/// the analyser reference has it ("converted to a decimal"): every value of
+/// a function that takes decimal numbers (`std::sqrt`, `std::pow`), and the
+/// values of `std::max`, `std::abs` and `std::clamp` when the call is
+/// decimal (`std::max<double>(i / 2, d)`). A whole-number call
+/// (`std::max<int>(i / 2, 1)`) converts nothing, whatever its result goes
+/// into. The slot form and its block say the same (expr-slots.md §12,
+/// R13q).
+#[test]
+fn library_calls_warn_about_whole_number_division_as_their_blocks() {
+    let div = || arith("div", get("i"), slot("2"));
+    let max = |b: &str| json!({"A": div(), "B": slot(b)});
+    let w0510 = &["B2C-W0510"][..];
+    let none: &[&str] = &[];
+    let cases: Vec<(&str, &str, Value, &[&str])> = vec![
+        // Whole-number calls: nothing is converted.
+        (
+            "int",
+            "std::max(i / 2, 1)",
+            value_block("math.minmax", json!({"FN": "max"}), max("1")),
+            none,
+        ),
+        (
+            "double",
+            "std::min(i / 2, 1)",
+            value_block("math.minmax", json!({"FN": "min"}), max("1")),
+            none,
+        ),
+        (
+            "int",
+            "std::abs(i / 2)",
+            value_block("math.abs", json!({}), json!({"VALUE": div()})),
+            none,
+        ),
+        (
+            "int",
+            "std::clamp(i / 2, 0, 10)",
+            value_block(
+                "math.clamp",
+                json!({}),
+                json!({"VALUE": div(), "LOW": slot("0"), "HIGH": slot("10")}),
+            ),
+            none,
+        ),
+        // Decimal calls: the division is converted.
+        (
+            "double",
+            "std::max(i / 2, d)",
+            value_block("math.minmax", json!({"FN": "max"}), max("d")),
+            w0510,
+        ),
+        (
+            "double",
+            "std::clamp(i / 2, 0, d)",
+            value_block(
+                "math.clamp",
+                json!({}),
+                json!({"VALUE": div(), "LOW": slot("0"), "HIGH": slot("d")}),
+            ),
+            w0510,
+        ),
+        (
+            "double",
+            "std::sqrt(i / 2)",
+            value_block("math.fn", json!({"FN": "sqrt"}), json!({"VALUE": div()})),
+            w0510,
+        ),
+        (
+            "double",
+            "std::pow(i / 2, 2)",
+            value_block(
+                "math.fn_two",
+                json!({"FN": "pow"}),
+                json!({"A": div(), "B": slot("2")}),
+            ),
+            w0510,
+        ),
+        // A decimal division is no whole-number one.
+        (
+            "double",
+            "std::sqrt(d / 2)",
+            value_block(
+                "math.fn",
+                json!({"FN": "sqrt"}),
+                json!({"VALUE": arith("div", get("d"), slot("2"))}),
+            ),
+            none,
+        ),
+    ];
+    for (ty, src, block, expected) in cases {
+        assert_eq!(codes_of(ty, slot(src)), expected, "{src} as a slot");
+        assert_eq!(codes_of(ty, block), expected, "{src} as its block");
+    }
+}
+
 // --- Brace lists -------------------------------------------------------------------------
 
 /// `int total(const std::vector<int>& items)` and `std::vector<int>

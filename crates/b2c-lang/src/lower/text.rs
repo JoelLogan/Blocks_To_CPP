@@ -192,11 +192,13 @@ impl Lowerer<'_> {
             "math.fn" => {
                 let op = self.choice(block, "FN", MathOp::Floor, &MATH_FUNCTIONS);
                 let [value] = self.typed_values(block, [("VALUE", part("The number"))]);
+                self.warn_decimal_values(std::slice::from_ref(&value), true);
                 Self::math_call(op, vec![value], Type::Double, origin)
             }
             "math.abs" => {
                 let [value] = self.typed_values(block, [("VALUE", part("The number"))]);
                 let ty = number_type(std::slice::from_ref(&value));
+                self.warn_decimal_values(std::slice::from_ref(&value), ty == Type::Double);
                 Self::math_call(MathOp::Abs, vec![value], ty, origin)
             }
             "math.minmax" => {
@@ -211,6 +213,7 @@ impl Lowerer<'_> {
                     [("A", part("The first number")), ("B", part("The second number"))],
                 );
                 let ty = number_type(&args);
+                self.warn_decimal_values(&args, ty == Type::Double);
                 Self::math_call(op, args.into(), ty, origin)
             }
             "math.fn_two" => {
@@ -219,6 +222,7 @@ impl Lowerer<'_> {
                     block,
                     [("A", part("The first number")), ("B", part("The second number"))],
                 );
+                self.warn_decimal_values(&args, true);
                 Self::math_call(op, args.into(), Type::Double, origin)
             }
             "math.clamp" => {
@@ -231,6 +235,7 @@ impl Lowerer<'_> {
                     ],
                 );
                 let ty = number_type(&args);
+                self.warn_decimal_values(&args, ty == Type::Double);
                 Self::math_call(MathOp::Clamp, args.into(), ty, origin)
             }
             "math.random_real" => {

@@ -1297,7 +1297,13 @@ Codes by area:
 * **Meaning:** two whole numbers are divided, so the result is rounded towards
   zero (7 / 2 gives 3), and then used where a decimal number is expected
   (stored in a decimal variable, mixed with decimals, or converted to a
-  decimal).
+  decimal). A math block converts its values to decimals when it works with
+  decimal numbers: the functions of one or two numbers (`math.fn` and
+  `math.fn_two`, such as *round*, *square root* and *power*) always, and
+  *absolute value*, *larger* or *smaller* and *kept between* when one of
+  their values is a decimal number. With whole numbers only, those three
+  convert nothing, so `std::max(total / 2, 1)` is not reported, wherever its
+  result goes. A typed expression is checked as its blocks are.
 * **Example:** `create [double] [average] = (total / count)` with whole-number
   `total` and `count`.
 * **How to fix:** write one side as a decimal (`7.0 / 2`), or convert one side
