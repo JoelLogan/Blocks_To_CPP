@@ -919,7 +919,9 @@ Agreed, 2026-12-21: the owner decided §11 as recommended.
     when neither side is an object); (b) a library call's slot form warns
     `B2C-W0510` about a division of whole numbers in an argument
     (`std::max(a / 2, 1)`), the block does not. Both are offered and listed
-    here; §11 has no decision on them (see the R13c report).
+    here; §11 has no decision on them (see the R13c report). **Fixed by
+    R13q** (below): both forms now print the same C++ and report the same
+    diagnostics, and the property compares them for every tree.
   * The new blocks are built as project data by the loader's builder
     (`sync/bdmToWorkspace.ts`'s `buildBlockTree`, as a paste is) rather than
     `toolbox/presets.ts`: the same catalog blocks and defaults, with new
@@ -1025,15 +1027,55 @@ Agreed, 2026-12-21: the owner decided §11 as recommended.
     `quickInsert.test.tsx` (the answer row with axe, the body's cursor, a
     `cout` line), the fuzz target `quick_line` with 13 seeds (a 120 s run
     here: 1,887,813 runs, no crash), and the flow's third part (3 of 3).
-* Next: **R13q, the slot and block forms agree** (added on
-  2026-12-22 so R13c's two differences are fixed, not only listed): a
-  *join* and its slot form print the same C++ (`b2c-codegen`'s `join`
-  converts its first part only when C++ needs it, as `+` does), and the
-  `B2C-W0510` check treats a library call's argument the same in both
-  forms, whichever of the two is right by 06's rule for the warning;
-  R13c's round-trip property (3) then holds without exceptions and drops
-  them from its test. Then
-  **R13p, the cost of a keystroke** (added on 2026-12-22 so R13e's
+* **R13q, the slot and block forms agree: done on 2026-12-23**
+  (`cbd02c3`, `97443d0`, `9c169e9`). The core is 1,794,594 bytes after
+  wasm-opt -Oz (1,794,334 before, +260; gzip -9 696,323), within the budget
+  of 1,950,000 (155,406 bytes left). R13c's two differences are fixed in the
+  core, each by the rule that already holds for the other form:
+  * **A *join* converts its first part only when C++ needs it**
+    (`b2c-codegen`'s `join`), by the rule of `+` (03 §3.4, types.md §11.1):
+    text first stays as it is when the second part is a `std::string`
+    object by `is_std_string` (a variable, a call, a *join*, an item, a
+    text operation), and becomes one otherwise (`std::string("a") + "b"`),
+    or when it is the only part. A number, character, true/false value or
+    enum second still converts it, as *as text* does in a slot
+    (`std::string("Score: ") + std::to_string(score)`), so the number and
+    enum joins of the examples keep their C++. The block side changed: the
+    slot prints the C++ the user typed, which needs no conversion. Three
+    generated lines change, each reviewed and with the same output: the
+    greeting example's `std::string("Hello, ") + name + "!"` is now
+    `"Hello, " + name + "!"` (`tests/golden/greeting/main.cpp`), a prompt of
+    `ask_variants` and `j8` of `join_variants`. 03 §3.7.4's table still says
+    `std::string(a) + b` for *join*: R13f updates it.
+  * **`B2C-W0510` for a library call's values follows the analyser
+    reference's rule** (a whole-number division "converted to a decimal"),
+    which neither form followed: the slot form checked every value of
+    `std::sqrt`, `std::max`, `std::abs` and `std::clamp` as a decimal, also
+    for `std::max<int>(a / 2, 1)`, which converts nothing, and the blocks
+    never warned, also for `std::sqrt(a / 2)`, whose division C++ converts
+    before the root. Both now share `warn_decimal_values`: a value of a math
+    call warns when the call takes decimals, always for `math.fn` and
+    `math.fn_two` and for *absolute value*, *larger or smaller* and *kept
+    between* when one of their values is decimal
+    (`std::max<double>(a / 2, d)`). The analyser reference says so; 06's
+    lint list (§6.6) only names the warning, and R13f adds the sentence.
+    No example changes: none divides whole numbers into a math block.
+  * **The property.** `roundTrip.test.ts`'s property (3) compares the whole
+    output, C++ and diagnostics, for every tree; its two exceptions are
+    removed. Its decimal trees gain *larger or smaller* of a decimal and a
+    whole number and *square root* or *floor* of a whole number, so a
+    division converted by a library call is in the trees, and
+    `B2C_ROUND_TRIP_SEED` and `B2C_ROUND_TRIP_TREES` change the seed and the
+    count. Run with the suite's seed (0x5107: 160 trees, and 300) and the
+    seeds 1, 2, 3, 0xbeef and 777 with 300 trees each: all pass, with 1 to 7
+    trees in each run that the exceptions covered. On the core before R13q
+    the suite's seed fails at tree 3.
+  * Tests: `crates/b2c-lang/tests/slot_forms.rs` (2 new: nine library calls
+    in both forms, whole-number calls without the warning and decimal calls
+    and the functions with it; seven *joins* and their slot forms printing
+    the same line, built with g++ under C++17 and C++20), the codegen
+    snapshots and the greeting golden file above.
+* Next: **R13p, the cost of a keystroke** (added on 2026-12-22 so R13e's
   measurement is acted on, not only reported): about 1 s per keystroke at
   1,000 blocks is far from §6's few milliseconds for the lexing, and comes
   from each keystroke's live tokens making Blockly re-render the stack the

@@ -746,10 +746,10 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   Ctrl+Enter on it), and a value block whose blocks typed C++ can write
   becomes a slot again, with only the parentheses it needs and `&&`, `||`,
   `!` for _and_, _or_, _not_. Each is one undo step, keeps the keyboard focus
-  on the result and is announced; the generated C++ stays the same, but for
-  the `std::string(…)` a _join_ writes around quoted text first. Collapse
-  is offered only when nothing would be lost (no comment, disabled or
-  collapsed block, enum value, or join of text with a number).
+  on the result and is announced; the generated C++ and the diagnostics
+  stay the same. Collapse is offered only when nothing would be lost (no
+  comment, disabled or collapsed block, enum value, or join of text with a
+  number).
 - Quick Insert reads lines of C++ with the compiler core's parser, the same
   as the slots': declarations of any type the picker has (`int total = 5`,
   `const std::vector<int> v`, `auto x = y + 1`), setting a variable, a field
@@ -767,6 +767,18 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
 
 ### Changed
 
+- A _join_ that starts with quoted text and goes on with a `std::string`
+  object writes no `std::string(…)` around the text, as `+` in a slot
+  does: the greeting example prints `"Hello, " + name + "!"`. Text first
+  is still converted when C++ needs it (`std::string("a") + "b"`,
+  `std::string("Score: ") + std::to_string(score)`).
+- `B2C-W0510` (whole-number division where a decimal is expected) is
+  reported for a value of a math block or of its call in a slot when the
+  block works with decimal numbers: always for _square root_, _power_ and
+  the other functions, and for _larger_, _smaller_, _absolute value_ and
+  _kept between_ when one of their values is a decimal. Before, the blocks
+  never warned there and a slot's `std::max(a / 2, 1)` did, which converts
+  nothing.
 - The specification gains goal N12 (interaction latency, met in M5); N4 is
   measured on the compiler core's update, and G3 says the preview follows
   within 100 ms of the last change. Places where the text described something

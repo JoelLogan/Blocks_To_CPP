@@ -576,8 +576,8 @@ main thread's preview task is often shorter than the 4 ms it looked for;
   saving pass on the core as its own package (§3.10). After the saving
   pass (§3.10 item 4, 2026-12-20) it is 1,898,253 bytes, and the owner
   lowered the budget to 1,950,000 bytes on 2026-12-21. After R13e it was
-  1,930,263 bytes, after R13s (2026-12-22) 1,764,929, and after R13d
-  (2026-12-23) it is 1,794,334.
+  1,930,263 bytes, after R13s (2026-12-22) 1,764,929, after R13d
+  (2026-12-23) 1,794,334, and after R13q (2026-12-23) it is 1,794,594.
 - **Analysis time:** it grows faster than linearly with the module count
   when every module has globals: 128 modules take 0.56 s and 256 take
   1.5 s (the layout of 64 modules sharing structs, functions and globals is
@@ -792,8 +792,17 @@ agent and a review):
      the popup says why a line gives no block, with its part marked, and
      keeps the search results; `parseLine.ts` is removed; a fuzz target
      `quick_line`. The core is 1,794,334 bytes after wasm-opt -Oz
-     (+29,405, over §5's estimate of 10–16 KB, within the budget). Next:
-     R13p (the cost of a keystroke), then R13f.
+     (+29,405, over §5's estimate of 10–16 KB, within the budget). R13q
+     _Done on 2026-12-23_ (`cbd02c3`, `97443d0`, `9c169e9`): R13c's two
+     differences are fixed, so a slot and its blocks print the same C++
+     and report the same diagnostics. A _join_ converts quoted text first
+     only when the second part is not a `std::string` object, as `+`
+     does (the greeting example now prints `"Hello, " + name + "!"`), and
+     `B2C-W0510` warns about a math call's whole-number division where
+     the call converts it to a decimal, in both forms (`std::sqrt(a / 2)`
+     warns, `std::max(a / 2, 1)` does not). The round trip's property (3)
+     has no exceptions. The core is 1,794,594 bytes (+260). Next: R13p (the
+     cost of a keystroke), then R13f.
 
 4. **A saving pass on the WebAssembly core** (owner decision of
    2026-11-24, with the budget raised to 2,100,000 bytes): measure what
