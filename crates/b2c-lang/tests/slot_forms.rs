@@ -806,6 +806,57 @@ fn library_calls_warn_about_whole_number_division_as_their_blocks() {
     }
 }
 
+// --- Text with + and join -----------------------------------------------------------------
+
+/// A *join* and the `+` of its slot form print the same C++: the first part
+/// becomes a `std::string` object only when neither it nor the second part
+/// is one, since `"a" + "b"` would add pointers (expr-slots.md §12, R13q).
+/// A number joined by its *as text* is not an object to the check, in
+/// either form.
+#[test]
+fn a_join_prints_as_its_slot_form() {
+    let as_text = |value: Value| value_block("text.as_text", json!({}), json!({"VALUE": value}));
+    let cases: Vec<(Value, &str, &str)> = vec![
+        (
+            join(vec![text("Hi "), get("s")]),
+            "\"Hi \" + s",
+            "s = \"Hi \" + s;",
+        ),
+        (
+            join(vec![text("Hi "), get("s"), text("!")]),
+            "\"Hi \" + s + \"!\"",
+            "s = \"Hi \" + s + \"!\";",
+        ),
+        (join(vec![get("s"), text("!")]), "s + \"!\"", "s = s + \"!\";"),
+        (
+            join(vec![text("a"), text("b")]),
+            "\"a\" + \"b\"",
+            "s = std::string(\"a\") + \"b\";",
+        ),
+        (
+            join(vec![text("a"), text("b"), get("s")]),
+            "\"a\" + \"b\" + s",
+            "s = std::string(\"a\") + \"b\" + s;",
+        ),
+        (
+            join(vec![text("n = "), as_text(get("i"))]),
+            "\"n = \" + std::to_string(i)",
+            "s = std::string(\"n = \") + std::to_string(i);",
+        ),
+        (
+            join(vec![text("<"), join(vec![get("s"), text(">")])]),
+            "\"<\" + (s + \">\")",
+            "s = \"<\" + (s + \">\");",
+        ),
+    ];
+    for (block, src, line) in cases {
+        let from_block = cpp(program(vec![set("s", block)]));
+        holds(&from_block, &[line]);
+        let from_slot = cpp(program(vec![set("s", slot(src))]));
+        holds(&from_slot, &[line]);
+    }
+}
+
 // --- Brace lists -------------------------------------------------------------------------
 
 /// `int total(const std::vector<int>& items)` and `std::vector<int>

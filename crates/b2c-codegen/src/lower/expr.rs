@@ -348,14 +348,24 @@ impl Lowerer<'_> {
         }
     }
 
-    /// `join (a) (b) …` as `std::string` concatenation (spec §3.7.4).
+    /// `join (a) (b) …` as `std::string` concatenation (spec §3.7.4). Text
+    /// as the first part becomes a `std::string` object only when C++ needs
+    /// it, by the rule of `+` (`binary`, [`is_std_string`]): when the second
+    /// part is not one either (`std::string("a") + "b"`; a number, which
+    /// keeps `std::string("n = ") + std::to_string(n)` as *as text* does in
+    /// a slot), and when it is the only part. So a *join* prints as its
+    /// slot form does, `"Hi " + name` (expr-slots.md §12, R13q). A first
+    /// part of another type is always converted.
     fn join(&mut self, items: &[Expr]) -> CExpr {
         self.include("<string>");
         let Some((first, rest)) = items.split_first() else {
             return CExpr::call_fixed("std::string", Vec::new());
         };
         let lowered = self.expr(first);
-        let mut joined = self.std_string_of(first, lowered);
+        let mut joined = match rest.first() {
+            Some(second) if first.ty == Type::String && is_std_string(second) => lowered,
+            _ => self.std_string_of(first, lowered),
+        };
         for item in rest {
             let lowered = self.expr(item);
             let part = match item.ty {

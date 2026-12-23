@@ -150,7 +150,7 @@ int main() {
     age = b2c::ask<int>("Age? ");
     height = b2c::ask<double>();
     grade = b2c::ask<char>("?");
-    likes = b2c::ask<bool>(std::string("Do you like ") + city + "? ");
+    likes = b2c::ask<bool>("Do you like " + city + "? ");
     std::cin >> lucky;
     std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
     std::cout << "Count? ";

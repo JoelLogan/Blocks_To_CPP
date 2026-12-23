@@ -37,7 +37,7 @@ int main() {
     std::string j5 = std::string(done ? "true" : "false") + "?";
     std::string j6 = std::string("x") + (done ? "true" : "false") + "true" + std::string(1, 'c');
     std::string j7 = name;
-    std::string j8 = std::string("Hi ") + (name + "!");
+    std::string j8 = "Hi " + (name + "!");
     std::string j9 = std::string("a") + "b";
     bool j10 = std::string("a") < "b";
     bool j11 = "Ada" == name;
