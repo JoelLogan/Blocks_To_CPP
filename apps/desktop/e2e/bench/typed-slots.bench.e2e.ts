@@ -73,6 +73,9 @@ const STEP_MS = 16;
 /** The fewest value inputs of the column a drag must pass over. */
 const MIN_TARGETS = 4;
 
+/** Where {@link alignNumberAndColumn} puts the first input below the canvas's top: just inside its 60 px margin. */
+const TARGET_TOP = 61;
+
 /** The fewest frame times a drag must give. */
 const MIN_FRAMES = 20;
 
@@ -157,6 +160,42 @@ async function dragAlong(
 }
 
 /**
+ * Pans the canvas so the number block and the column's value inputs sit either side of its
+ * middle, with the first input below the number just inside the top margin. Bringing the number
+ * into view alone puts it near the middle, and on Windows' runner (a canvas of 551 × 286 px
+ * between the flyout and the scrollbars) that left the column, about 260 px to its left, inside
+ * the margin at the left edge, and room below for fewer than {@link MIN_TARGETS} inputs.
+ */
+async function alignNumberAndColumn(app: App): Promise<void> {
+  const grab = await pointOf(() => app.hook.grabPoint(NUMBER_ID), 'the number block on screen');
+  let first: E2ePoint | null = null;
+  for (let k = 0; k < TYPED_CREATES && first === null; k += 1) {
+    const point = await app.hook.connectionPoint(createId(k), 'VALUE');
+    if (point !== null && point.y >= grab.y) {
+      first = point;
+    }
+  }
+  if (first === null) {
+    return;
+  }
+  const own = await pointOf(
+    () => app.hook.connectionPoint(NUMBER_ID, 'output'),
+    'the number block’s output connection',
+  );
+  // An input counts when it and the pointer that drops the number on it are both inside.
+  const above = Math.min(0, grab.y - own.y);
+  const canvas = await visibleCanvas(app.driver);
+  const dx = Math.round((canvas.left + canvas.right) / 2 - (grab.x + first.x) / 2);
+  const dy = Math.round(canvas.top + TARGET_TOP - (first.y + above));
+  if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+    // Exactly, unlike a drag of the background, whose first pixels Blockly takes as its drag
+    // threshold.
+    await app.hook.scrollCanvasBy(dx, dy);
+    await waitUntilQuiet(app, 'panning the canvas to the number block and the column');
+  }
+}
+
+/**
  * One timed drag of the number block down the column's value inputs on screen and back, and the
  * frame times recorded during it; the drop must leave the block loose.
  */
@@ -165,6 +204,7 @@ async function timedDrag(app: App): Promise<number[]> {
     pointOf(() => app.hook.grabPoint(NUMBER_ID), 'the number block on screen'),
   );
   await waitUntilQuiet(app, 'panning the canvas to the number block');
+  await alignNumberAndColumn(app);
   const grab = await pointOf(() => app.hook.grabPoint(NUMBER_ID), 'the number block on screen');
   const own = await pointOf(
     () => app.hook.connectionPoint(NUMBER_ID, 'output'),

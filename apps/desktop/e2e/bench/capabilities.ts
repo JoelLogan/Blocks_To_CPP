@@ -82,6 +82,7 @@ export const BENCH_HOOK_METHODS = {
     'connectionPoint',
     'document',
     'timings',
+    'scrollCanvasBy',
   ],
 } as const satisfies Readonly<Record<string, readonly HookMethod[]>>;
 
