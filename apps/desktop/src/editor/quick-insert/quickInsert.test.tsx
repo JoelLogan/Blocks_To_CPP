@@ -244,10 +244,14 @@ describe('Quick Insert', () => {
       expect(reason.querySelector('.quick-insert-line')?.textContent).toBe('guess = = 1');
       expect(box.getAttribute('aria-describedby')).toBe(reason.id);
       // The search results stay, and none of them is the line.
+      fireEvent.change(box, { target: { value: 'while (' } });
+      expect(screen.getByTestId('quick-insert-reason').textContent).toContain(
+        'This expression is incomplete: something is missing after `(`.',
+      );
       const session = quickInsertSession();
-      const found =
-        session === null ? [] : searchBlocks(session.entries, 'guess = = 1', MAX_RESULTS);
-      const results = screen.queryAllByRole('option');
+      const found = session === null ? [] : searchBlocks(session.entries, 'while (', MAX_RESULTS);
+      expect(found.length).toBeGreaterThan(0);
+      const results = screen.getAllByRole('option');
       expect(
         results.map((option) => option.querySelector('.quick-insert-title')?.textContent),
       ).toEqual(found.map((entry) => entry.title));
