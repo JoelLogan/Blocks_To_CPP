@@ -14,6 +14,12 @@
  *   *Collapse to text* on the outer one (its menu, opened from the keyboard with Ctrl+Enter) gives
  *   `a * (b + 1)` back, each item chosen with the arrow keys and Enter; one Ctrl+Z each takes them
  *   away again, and the C++ panel shows the same code throughout.
+ * - **Quick Insert's statements** (R13d), read by the core's `quick_line`. With a *create* block
+ *   selected, `Ctrl+Space` and `for (int i = 0; i < 10; ++i)` offer *for i*, and Enter puts *for i
+ *   from 0 to 10* after it with the keyboard cursor in its body; `Ctrl+Space` there and
+ *   `v.push_back(3)` put *add 3 to v* in that body; `x = = 1` gives no block but says why, with
+ *   the second `=` marked and the box described by the reason, and `while (` says why too while
+ *   its search results stay.
  *
  * Every key is pressed as a person presses it; what the canvas holds is read from the test hook's
  * document.
@@ -23,7 +29,13 @@ import path from 'node:path';
 import { By, Key, Origin, type WebDriver } from 'selenium-webdriver';
 import { describe, expect, it } from 'vitest';
 
-import { type BlockNode, moduleNodes, NodeIds } from '../../support/bdm';
+import {
+  type BlockNode,
+  moduleNodes,
+  NodeIds,
+  onlyTopBlock,
+  statementsOf,
+} from '../../support/bdm';
 import type { WindowSize } from '../../support/env';
 import {
   currentDocument,
@@ -45,6 +57,8 @@ const SCORE = 'sym_e2e_score';
 const BONUS = 'sym_e2e_bonus';
 const A = 'sym_e2e_a';
 const B = 'sym_e2e_b';
+const V = 'sym_e2e_v';
+const X = 'sym_e2e_x';
 
 /** The window sizes the flow runs at: the default one, then the two small ones of §7. */
 const SIZES: readonly { readonly name: string; readonly size: WindowSize | null }[] = [
@@ -195,6 +209,47 @@ async function blockIn(app: FlowApp, id: string, input: string): Promise<BlockNo
   return typeof value === 'object' && value !== null && 'block' in value
     ? (value as { block: BlockNode }).block
     : null;
+}
+
+/** Runs in the webview: the block whose connection has the keyboard focus, or null. */
+const FOCUSED_CONNECTION_SCRIPT = `
+  const focused = document.activeElement;
+  return focused !== null && focused.classList.contains('blocklyHighlightedConnectionPath')
+    ? (focused.closest('[data-id]')?.getAttribute('data-id') ?? null)
+    : null;
+`;
+
+/** Opens Quick Insert with Ctrl+Space and waits for its box to have the focus. */
+async function openQuickInsert(driver: WebDriver): Promise<void> {
+  await pressCtrl(driver, ' ');
+  await waitFor(
+    async () => {
+      const focused = await driver.switchTo().activeElement();
+      return (await focused.getAttribute('aria-label')) === 'Insert a block';
+    },
+    { timeout: UI_TIMEOUT_MS, message: 'Quick Insert open with its box focused' },
+  );
+}
+
+/** Types into Quick Insert's box, which has the focus. */
+async function typeInQuickInsert(driver: WebDriver, ...keys: string[]): Promise<void> {
+  await driver
+    .switchTo()
+    .activeElement()
+    .sendKeys(...keys);
+}
+
+/** Waits for Quick Insert's first result to read `text`. */
+async function waitForFirstOption(driver: WebDriver, text: string): Promise<void> {
+  await waitFor(
+    async () => {
+      const [first] = await driver.findElements(
+        By.css('[data-testid="quick-insert"] [role="option"]'),
+      );
+      return first !== undefined && (await textContent(driver, first)).includes(text);
+    },
+    { timeout: UI_TIMEOUT_MS, message: `${text} as the first result` },
+  );
 }
 
 describe('Expression slots', () => {
@@ -394,6 +449,126 @@ describe('Expression slots', () => {
       await pressCtrl(driver, 'z');
       await waitForInput(app, show.id, 'ITEM0', product, 'the expand undone');
       await codeStays(app, code, 'after undoing Expand');
+    },
+  );
+
+  it(
+    'read typed statements with Quick Insert, and say why a line gives no block',
+    {
+      timeout: 300_000,
+    },
+    async (context) => {
+      const flow = startFlow(context);
+      const app = await flow.launch();
+      const { driver } = app;
+      const mainId = await newEmptyProject(app);
+      await foldCodePanel(app);
+      const ids = new NodeIds('quick');
+      const list: BlockNode = {
+        id: ids.next(),
+        type: 'var.declare',
+        v: 1,
+        fields: { CONST: false, NAME: { sym: V, name: 'v' }, TYPE: { 'std::vector': 'int' } },
+      };
+      const counter = declare(ids, {
+        sym: X,
+        name: 'x',
+        type: 'int',
+        value: { expr: [{ num: '0' }] },
+      });
+      await app.hook.insertBlocks(mainId, 'BODY', [list, counter]);
+      await waitForErrors(app, 0);
+      const body = async (): Promise<readonly BlockNode[]> =>
+        statementsOf(onlyTopBlock(await currentDocument(app), 'program.main'), 'BODY');
+
+      // (1) A counting loop, after the selected block, with the keyboard cursor in its body.
+      await clickBlock(app, counter.id);
+      await openQuickInsert(driver);
+      await typeInQuickInsert(driver, 'for (int i = 0; i < 10; ++i)');
+      await waitForFirstOption(driver, 'Insert “for i”');
+      await typeInQuickInsert(driver, Key.ENTER);
+      const loop = await waitFor(
+        async () => (await body()).find((block) => block.type === 'control.for_range') ?? null,
+        { timeout: UI_TIMEOUT_MS, message: 'for i in main' },
+      );
+      expect((await body()).map((block) => block.id).indexOf(loop.id)).toBe(2);
+      expect(loop.fields?.['VAR']).toMatchObject({ name: 'i' });
+      expect(loop.fields?.['DIRECTION']).toBe('to');
+      expect(loop.inputs).toMatchObject({
+        FROM: { expr: [{ num: '0' }] },
+        TO: { expr: [{ num: '10' }] },
+      });
+      await waitFor(
+        async () =>
+          (await driver.executeScript<string | null>(FOCUSED_CONNECTION_SCRIPT)) === loop.id
+            ? true
+            : null,
+        { timeout: UI_TIMEOUT_MS, message: 'the keyboard cursor on a connection of the loop' },
+      );
+      await waitFor(async () => (await app.hook.code()).includes('for (int i = 0; i < 10; ++i)'), {
+        timeout: UI_TIMEOUT_MS,
+        message: async () => `the loop in the C++ (it has:\n${await app.hook.code()})`,
+      });
+
+      // (2) A member call, at the keyboard cursor: into the loop's body.
+      await waitForDelivery(driver);
+      await openQuickInsert(driver);
+      await typeInQuickInsert(driver, 'v.push_back(3)');
+      await waitForFirstOption(driver, 'Insert “add to v”');
+      await typeInQuickInsert(driver, Key.ENTER);
+      const added = await waitFor(
+        async () => {
+          const now = (await body()).find((block) => block.id === loop.id);
+          return now === undefined ? null : (statementsOf(now, 'BODY')[0] ?? null);
+        },
+        { timeout: UI_TIMEOUT_MS, message: 'add 3 to v in the loop' },
+      );
+      expect(added.type).toBe('coll.add');
+      expect(added.fields?.['LIST']).toEqual({ ref: V });
+      expect(added.inputs?.['VALUE']).toEqual({ expr: [{ num: '3' }] });
+      await waitFor(async () => (await app.hook.code()).includes('v.push_back(3);'), {
+        timeout: UI_TIMEOUT_MS,
+        message: async () => `v.push_back in the C++ (it has:\n${await app.hook.code()})`,
+      });
+
+      // (3) A line that gives no block says why, and the search results stay.
+      await waitForDelivery(driver);
+      await clickBlock(app, counter.id);
+      await openQuickInsert(driver);
+      await typeInQuickInsert(driver, 'x = = 1');
+      const reason = await waitFor(
+        async () =>
+          (await driver.findElements(By.css('[data-testid="quick-insert-reason"]')))[0] ?? null,
+        { timeout: UI_TIMEOUT_MS, message: 'the reason the line gives no block' },
+      );
+      expect(await textContent(driver, reason)).toContain(
+        "`=` changes a variable, which an expression can't do.",
+      );
+      expect(await textContent(driver, await reason.findElement(By.css('mark')))).toBe('=');
+      const box = await driver.switchTo().activeElement();
+      expect(await box.getAttribute('aria-describedby')).toBe(await reason.getAttribute('id'));
+      // Another line that gives no block, whose words the search finds: its results stay.
+      await typeInQuickInsert(driver, ...Array.from('x = = 1', () => Key.BACK_SPACE), 'while (');
+      await waitFor(
+        async () => {
+          const [why] = await driver.findElements(By.css('[data-testid="quick-insert-reason"]'));
+          return why !== undefined &&
+            (await textContent(driver, why)).includes('something is missing after')
+            ? true
+            : null;
+        },
+        { timeout: UI_TIMEOUT_MS, message: 'the reason for while (' },
+      );
+      const options = await driver.findElements(
+        By.css('[data-testid="quick-insert"] [role="option"]'),
+      );
+      expect(options.length).toBeGreaterThan(0);
+      for (const option of options) {
+        expect(await textContent(driver, option)).not.toContain('Insert “');
+      }
+      await typeInQuickInsert(driver, Key.ESCAPE);
+      await waitForTestId(driver, 'quick-insert', false);
+      expect((await body()).length).toBe(3);
     },
   );
 });

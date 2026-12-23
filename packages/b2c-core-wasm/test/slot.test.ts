@@ -117,3 +117,82 @@ describe.skipIf(!built && !required)('slotParse in the built core', () => {
     );
   });
 });
+
+describe.skipIf(!built && !required)('quickLine in the built core', () => {
+  let core: CoreWasm;
+
+  beforeAll(async () => {
+    core = await initCoreFromBytes(new Uint8Array(readFileSync(builtModule)));
+  });
+
+  it('gives the block a line stands for, its slots as token ranges', () => {
+    expect(
+      core.quickLine({
+        tokens: [{ kw: 'int' }, { text: 'total' }, { op: '=' }, { num: '5' }],
+        names: [],
+      }),
+    ).toEqual({
+      ok: true,
+      stmt: {
+        block: 'var.declare',
+        fields: { TYPE: 'int', CONST: false },
+        declare: { NAME: 'total' },
+        slots: { VALUE: [3, 4] },
+      },
+    });
+    expect(
+      core.quickLine({
+        tokens: [
+          { ref: 'sym_v' },
+          { op: '.' },
+          { text: 'push_back' },
+          { op: '(' },
+          { num: '3' },
+          { op: ')' },
+        ],
+        names: ['v'],
+      }),
+    ).toEqual({
+      ok: true,
+      stmt: { block: 'coll.add', refs: { LIST: 0 }, slots: { VALUE: [4, 5] } },
+    });
+    const typed = core.quickLine({
+      tokens: [{ text: 'vector' }, { op: '<' }, { kw: 'int' }, { op: '>' }, { text: 'v' }],
+      names: [],
+      std: true,
+    });
+    expect(typed).toMatchObject({ ok: true, stmt: { fields: { TYPE: '{"std::vector":"int"}' } } });
+  });
+
+  it("explains a line that gives no block, with the slot parser's words", () => {
+    const line = core.quickLine({
+      tokens: [{ ref: 'sym_x' }, { op: '=' }, { op: '=' }, { num: '1' }],
+      names: ['x'],
+    });
+    const slot = core.slotParse({ tokens: [{ op: '=' }, { num: '1' }], names: [] });
+    expect(line).toMatchObject({ ok: false, code: 'B2C-E0440', start: 2, end: 3 });
+    expect(slot.ok).toBe(false);
+    if (!line.ok && !slot.ok) {
+      expect(line.message).toBe(slot.message);
+    }
+  });
+
+  it('refuses a request a file could not hold, without repeating it', () => {
+    const call = () => core.quickLine({ tokens: [{ ref: 'not an id ‮' }], names: ['a'] });
+    expect(call).toThrow(CoreError);
+    expect(call).not.toThrow(/not an id/u);
+  });
+
+  it('reads a line of 512 tokens in a few milliseconds (reported)', () => {
+    const tokens: TokenJson[] = [{ text: 'print' }];
+    for (let index = 0; index < 255; index += 1) {
+      tokens.push({ num: String(index) }, { op: ',' });
+    }
+    tokens.push({ num: '1' });
+    const start = performance.now();
+    const answer = core.quickLine({ tokens, names: [] });
+    const elapsed = performance.now() - start;
+    expect(answer.ok).toBe(true);
+    console.info(`quickLine of ${String(tokens.length)} tokens: ${elapsed.toFixed(2)} ms`);
+  });
+});

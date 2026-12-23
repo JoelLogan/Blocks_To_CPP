@@ -288,6 +288,60 @@ export type SlotParse =
     };
 
 /**
+ * What `CoreWasm.quickLine()` reads (docs/plans/m3-contracts/expr-slots.md §2.4): one Quick
+ * Insert line as the editor's lexer made it (`lexSlot` in the `line` mode), in the form of a
+ * slot's tokens (05 §5.4), the display name of each `ref` token in token order (`null` for a
+ * symbol the editor has no name for), and whether unqualified standard names are visible where
+ * the block goes.
+ */
+export interface QuickLineRequest {
+  readonly tokens: readonly TokenJson[];
+  readonly names: readonly (string | null)[];
+  /** Absent: `false`. */
+  readonly std?: boolean;
+}
+
+/**
+ * The block a Quick Insert line gives: its catalog type and what the line decides of it, by field
+ * or input name. Nothing typed is kept as code: a slot is a range of the request's tokens.
+ */
+export interface QuickLineStmt {
+  /** The catalog block (`var.declare`, `io.print`, `control.for_range`, …). */
+  readonly block: string;
+  /**
+   * Dropdown values, checkbox values and type terms as the field stores them (`int`, or the
+   * term's canonical JSON, `{"std::vector":"int"}`).
+   */
+  readonly fields?: Readonly<Record<string, string | boolean>>;
+  /** Each reference field's symbol: the index of the request's `ref` token that names it. */
+  readonly refs?: Readonly<Record<string, number>>;
+  /** Each declaration field's new name, checked as the analysis checks a declared name. */
+  readonly declare?: Readonly<Record<string, string>>;
+  /**
+   * Each value input's slot as a range of the request's tokens (`[start, end]`, end exclusive),
+   * by input name (`ITEM0`, `ITEM1`, … for a repeated input).
+   */
+  readonly slots?: Readonly<Record<string, readonly [number, number]>>;
+  /** The count of a repeated input (`itemCount` of *print*, `argCount` of a call). */
+  readonly extra?: Readonly<Record<string, number>>;
+}
+
+/**
+ * The result of `CoreWasm.quickLine()`: the statement the line gives, or why it gives none, with
+ * the token range to mark and the message (a line's expression errors are the slots', word for
+ * word).
+ */
+export type QuickLine =
+  | { readonly ok: true; readonly stmt: QuickLineStmt }
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly start: number;
+      readonly end: number;
+      readonly message: string;
+    };
+
+/**
  * One running instance of the compiler core. Every method is synchronous and never throws for a
  * problem in the project or a clipboard payload (those are diagnostics). It throws `CoreError`
  * when called with arguments the core refuses (for example invalid preview options or a paste
@@ -344,6 +398,13 @@ export interface CoreWasm {
    * one entry per `ref` token.
    */
   slotParse(request: SlotParseRequest): SlotParse;
+  /**
+   * Reads one Quick Insert line as the statement block it stands for, without a document and
+   * without changing the kept analysis: what Quick Insert asks on every keystroke. Throws
+   * `CoreError` (`invalidArguments`) when a token is not one a project file accepts or `names`
+   * does not have one entry per `ref` token.
+   */
+  quickLine(request: QuickLineRequest): QuickLine;
   /**
    * Copies blocks of a document: `blockIds` in copy order (a listed block inside another listed
    * block is copied once, as part of it; a top-level block keeps its loose stack). `options` is

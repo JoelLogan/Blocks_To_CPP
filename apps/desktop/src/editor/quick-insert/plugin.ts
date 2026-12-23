@@ -4,18 +4,22 @@
  * block…* in the canvas's and a block's menu, opens Quick Insert for the place the keyboard cursor
  * or the selection is at; `Ctrl+F` on the canvas, or *Search blocks…* in its menu, opens toolbox
  * search. It reads the toolbox's blocks and symbols
- * (../toolbox/plugin.ts, `toolboxContentsContext`), so it offers what the toolbox offers.
+ * (../toolbox/plugin.ts, `toolboxContentsContext`), so it offers what the toolbox offers, and a
+ * typed line is read by the editor's compiler core (`CoreWasm.quickLine`, ./line.ts) with the
+ * symbols visible where the block goes.
  *
  * Blockly's shortcut and menu registries are global: the items are registered while at least one
  * editor is attached, and an item acts on the canvas it was used on.
  */
+import type { SymbolInfo } from '@blocks2cpp/b2c-core-wasm';
+import { getEditorServices } from '@blocks2cpp/blockly-ext';
 import * as Blockly from 'blockly/core';
 
 import type { EditorContext, EditorPlugin } from '../../app/editor-types';
 import { searchEntries } from '../search';
 import { toolboxContentsContext } from '../toolbox/plugin';
 import { currentTarget } from './insert';
-import { lineNames } from './parseLine';
+import type { LineScope, ReadLine } from './line';
 import { closeQuickInsert, openQuickInsert, quickInsertSession } from './store';
 import { openToolboxSearch } from './toolboxSearchStore';
 
@@ -36,8 +40,8 @@ export const TOOLBOX_SEARCH_MENU_TEXT = 'Search blocks…';
 /** The popup's widest, in pixels (26rem and the canvas's margin, quickInsert.css). */
 const POPUP_WIDTH = 26 * 16 + 16;
 
-/** The canvases with the plugin attached. */
-const attached = new Set<Blockly.WorkspaceSvg>();
+/** The canvases with the plugin attached, with their editor's context. */
+const attached = new Map<Blockly.WorkspaceSvg, EditorContext>();
 
 /** Whether Quick Insert may open on `workspace` now: no drag, no field editor or menu open. */
 function mayOpen(workspace: Blockly.WorkspaceSvg): boolean {
@@ -88,17 +92,81 @@ export function openQuickInsertOn(workspace: Blockly.WorkspaceSvg): boolean {
   const at = target.selected ?? target.connection?.getSourceBlock() ?? null;
   const visible = at === null ? null : context.symbols.symbolsAt(at.id, null);
   const active = context.activeModuleId();
-  const symbols =
-    visible ?? context.symbols.allSymbols().filter((symbol) => symbol.module === active);
+  const all = context.symbols.allSymbols();
+  // A line goes after the selected block, so what that block declares is visible to it too.
+  const declared = at === null ? [] : all.filter((symbol) => symbol.declBlock === at.id);
+  const symbols: readonly SymbolInfo[] =
+    visible === null
+      ? all.filter((symbol) => symbol.module === active)
+      : [
+          ...visible,
+          ...declared.filter((symbol) => !visible.some((seen) => seen.id === symbol.id)),
+        ];
   openQuickInsert({
     workspace,
     target,
     entries: searchEntries(context),
-    names: lineNames(symbols),
+    scope: lineScope(symbols, at?.id ?? null, context.mode?.() ?? null),
+    read: lineReader(workspace),
     symbols: context.symbols,
     anchor: anchorOf(workspace, at instanceof Blockly.BlockSvg ? at : null),
   });
   return true;
+}
+
+/**
+ * What a typed line is lexed with: `symbols`, whether standard names are visible at the block
+ * `blockId` (the slot services' answer, as for a slot there), and where definitions are.
+ */
+function lineScope(
+  symbols: readonly SymbolInfo[],
+  blockId: string | null,
+  mode: LineScope['mode'],
+): LineScope {
+  let services: ReturnType<typeof getEditorServices>['slots'];
+  try {
+    services = getEditorServices().slots;
+  } catch {
+    services = undefined;
+  }
+  let stdVisible: boolean;
+  try {
+    stdVisible = services?.stdVisible?.(blockId ?? '', '') === true;
+  } catch {
+    stdVisible = false;
+  }
+  return {
+    symbols,
+    stdVisible,
+    mode,
+    ...(services?.namespaceOf === undefined
+      ? {}
+      : {
+          namespaceOf: (id: string) => {
+            try {
+              return services.namespaceOf?.(id) ?? null;
+            } catch {
+              return null;
+            }
+          },
+        }),
+  };
+}
+
+/** The core's `quickLine` of the editor of `workspace`, asked for the core each time. */
+function lineReader(workspace: Blockly.WorkspaceSvg): ReadLine {
+  return (request) => {
+    const core = attached.get(workspace)?.core() ?? null;
+    if (core === null) {
+      return null;
+    }
+    try {
+      return core.quickLine(request);
+    } catch (error: unknown) {
+      console.warn('The core could not read the Quick Insert line', error);
+      return null;
+    }
+  };
 }
 
 function register(): void {
@@ -232,7 +300,7 @@ export const quickInsertPlugin: EditorPlugin = {
     if (attached.size === 0) {
       register();
     }
-    attached.add(workspace);
+    attached.set(workspace, context);
     return () => {
       attached.delete(workspace);
       if (quickInsertSession()?.workspace === workspace) {

@@ -327,7 +327,8 @@ implements:
   renaming, deleting and moving modules as edits of the project, with _Undo delete module_).
 - **Toolbox search and Quick Insert** (`src/editor/search/`, one fuzzy index over the toolbox's
   own entries and the module's variables and functions; `src/editor/quick-insert/`, the
-  `Ctrl+Space` popup, the `Ctrl+F` search field and the one-liners `parseLine.ts` reads).
+  `Ctrl+Space` popup, the `Ctrl+F` search field, and `line.ts`, which lexes a typed line and
+  has the compiler core's `quick_line` read it as a statement block).
 - **The type picker** (`packages/blockly-ext/src/fields/type-picker/`): the popover every type
   field opens, with its groups and collection steps.
 - **Expert mode and gating** (`src/editor/gating/`): the Friendly and C++ labels and what the

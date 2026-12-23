@@ -62,6 +62,7 @@ function stubCore(): CoreWasm {
     symbolsInScope: () => [],
     conversionTable: unused,
     slotParse: unused,
+    quickLine: unused,
     clipboardMake: unused,
     pastePrepare: unused,
   };

@@ -82,6 +82,7 @@ function stubCore(overrides: Partial<CoreWasm> = {}): CoreWasm {
     symbolsInScope: () => [],
     conversionTable: unused,
     slotParse: unused,
+    quickLine: unused,
     clipboardMake: unused,
     pastePrepare: unused,
     ...overrides,

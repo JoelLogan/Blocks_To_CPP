@@ -27,7 +27,7 @@ b2c-model = { path = "../crates/b2c-model" }
 b2c-catalog = { path = "../crates/b2c-catalog" }
 b2c-lang = { path = "../crates/b2c-lang" }
 b2c-codegen = { path = "../crates/b2c-codegen" }
-# The editor's exports (`slot_parse`), called natively as their tests call them.
+# The editor's exports (`slot_parse`, `quick_line`), called natively as their tests call them.
 b2c-core-wasm = { path = "../crates/b2c-core-wasm" }
 # To send each type through its wire form (JSON), as the preview does;
 # `unbounded_depth` reads a parsed slot's tree, which nests deeper than its
@@ -119,6 +119,13 @@ bench = false
 [[bin]]
 name = "slot_parse"
 path = "fuzz_targets/slot_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "quick_line"
+path = "fuzz_targets/quick_line.rs"
 test = false
 doc = false
 bench = false

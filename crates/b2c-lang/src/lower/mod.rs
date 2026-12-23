@@ -60,6 +60,30 @@ const STD_TEXT_FUNCTIONS: &[&str] = &[
     "stod", "stof", "stoi", "stol", "stold", "stoll", "stoul", "stoull",
 ];
 
+/// Checks a user's name as the analysis does where it is declared (at
+/// namespace scope with `namespace_scope`): the name, or the message of the
+/// rule it breaks, which `B2C-E0220` reports. Quick Insert checks a line's
+/// new name with it (`crate::line`), so the two say the same.
+pub(crate) fn checked_name(name: &str, namespace_scope: bool) -> Result<Ident, String> {
+    let checked = Ident::new(name).and_then(|ident| {
+        if namespace_scope {
+            ident.check_namespace_scope()?;
+        }
+        Ok(ident)
+    });
+    match checked {
+        Ok(_) if namespace_scope && STD_TEXT_FUNCTIONS.contains(&name) => Err(format!(
+            "{} can't be used as a name: it is already the name of a C++ standard library function \
+             that works on text, and C++ would not know which of the two a call means. Choose another \
+             name.",
+            quoted(name)
+        )),
+        Ok(ident) => Ok(ident),
+        Err(IdentError::Empty) => Err(String::from("A name is needed here.")),
+        Err(other) => Err(format!("{} can't be used as a name: {other}.", quoted(name))),
+    }
+}
+
 /// Message for a project without a `when program starts` block.
 const NO_MAIN_MESSAGE: &str = "Add a 'when program starts' block: every program begins there.";
 
@@ -1349,24 +1373,7 @@ impl<'d> Lowerer<'d> {
     /// Validates a user name; on failure reports it and returns a placeholder
     /// so the program stays complete.
     fn ident(&mut self, name: &str, location: &Location, namespace_scope: bool) -> Ident {
-        let checked = Ident::new(name).and_then(|ident| {
-            if namespace_scope {
-                ident.check_namespace_scope()?;
-            }
-            Ok(ident)
-        });
-        let checked = match checked {
-            Ok(_) if namespace_scope && STD_TEXT_FUNCTIONS.contains(&name) => Err(format!(
-                "{} can't be used as a name: it is already the name of a C++ standard library function \
-                 that works on text, and C++ would not know which of the two a call means. Choose another \
-                 name.",
-                quoted(name)
-            )),
-            Ok(ident) => Ok(ident),
-            Err(IdentError::Empty) => Err(String::from("A name is needed here.")),
-            Err(other) => Err(format!("{} can't be used as a name: {other}.", quoted(name))),
-        };
-        match checked {
+        match checked_name(name, namespace_scope) {
             Ok(ident) => ident,
             Err(message) => {
                 self.diags.error(codes::INVALID_NAME, location.clone(), message);

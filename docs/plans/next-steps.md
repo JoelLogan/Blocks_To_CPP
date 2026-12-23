@@ -576,7 +576,8 @@ main thread's preview task is often shorter than the 4 ms it looked for;
   saving pass on the core as its own package (§3.10). After the saving
   pass (§3.10 item 4, 2026-12-20) it is 1,898,253 bytes, and the owner
   lowered the budget to 1,950,000 bytes on 2026-12-21. After R13e it was
-  1,930,263 bytes, and after R13s (2026-12-22) it is 1,764,929.
+  1,930,263 bytes, after R13s (2026-12-22) 1,764,929, and after R13d
+  (2026-12-23) it is 1,794,334.
 - **Analysis time:** it grows faster than linearly with the module count
   when every module has globals: 128 modules take 0.56 s and 256 take
   1.5 s (the layout of 64 modules sharing structs, functions and globals is
@@ -782,7 +783,17 @@ agent and a review):
      into a `BTreeSet` or `BTreeMap` inserts one item at a time instead of
      sorting (`b2c_ir::CollectBTree`), each sort comparator has one copy,
      and seven sorts of unique elements are unstable; no behaviour change.
-     The core is 1,764,929 bytes after wasm-opt -Oz (-165,334).
+     The core is 1,764,929 bytes after wasm-opt -Oz (-165,334). R13c _Done
+     on 2026-12-22_: _Expand into blocks_ and _Collapse to text_, in
+     TypeScript only. R13d _Done on 2026-12-23_ (`008ae44`, `868af09`,
+     `f814a5f`): Quick Insert's lines are read by the core's new export
+     `quick_line` (`b2c-lang/src/line.rs`), every row of §2.4's table with
+     each expression parsed as a slot, so a line's errors are the slots';
+     the popup says why a line gives no block, with its part marked, and
+     keeps the search results; `parseLine.ts` is removed; a fuzz target
+     `quick_line`. The core is 1,794,334 bytes after wasm-opt -Oz
+     (+29,405, over §5's estimate of 10–16 KB, within the budget). Next:
+     R13p (the cost of a keystroke), then R13f.
 
 4. **A saving pass on the WebAssembly core** (owner decision of
    2026-11-24, with the budget raised to 2,100,000 bytes): measure what

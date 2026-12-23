@@ -20,11 +20,13 @@ import {
   guessDocument,
   injectedWorkspace,
   loadModule,
+  realCoreOrSkip,
   setUpToolboxBlocks,
   storeAnalysis,
   symbolFixture,
 } from '../toolbox/testing';
 import { createKeyboardPlugin } from '../keyboard/plugin';
+import { MAX_RESULTS, searchBlocks } from '../search';
 import { QuickInsert } from './QuickInsert';
 import { SEARCH_DELAY_MS, ToolboxSearch } from './ToolboxSearch';
 import { QUICK_INSERT_IDS, openQuickInsertOn, quickInsertPlugin } from './plugin';
@@ -47,6 +49,9 @@ vi.mock('../search', async (importOriginal) => {
     },
   };
 });
+
+/** The real core, whose `quickLine` reads typed lines (skipped without a build). */
+const real = await realCoreOrSkip();
 
 beforeAll(() => {
   setUpToolboxBlocks();
@@ -77,7 +82,7 @@ function attached(): Blockly.WorkspaceSvg {
   const document = guessDocument();
   loadModule(workspace, document);
   storeAnalysis(document, [guess]);
-  const context = editorContext(workspace, fakeCore({ print: [guess], decl: [] }));
+  const context = editorContext(workspace, fakeCore({ print: [guess], decl: [] }, real));
   detachers.push(createToolboxPlugin().attach(context));
   detachers.push(quickInsertPlugin.attach(context));
   return workspace;
@@ -145,7 +150,7 @@ describe('Quick Insert', () => {
     expect(workspace.getBlockById(added?.id ?? '')).toBeNull();
   });
 
-  it('inserts a typed line after the selected statement', async () => {
+  it.skipIf(real === null)('inserts a typed line after the selected statement', async () => {
     const workspace = attached();
     await settle();
     const print = workspace.getBlockById('print');
@@ -161,50 +166,56 @@ describe('Quick Insert', () => {
     expect(next?.getFieldValue('OP')).toBe('add');
   });
 
-  it('inserts at the start of the body of a selected block with nothing after it', async () => {
-    const workspace = attached();
-    await settle();
-    const main = workspace.getBlockById('main');
-    if (!(main instanceof Blockly.BlockSvg)) {
-      throw new Error('no main block');
-    }
-    Blockly.common.setSelected(main);
-    const box = openAndType(workspace, 'int total = 5');
-    fireEvent.keyDown(box, { key: 'Enter' });
-    const first = main.getInputTargetBlock('BODY');
-    expect(first?.type).toBe('var.declare');
-    expect(first?.getFieldValue('NAME')).toBe('total');
-    expect(first?.getNextBlock()?.id).toBe('decl');
-  });
+  it.skipIf(real === null)(
+    'inserts at the start of the body of a selected block with nothing after it',
+    async () => {
+      const workspace = attached();
+      await settle();
+      const main = workspace.getBlockById('main');
+      if (!(main instanceof Blockly.BlockSvg)) {
+        throw new Error('no main block');
+      }
+      Blockly.common.setSelected(main);
+      const box = openAndType(workspace, 'int total = 5');
+      fireEvent.keyDown(box, { key: 'Enter' });
+      const first = main.getInputTargetBlock('BODY');
+      expect(first?.type).toBe('var.declare');
+      expect(first?.getFieldValue('NAME')).toBe('total');
+      expect(first?.getNextBlock()?.id).toBe('decl');
+    },
+  );
 
-  it('inserts at the connection the keyboard cursor is on, as one undo step, and says so', async () => {
-    const workspace = attached();
-    detachers.push(
-      createKeyboardPlugin({ matchMedia: null }).attach(editorContext(workspace, fakeCore({}))),
-    );
-    await settle();
-    const print = workspace.getBlockById('print');
-    if (
-      !(print instanceof Blockly.BlockSvg) ||
-      !(print.nextConnection instanceof Blockly.RenderedConnection)
-    ) {
-      throw new Error('no print block');
-    }
-    Blockly.getFocusManager().focusNode(print.nextConnection);
-    const box = openAndType(workspace, 'int total = 5');
-    fireEvent.keyDown(box, { key: 'Enter' });
-    const added = workspace.getBlockById('print')?.getNextBlock();
-    expect(added?.type).toBe('var.declare');
-    expect(added?.getFieldValue('NAME')).toBe('total');
-    const announcer = workspace
-      .getInjectionDiv()
-      .querySelector('[data-testid="keyboard-announcer"] [role="status"]');
-    expect(announcer?.textContent.trim()).toBe('Inserted “create total”');
-    await settle();
-    workspace.undo(false);
-    expect(workspace.getBlockById(added?.id ?? '')).toBeNull();
-    expect(workspace.getBlockById('print')?.getNextBlock()).toBeNull();
-  });
+  it.skipIf(real === null)(
+    'inserts at the connection the keyboard cursor is on, as one undo step, and says so',
+    async () => {
+      const workspace = attached();
+      detachers.push(
+        createKeyboardPlugin({ matchMedia: null }).attach(editorContext(workspace, fakeCore({}))),
+      );
+      await settle();
+      const print = workspace.getBlockById('print');
+      if (
+        !(print instanceof Blockly.BlockSvg) ||
+        !(print.nextConnection instanceof Blockly.RenderedConnection)
+      ) {
+        throw new Error('no print block');
+      }
+      Blockly.getFocusManager().focusNode(print.nextConnection);
+      const box = openAndType(workspace, 'int total = 5');
+      fireEvent.keyDown(box, { key: 'Enter' });
+      const added = workspace.getBlockById('print')?.getNextBlock();
+      expect(added?.type).toBe('var.declare');
+      expect(added?.getFieldValue('NAME')).toBe('total');
+      const announcer = workspace
+        .getInjectionDiv()
+        .querySelector('[data-testid="keyboard-announcer"] [role="status"]');
+      expect(announcer?.textContent.trim()).toBe('Inserted “create total”');
+      await settle();
+      workspace.undo(false);
+      expect(workspace.getBlockById(added?.id ?? '')).toBeNull();
+      expect(workspace.getBlockById('print')?.getNextBlock()).toBeNull();
+    },
+  );
 
   it('inserts a value into the selected block’s first empty value input', async () => {
     const workspace = attached();
@@ -221,21 +232,85 @@ describe('Quick Insert', () => {
     expect(added?.getParent()?.id).toBe('fn');
   });
 
-  it('says it reads simple lines only, moves with the arrows and closes on Escape', async () => {
+  it.skipIf(real === null)(
+    'explains a line that gives no block, keeps the results, moves with the arrows and closes on Escape',
+    async () => {
+      const workspace = attached();
+      await settle();
+      const box = openAndType(workspace, 'guess = = 1');
+      const reason = screen.getByTestId('quick-insert-reason');
+      expect(reason.textContent).toContain("`=` changes a variable, which an expression can't do.");
+      expect(reason.querySelector('mark')?.textContent).toBe('=');
+      expect(reason.querySelector('.quick-insert-line')?.textContent).toBe('guess = = 1');
+      expect(box.getAttribute('aria-describedby')).toBe(reason.id);
+      // The search results stay, and none of them is the line.
+      fireEvent.change(box, { target: { value: 'while (' } });
+      expect(screen.getByTestId('quick-insert-reason').textContent).toContain(
+        'This expression is incomplete: something is missing after `(`.',
+      );
+      const session = quickInsertSession();
+      const found = session === null ? [] : searchBlocks(session.entries, 'while (', MAX_RESULTS);
+      expect(found.length).toBeGreaterThan(0);
+      const results = screen.getAllByRole('option');
+      expect(
+        results.map((option) => option.querySelector('.quick-insert-title')?.textContent),
+      ).toEqual(found.map((entry) => entry.title));
+      await expectNoAxeViolations(screen.getByTestId('quick-insert'));
+      // A search says nothing about statements.
+      fireEvent.change(box, { target: { value: 'print' } });
+      expect(screen.queryByTestId('quick-insert-reason')).toBeNull();
+      expect(box.getAttribute('aria-describedby')).toBeNull();
+      const options = screen.getAllByRole('option');
+      fireEvent.keyDown(box, { key: 'ArrowDown' });
+      expect(box.getAttribute('aria-activedescendant')).toBe(options[1]?.id);
+      fireEvent.keyDown(box, { key: 'ArrowUp' });
+      expect(box.getAttribute('aria-activedescendant')).toBe(options[0]?.id);
+      await expectNoAxeViolations(screen.getByTestId('quick-insert'));
+      fireEvent.keyDown(box, { key: 'Escape' });
+      expect(quickInsertSession()).toBeNull();
+      expect(screen.queryByTestId('quick-insert')).toBeNull();
+    },
+  );
+
+  it.skipIf(real === null)(
+    'inserts a counting loop with the keyboard cursor in its body',
+    async () => {
+      const workspace = attached();
+      detachers.push(
+        createKeyboardPlugin({ matchMedia: null }).attach(editorContext(workspace, fakeCore({}))),
+      );
+      await settle();
+      const print = workspace.getBlockById('print');
+      if (!(print instanceof Blockly.BlockSvg)) {
+        throw new Error('no print block');
+      }
+      Blockly.common.setSelected(print);
+      const box = openAndType(workspace, 'for (int i = 0; i < 3; ++i) {');
+      expect(screen.getAllByRole('option')[0]?.textContent).toContain('Insert “for i”');
+      fireEvent.keyDown(box, { key: 'Enter' });
+      const loop = workspace.getBlockById('print')?.getNextBlock();
+      expect(loop?.type).toBe('control.for_range');
+      expect(loop?.getFieldValue('DIRECTION')).toBe('to');
+      const body = loop?.getInput('BODY')?.connection;
+      expect(Blockly.getFocusManager().getFocusedNode()).toBe(body);
+      Blockly.getFocusManager().focusTree(workspace);
+    },
+  );
+
+  it.skipIf(real === null)('inserts a cout line as print with a new line', async () => {
     const workspace = attached();
     await settle();
-    const box = openAndType(workspace, 'for (int i = 0; i < 3; ++i)');
-    expect(screen.getByText(/reads simple lines only/u)).toBeDefined();
-    fireEvent.change(box, { target: { value: 'print' } });
-    const options = screen.getAllByRole('option');
-    fireEvent.keyDown(box, { key: 'ArrowDown' });
-    expect(box.getAttribute('aria-activedescendant')).toBe(options[1]?.id);
-    fireEvent.keyDown(box, { key: 'ArrowUp' });
-    expect(box.getAttribute('aria-activedescendant')).toBe(options[0]?.id);
-    await expectNoAxeViolations(screen.getByTestId('quick-insert'));
-    fireEvent.keyDown(box, { key: 'Escape' });
-    expect(quickInsertSession()).toBeNull();
-    expect(screen.queryByTestId('quick-insert')).toBeNull();
+    const print = workspace.getBlockById('print');
+    if (!(print instanceof Blockly.BlockSvg)) {
+      throw new Error('no print block');
+    }
+    Blockly.common.setSelected(print);
+    const box = openAndType(workspace, 'cout << guess * 2 << endl;');
+    expect(screen.getAllByRole('option')[0]?.textContent).toContain('Insert “print”');
+    fireEvent.keyDown(box, { key: 'Enter' });
+    const added = workspace.getBlockById('print')?.getNextBlock();
+    expect(added?.type).toBe('io.print');
+    expect(added?.getFieldValue('NEWLINE')).toBe('TRUE');
   });
 });
 

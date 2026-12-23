@@ -323,9 +323,13 @@ export function symbolFixture(
 /**
  * A compiler core that answers only the scope query: `scopes` maps `blockId` (or `blockId/input`)
  * to the symbols visible there, and a block that is not in it has no answer (`null`, the analysis
- * has not seen it). Everything else throws.
+ * has not seen it). With `lines`, Quick Insert's `quickLine` is that core's (the real one, in the
+ * tests that type lines). Everything else throws.
  */
-export function fakeCore(scopes: Readonly<Record<string, readonly SymbolInfo[]>>): CoreWasm {
+export function fakeCore(
+  scopes: Readonly<Record<string, readonly SymbolInfo[]>>,
+  lines: CoreWasm | null = null,
+): CoreWasm {
   const unused = (): never => {
     throw new Error('not used by the toolbox');
   };
@@ -336,6 +340,7 @@ export function fakeCore(scopes: Readonly<Record<string, readonly SymbolInfo[]>>
     update: unused,
     conversionTable: unused,
     slotParse: unused,
+    quickLine: lines === null ? unused : (request) => lines.quickLine(request),
     clipboardMake: unused,
     pastePrepare: unused,
     symbolsInScope: (blockId, input) => {
