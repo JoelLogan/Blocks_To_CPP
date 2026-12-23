@@ -11,6 +11,10 @@
  *   input event lexes the text (`lexSlot`, with the symbols in scope at the slot), asks the core's
  *   `slot_parse` whether it parses, recolours, underlines the problem, and makes the tokens the
  *   slot's live value ({@link setLiveSlotValue}), so the preview and the analysis follow the typing.
+ *   The block is not drawn per keystroke (R13p): Blockly 12 draws a block again with every block
+ *   above it in its stack, most of a second at the end of a 1,000-block `main`. The input's box
+ *   grows with the text, and the slot is sized, its block's badge and the slot's marks drawn, when
+ *   typing pauses ({@link TYPING_PAUSE_MS}) and when the editor closes (./live.ts `holdDrawing`).
  * - **Ending.** Enter, Tab or a click elsewhere commits the edit as one undo step
  *   ({@link SlotEditEvent}, in the editor's event group); Escape restores what the edit began with.
  *   An edit that ends with the tokens unchanged makes no undo step.
@@ -49,7 +53,7 @@ import {
 } from '../services';
 import { lexSlot, MAX_SLOT_CHARS, type LexScope, type Lexed } from '../slots/lex';
 import { slotText } from '../slots/spans';
-import { liveSlotValue, setLiveSlotValue, type LiveSlotValue } from './live';
+import { drawHeld, holdDrawing, liveSlotValue, setLiveSlotValue, type LiveSlotValue } from './live';
 import { renderTokens, type ExprShadowBlock } from './render';
 import { exprShadowState, isExprShadowExtra, readExprShadow } from './state';
 import { copyTokens, tokenParts, tokensEqual } from './tokens';
@@ -61,8 +65,14 @@ export const SLOT_EDIT_EVENT = 'b2c_slot_edit';
 /** The event type of {@link SlotValueEvent}. */
 export const SLOT_VALUE_EVENT = 'b2c_slot_value';
 
+/**
+ * How long typing pauses, in milliseconds, before the slot and its block are drawn for what was
+ * typed (R13p) and a new problem is announced.
+ */
+export const TYPING_PAUSE_MS = 700;
+
 /** How long typing pauses before a new problem is announced, in milliseconds. */
-export const ANNOUNCE_DELAY_MS = 700;
+export const ANNOUNCE_DELAY_MS = TYPING_PAUSE_MS;
 
 /** What a slot holds: its tokens, whether they are a draft, and whether the input is absent. */
 export interface SlotValue {
@@ -438,6 +448,12 @@ class SlotEditor implements InlineEditor {
   private problem: SlotProblem | null = null;
   private announced: string | null = null;
   private announceTimer: ReturnType<typeof setTimeout> | null = null;
+  /** When typing pauses, the held drawing is done ({@link drawPaused}). */
+  private drawTimer: ReturnType<typeof setTimeout> | null = null;
+  /** When the last keystroke changed the text (`performance.now()`). */
+  private typedAt = 0;
+  /** Whether the field has text typed that it has not been sized for. */
+  private unsized = false;
   private cancelled = false;
   private composing = false;
 
@@ -497,6 +513,8 @@ class SlotEditor implements InlineEditor {
     div.append(message);
     this.mirror = mirror;
     this.message = message;
+    holdDrawing(this.place.parent, this.wake);
+    holdDrawing(this.shadow, this.wake);
     input.addEventListener('input', this.onInput);
     input.addEventListener('compositionstart', this.onCompositionStart);
     input.addEventListener('compositionend', this.onCompositionEnd);
@@ -550,6 +568,13 @@ class SlotEditor implements InlineEditor {
       clearTimeout(this.announceTimer);
       this.announceTimer = null;
     }
+    if (this.drawTimer !== null) {
+      clearTimeout(this.drawTimer);
+      this.drawTimer = null;
+    }
+    // What waited is drawn now, with the commit below (Blockly draws once for both).
+    drawHeld(this.place.parent, true);
+    drawHeld(this.shadow, true);
     const input = this.input;
     if (input !== null) {
       input.removeEventListener('input', this.onInput);
@@ -645,7 +670,10 @@ class SlotEditor implements InlineEditor {
       if (previous.draft !== draft || !tokensEqual(previous.tokens, lexed.tokens)) {
         announceChange(this.place.parent);
       }
-      this.field.refreshEditor();
+      this.field.growEditor();
+      this.unsized = true;
+      this.typedAt = performance.now();
+      this.scheduleDrawing(TYPING_PAUSE_MS);
       this.scheduleAnnouncement();
     }
     this.paint(text, lexed.tokens, lexed.spans);
@@ -720,6 +748,38 @@ class SlotEditor implements InlineEditor {
       input.setAttribute('aria-describedby', message.id);
     }
   }
+
+  /** Something waits to be drawn (a mark, a badge): drawn when typing pauses, if no draw is due. */
+  private readonly wake = (): void => {
+    if (this.drawTimer === null && this.input !== null) {
+      this.scheduleDrawing(Math.max(0, this.typedAt + TYPING_PAUSE_MS - performance.now()));
+    }
+  };
+
+  /** Does the held drawing in `delay` milliseconds, in place of a drawing already due. */
+  private scheduleDrawing(delay: number): void {
+    if (this.drawTimer !== null) {
+      clearTimeout(this.drawTimer);
+    }
+    this.drawTimer = setTimeout(this.drawPaused, delay);
+  }
+
+  /**
+   * Typing has paused: draws what waited on the block (its badge, which marks the slot's tokens)
+   * and on the slot, and sizes the field and the box to the text, one drawing of the stack.
+   */
+  private readonly drawPaused = (): void => {
+    this.drawTimer = null;
+    if (this.input === null || openEditors.get(this.field) !== this) {
+      return;
+    }
+    drawHeld(this.place.parent, false);
+    drawHeld(this.shadow, false);
+    if (this.unsized) {
+      this.unsized = false;
+      this.field.refreshEditor();
+    }
+  };
 
   /** Announces a new problem once typing has paused, once per message. */
   private scheduleAnnouncement(): void {
