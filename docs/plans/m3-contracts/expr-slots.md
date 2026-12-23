@@ -945,7 +945,14 @@ Agreed, 2026-12-21: the owner decided §11 as recommended.
     chosen with the arrow keys and Enter: Blockly's menu takes a click only
     from the pointer that opened it, and the test driver's clicks come from a
     new one.
-* Next: R13d. Then
+* Next: R13d. Then **R13q, the slot and block forms agree** (added on
+  2026-12-22 so R13c's two differences are fixed, not only listed): a
+  *join* and its slot form print the same C++ (`b2c-codegen`'s `join`
+  converts its first part only when C++ needs it, as `+` does), and the
+  `B2C-W0510` check treats a library call's argument the same in both
+  forms, whichever of the two is right by 06's rule for the warning;
+  R13c's round-trip property (3) then holds without exceptions and drops
+  them from its test. Then
   **R13p, the cost of a keystroke** (added on 2026-12-22 so R13e's
   measurement is acted on, not only reported): about 1 s per keystroke at
   1,000 blocks is far from §6's few milliseconds for the lexing, and comes
