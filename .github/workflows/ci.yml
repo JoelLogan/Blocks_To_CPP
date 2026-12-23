@@ -549,6 +549,7 @@ jobs:
       # here. Each uses fuzz/<target>.dict, or fuzz/b2c.dict when it has none,
       # and starts from its own corpus (fuzz/README.md):
       # * project-file targets: the examples and the security suite;
+      # * slot_parse: a request of each grammar form, from fuzz/seeds/slot_parse;
       # * encoders and unknown targets: empty;
       # * diagnostics parsers: the recorded g++ output under
       #   crates/b2c-toolchain/tests/fixtures/ (diag_output adds its mode byte
@@ -576,6 +577,8 @@ jobs:
             { printf '%b' "\\0$mode"; cat "$@"; } > "$dir/$name"
           }
           seed() {
+            # Hand-written seeds of a target, when it has some.
+            for file in "fuzz/seeds/$target"/*; do cp "$file" "$dir/"; done
             case "$target" in
               load | resolve | roundtrip | frontend | clipboard)
                 cp examples/*.b2c tests/security/projects/*.b2c "$dir/"

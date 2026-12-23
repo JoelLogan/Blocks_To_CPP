@@ -58,7 +58,8 @@ cargo +nightly fuzz run encoders fuzz/corpus/encoders -- -dict=fuzz/encoders.dic
 mkdir -p fuzz/corpus/clipboard
 cp tests/security/clipboard/*.json fuzz/corpus/clipboard/
 cargo +nightly fuzz run clipboard fuzz/corpus/clipboard -- -dict=fuzz/b2c.dict
-mkdir -p fuzz/corpus/slot_parse   # requests, not project files: starts empty
+mkdir -p fuzz/corpus/slot_parse   # requests: a seed of each grammar form
+cp fuzz/seeds/slot_parse/*.json fuzz/corpus/slot_parse/
 cargo +nightly fuzz run slot_parse fuzz/corpus/slot_parse -- -dict=fuzz/b2c.dict -max_len=4096
 ```
 
