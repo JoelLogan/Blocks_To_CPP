@@ -44,6 +44,11 @@ export interface Glue {
    * analysis parses it (docs/plans/m3-contracts/expr-slots.md §2.2).
    */
   slot_parse(request_json: string): string;
+  /**
+   * `b2c_core_wasm::quick_line`: one Quick Insert line read as a statement block (no session),
+   * its expressions parsed as slots (docs/plans/m3-contracts/expr-slots.md §2.4).
+   */
+  quick_line(request_json: string): string;
   /** `b2c_core_wasm::paste_prepare`. */
   paste_prepare(
     clipboard_text: string,

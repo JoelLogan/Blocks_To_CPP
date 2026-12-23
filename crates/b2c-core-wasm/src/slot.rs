@@ -1,6 +1,9 @@
-//! The expression slot export, `slot_parse` (docs/plans/m3-contracts/expr-slots.md
-//! §2.2): one slot's tokens parsed on their own, without a document, with
-//! the analysis's parser and messages ([`b2c_lang::parse_slot`]).
+//! The expression slot exports (docs/plans/m3-contracts/expr-slots.md):
+//! `slot_parse` (§2.2), one slot's tokens parsed on their own, without a
+//! document, with the analysis's parser and messages
+//! ([`b2c_lang::parse_slot`]); and `quick_line` (§2.4), one Quick Insert
+//! line's tokens read as the statement block it stands for
+//! ([`b2c_lang::parse_line`]).
 //!
 //! The request is read with the loader's strict parser and hand-written
 //! readers (as the clipboard arguments are, `args.rs`), and the answer is
@@ -12,35 +15,36 @@
 
 use std::fmt::Write as _;
 
-use b2c_lang::{SlotNode, SlotProblem};
+use b2c_lang::{LineStmt, LineValue, SlotNode, SlotProblem};
 use b2c_model::{Json, Token};
 
 use crate::error::FacadeError;
 use crate::json;
 
-/// The longest `slot_parse` request accepted, in bytes (256 KiB). A slot
-/// the editor's lexer makes is at most 2,000 characters in 512 tokens, well
-/// under this.
+/// The longest `slot_parse` or `quick_line` request accepted, in bytes
+/// (256 KiB). A slot the editor's lexer makes is at most 2,000 characters
+/// in 512 tokens, and a line at most 200 characters, well under this.
 pub const MAX_SLOT_REQUEST_BYTES: usize = 256 * 1024;
 
-/// What the request asks to parse.
+/// What a request asks to parse: the tokens, each `ref` token's display
+/// name in token order (`None` for a symbol the editor has no name for),
+/// and its flag (`draft` of a slot, `std` of a line).
 struct Request {
     tokens: Vec<Token>,
-    /// Each `ref` token's display name, in token order; `None` for a
-    /// symbol the editor has no name for.
     names: Vec<Option<String>>,
-    draft: bool,
+    flag: bool,
 }
 
 const EXPECTED: &str =
     "the slot should be {\"tokens\": [<token>, …], \"names\": [<name or null>, …], \"draft\": true or false}";
 
-fn refused(what: &str) -> FacadeError {
-    FacadeError::InvalidArguments(format!("{EXPECTED}; {what}"))
-}
+const EXPECTED_LINE: &str =
+    "the line should be {\"tokens\": [<token>, …], \"names\": [<name or null>, …], \"std\": true or false}";
 
-/// Parses the request.
-fn request(text: &str) -> Result<Request, FacadeError> {
+/// Parses a request whose form is `expected`, with the flag `flag`
+/// (absent: `false`).
+fn request(text: &str, expected: &str, flag: &str) -> Result<Request, FacadeError> {
+    let refused = |what: &str| FacadeError::InvalidArguments(format!("{expected}; {what}"));
     if text.len() > MAX_SLOT_REQUEST_BYTES {
         return Err(refused(&format!(
             "it is longer than {MAX_SLOT_REQUEST_BYTES} bytes"
@@ -48,11 +52,11 @@ fn request(text: &str) -> Result<Request, FacadeError> {
     }
     let value = b2c_model::parse_json(text).map_err(|error| {
         FacadeError::InvalidArguments(format!(
-            "{EXPECTED} (stopped at line {}, column {})",
+            "{expected} (stopped at line {}, column {})",
             error.line, error.column
         ))
     })?;
-    let entries = json::object(&value, &["tokens", "names", "draft"])
+    let entries = json::object(&value, &["tokens", "names", flag])
         .ok_or_else(|| refused("it is not an object with only these keys"))?;
     let tokens = json::field(entries, "tokens")
         .and_then(|tokens| json::each(tokens, token))
@@ -60,9 +64,9 @@ fn request(text: &str) -> Result<Request, FacadeError> {
     let names = json::field(entries, "names")
         .and_then(|names| json::each(names, name))
         .ok_or_else(|| refused("names is not a list of texts and nulls"))?;
-    let draft = match json::field(entries, "draft") {
+    let flag = match json::field(entries, flag) {
         None => false,
-        Some(flag) => json::flag(flag).ok_or_else(|| refused("draft is not true or false"))?,
+        Some(value) => json::flag(value).ok_or_else(|| refused(&format!("{flag} is not true or false")))?,
     };
     let refs = tokens
         .iter()
@@ -74,7 +78,7 @@ fn request(text: &str) -> Result<Request, FacadeError> {
             names.len()
         )));
     }
-    Ok(Request { tokens, names, draft })
+    Ok(Request { tokens, names, flag })
 }
 
 /// One token: an object with exactly one key, a token kind, whose value is
@@ -113,14 +117,12 @@ fn name(value: &Json) -> Option<Option<String>> {
     }
 }
 
-/// `slot_parse`: the answer to a request, or the error envelope's error.
-pub(crate) fn slot_parse(text: &str) -> Result<String, FacadeError> {
-    let request = request(text)?;
-    // A reference's name for a message: the display name the editor passed
-    // for its first use.
-    let name_of = |sym: &b2c_ir::SymbolId| {
+impl Request {
+    /// A reference's name for a message: the display name the editor
+    /// passed for its first use.
+    fn name_of(&self, sym: &b2c_ir::SymbolId) -> Option<String> {
         let mut nth = 0;
-        for token in &request.tokens {
+        for token in &self.tokens {
             if let Token::Ref(other) = token {
                 if other == sym {
                     break;
@@ -128,10 +130,15 @@ pub(crate) fn slot_parse(text: &str) -> Result<String, FacadeError> {
                 nth += 1;
             }
         }
-        request.names.get(nth).cloned().flatten()
-    };
+        self.names.get(nth).cloned().flatten()
+    }
+}
+
+/// `slot_parse`: the answer to a request, or the error envelope's error.
+pub(crate) fn slot_parse(text: &str) -> Result<String, FacadeError> {
+    let request = request(text, EXPECTED, "draft")?;
     let mut out = String::new();
-    match b2c_lang::parse_slot(&request.tokens, request.draft, &name_of) {
+    match b2c_lang::parse_slot(&request.tokens, request.flag, &|sym| request.name_of(sym)) {
         Ok(tree) => {
             out.push_str("{\"ok\":true,\"tree\":");
             write_node(&mut out, &tree);
@@ -140,6 +147,87 @@ pub(crate) fn slot_parse(text: &str) -> Result<String, FacadeError> {
         Err(problem) => write_problem(&mut out, &problem),
     }
     Ok(out)
+}
+
+/// `quick_line`: the answer to a request, or the error envelope's error.
+pub(crate) fn quick_line(text: &str) -> Result<String, FacadeError> {
+    let request = request(text, EXPECTED_LINE, "std")?;
+    let mut out = String::new();
+    match b2c_lang::parse_line(&request.tokens, request.flag, &|sym| request.name_of(sym)) {
+        Ok(stmt) => {
+            out.push_str("{\"ok\":true,\"stmt\":");
+            write_stmt(&mut out, &stmt);
+            out.push('}');
+        }
+        Err(problem) => write_problem(&mut out, &problem),
+    }
+    Ok(out)
+}
+
+/// A JSON string.
+fn write_string(out: &mut String, text: &str) {
+    out.push_str(&serde_json::to_string(text).unwrap_or_else(|_| String::from("\"\"")));
+}
+
+/// `{"block": …, "fields"?: {…}, "refs"?: {…}, "declare"?: {…}, "slots"?:
+/// {…}, "extra"?: {…}}`: a statement's fields by kind (dropdown, checkbox
+/// and type values in `fields`, the token index of each reference field's
+/// `ref` in `refs`, each new name in `declare`), each slot's token range as
+/// `[start, end]` by input name, and its count.
+fn write_stmt(out: &mut String, stmt: &LineStmt) {
+    out.push_str("{\"block\":");
+    write_string(out, stmt.block);
+    for (key, kind) in [("fields", 0), ("refs", 1), ("declare", 2)] {
+        let mut first = true;
+        for field in &stmt.fields {
+            let this = match field.value {
+                LineValue::Option(_) | LineValue::Flag(_) | LineValue::Type(_) => 0,
+                LineValue::Ref(_) => 1,
+                LineValue::Decl(_) => 2,
+            };
+            if this != kind {
+                continue;
+            }
+            out.push_str(if first { ",\"" } else { "," });
+            if first {
+                out.push_str(key);
+                out.push_str("\":{");
+            }
+            first = false;
+            write_string(out, field.name);
+            out.push(':');
+            match &field.value {
+                LineValue::Option(option) => write_string(out, option),
+                LineValue::Flag(flag) => out.push_str(if *flag { "true" } else { "false" }),
+                LineValue::Type(text) | LineValue::Decl(text) => write_string(out, text),
+                LineValue::Ref(at) => {
+                    let _ = write!(out, "{at}");
+                }
+            }
+        }
+        if !first {
+            out.push('}');
+        }
+    }
+    if !stmt.slots.is_empty() {
+        out.push_str(",\"slots\":{");
+        for (index, slot) in stmt.slots.iter().enumerate() {
+            if index > 0 {
+                out.push(',');
+            }
+            out.push('"');
+            out.push_str(slot.input);
+            if let Some(copy) = slot.index {
+                let _ = write!(out, "{copy}");
+            }
+            let _ = write!(out, "\":[{},{}]", slot.start, slot.end);
+        }
+        out.push('}');
+    }
+    if let Some(count) = &stmt.count {
+        let _ = write!(out, ",\"extra\":{{\"{}\":{}}}", count.key, count.count);
+    }
+    out.push('}');
 }
 
 /// `{"k": …, "op"?: …, "start": …, "end": …, "kids"?: […]}`. The tree has
@@ -212,6 +300,86 @@ mod tests {
             empty.starts_with(r#"{"ok":false,"code":"B2C-E0440","start":0,"end":0,"#),
             "{empty}"
         );
+    }
+
+    #[test]
+    fn quick_line_answers_a_statement_or_a_problem() {
+        let declare =
+            quick_line(r#"{"tokens":[{"kw":"int"},{"text":"total"},{"op":"="},{"num":"5"}],"names":[]}"#)
+                .unwrap();
+        assert_eq!(
+            declare,
+            r#"{"ok":true,"stmt":{"block":"var.declare","fields":{"TYPE":"int","CONST":false},"declare":{"NAME":"total"},"slots":{"VALUE":[3,4]}}}"#
+        );
+        let print = quick_line(
+            r#"{"tokens":[{"text":"cout"},{"op":"<<"},{"ref":"sym_x"},{"op":"<<"},{"text":"endl"}],"names":["x"]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            print,
+            r#"{"ok":true,"stmt":{"block":"io.print","fields":{"NEWLINE":true,"STREAM":"out"},"slots":{"ITEM0":[2,3]},"extra":{"itemCount":1}}}"#
+        );
+        let change =
+            quick_line(r#"{"tokens":[{"ref":"sym_x"},{"op":"+="},{"num":"2"}],"names":["x"]}"#).unwrap();
+        assert_eq!(
+            change,
+            r#"{"ok":true,"stmt":{"block":"var.change","fields":{"OP":"add"},"refs":{"VAR":0},"slots":{"BY":[2,3]}}}"#
+        );
+        let typed = quick_line(
+            r#"{"tokens":[{"text":"vector"},{"op":"<"},{"kw":"int"},{"op":">"},{"text":"v"}],"names":[],"std":true}"#,
+        )
+        .unwrap();
+        assert!(
+            typed.contains(r#""fields":{"TYPE":"{\"std::vector\":\"int\"}","CONST":false}"#),
+            "{typed}"
+        );
+        let refused =
+            quick_line(r#"{"tokens":[{"ref":"sym_x"},{"op":"="},{"op":"="},{"num":"1"}],"names":["x"]}"#)
+                .unwrap();
+        assert!(
+            refused.starts_with(r#"{"ok":false,"code":"B2C-E0440","start":2,"end":3,"message":"`=` changes"#),
+            "{refused}"
+        );
+        let member = quick_line(
+            r#"{"tokens":[{"ref":"sym_v"},{"op":"."},{"text":"reserve"},{"op":"("},{"num":"1"},{"op":")"}],"names":["v\"w"]}"#,
+        )
+        .unwrap();
+        assert!(
+            member.contains(r#""message":"No block calls `v\"w.reserve`;"#),
+            "{member}"
+        );
+    }
+
+    #[test]
+    fn quick_line_refuses_malformed_requests_without_repeating_them() {
+        let secret = "sym_\u{202e}x";
+        for (text, needle) in [
+            (
+                String::from(r#"{"tokens":[],"names":[],"draft":true}"#),
+                "not an object",
+            ),
+            (
+                format!(r#"{{"tokens":[{{"ref":"{secret}"}}],"names":["a"]}}"#),
+                "tokens is not",
+            ),
+            (
+                String::from(r#"{"tokens":[],"names":[],"std":1}"#),
+                "std is not true or false",
+            ),
+            (
+                String::from(r#"{"tokens":[{"ref":"sym_a"}],"names":[]}"#),
+                "0 entries for 1 references",
+            ),
+            (" ".repeat(MAX_SLOT_REQUEST_BYTES + 1), "longer than"),
+        ] {
+            let message = match quick_line(&text) {
+                Err(FacadeError::InvalidArguments(message)) => message,
+                other => panic!("{text}: {other:?}"),
+            };
+            assert!(message.contains(needle), "{text}: {message}");
+            assert!(!message.contains(secret), "{message}");
+            assert!(message.starts_with(EXPECTED_LINE), "{message}");
+        }
     }
 
     #[test]

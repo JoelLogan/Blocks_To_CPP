@@ -79,6 +79,7 @@ function scriptedCore() {
     symbolsInScope: unused,
     conversionTable: unused,
     slotParse: unused,
+    quickLine: unused,
     clipboardMake,
     pastePrepare,
     canonical,

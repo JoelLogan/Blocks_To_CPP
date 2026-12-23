@@ -1,0 +1,1 @@
+{"tokens":[{"kw":"for"},{"op":"("},{"kw":"const"},{"kw":"auto"},{"op":"&"},{"op":"["},{"text":"k"},{"op":","},{"text":"v"},{"op":"]"},{"op":":"},{"ref":"sym_m"},{"op":")"}],"names":["m"]}

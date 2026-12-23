@@ -538,6 +538,7 @@ function fakeInstances(memory: CoreMemory | null = null) {
           clipboard_make: () => '{}',
           paste_prepare: () => '{}',
           slot_parse: () => '{}',
+          quick_line: () => '{}',
         },
         memory,
       ),

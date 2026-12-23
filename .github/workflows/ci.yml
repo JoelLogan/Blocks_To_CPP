@@ -550,6 +550,7 @@ jobs:
       # and starts from its own corpus (fuzz/README.md):
       # * project-file targets: the examples and the security suite;
       # * slot_parse: a request of each grammar form, from fuzz/seeds/slot_parse;
+      # * quick_line: a request of each statement form, from fuzz/seeds/quick_line;
       # * encoders and unknown targets: empty;
       # * diagnostics parsers: the recorded g++ output under
       #   crates/b2c-toolchain/tests/fixtures/ (diag_output adds its mode byte

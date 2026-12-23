@@ -20,6 +20,7 @@ function namedCore(name: string): CoreWasm {
     symbolsInScope: answer('symbolsInScope'),
     conversionTable: answer('conversionTable'),
     slotParse: answer('slotParse'),
+    quickLine: answer('quickLine'),
     clipboardMake: answer('clipboardMake'),
     pastePrepare: answer('pastePrepare'),
   };
@@ -111,6 +112,7 @@ describe('the live core', () => {
       live.symbolsInScope('b1', null),
       live.conversionTable(),
       live.slotParse({ tokens: [], names: [] }),
+      live.quickLine({ tokens: [], names: [] }),
       live.clipboardMake('{}', ['b1'], { indentWidth: 4 }),
       live.pastePrepare('x', '{}', { module: 'm', block: null, input: null }, 'seed'),
     ] as unknown as { name: string; method: string }[];
@@ -122,6 +124,7 @@ describe('the live core', () => {
       'symbolsInScope',
       'conversionTable',
       'slotParse',
+      'quickLine',
       'clipboardMake',
       'pastePrepare',
     ]);

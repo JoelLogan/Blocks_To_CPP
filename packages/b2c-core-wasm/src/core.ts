@@ -16,6 +16,7 @@ import type {
   LoadResult,
   PastePrepareResult,
   PreviewOptions,
+  QuickLine,
   SlotParse,
   UpdateResult,
 } from './api';
@@ -261,6 +262,13 @@ export function createCore(glue: GlueFunctions, memory: CoreMemory | null = null
         }),
       );
       return object('slotParse', () => glue.slot_parse(requestJson)) as SlotParse;
+    },
+    quickLine: (request) => {
+      // Only the known keys cross, whatever else the object carries.
+      const requestJson = boundText(
+        JSON.stringify({ tokens: request.tokens, names: request.names, std: request.std === true }),
+      );
+      return object('quickLine', () => glue.quick_line(requestJson)) as QuickLine;
     },
     clipboardMake: (documentJson, blockIds, options, reuse = null) => {
       const bounded = boundText(documentJson);

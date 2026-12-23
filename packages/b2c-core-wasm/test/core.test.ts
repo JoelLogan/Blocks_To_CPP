@@ -20,6 +20,7 @@ function fakeGlue(overrides: Partial<GlueFunctions> = {}): GlueFunctions {
     clipboard_make: vi.fn(() => '{"ok":true,"payload":"{}","diagnostics":[]}'),
     paste_prepare: vi.fn(() => '{"ok":false,"unresolved":[],"diagnostics":[]}'),
     slot_parse: vi.fn(() => '{"ok":true,"tree":{"k":"num","start":0,"end":1}}'),
+    quick_line: vi.fn(() => '{"ok":true,"stmt":{"block":"control.break"}}'),
     ...overrides,
   };
 }
@@ -242,6 +243,29 @@ describe('createCore', () => {
       expect.objectContaining({
         kind: 'invalidArguments',
         message: 'slotParse: the slot should be',
+      }) as Error,
+    );
+  });
+
+  it('passes only the known keys of a line to read', () => {
+    const glue = fakeGlue();
+    const { core } = createCore(glue);
+    const request = { tokens: [{ kw: 'break' }], names: [], extra: 1 };
+    expect(core.quickLine(request)).toEqual({ ok: true, stmt: { block: 'control.break' } });
+    expect(glue.quick_line).toHaveBeenLastCalledWith(
+      '{"tokens":[{"kw":"break"}],"names":[],"std":false}',
+    );
+    core.quickLine({ tokens: [], names: [], std: true });
+    expect(glue.quick_line).toHaveBeenLastCalledWith('{"tokens":[],"names":[],"std":true}');
+    const refusing = createCore(
+      fakeGlue({
+        quick_line: () => '{"error":{"kind":"invalidArguments","message":"the line should be"}}',
+      }),
+    ).core;
+    expect(() => refusing.quickLine({ tokens: [], names: [] })).toThrow(
+      expect.objectContaining({
+        kind: 'invalidArguments',
+        message: 'quickLine: the line should be',
       }) as Error,
     );
   });

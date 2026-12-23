@@ -19,6 +19,7 @@
 //! | [`clipboard_make`] | `{ok, payload?, text?, diagnostics}`: the clipboard payload of copied blocks and their C++ (05 §5.12) |
 //! | [`paste_prepare`] | `{ok, blocks?, unresolved, diagnostics}`: a payload's blocks with fresh IDs and re-bound references |
 //! | [`slot_parse`] | `{ok: true, tree}` or `{ok: false, code, start, end, message}`: one expression slot parsed on its own, as the analysis parses it |
+//! | [`quick_line`] | `{ok: true, stmt}` or `{ok: false, code, start, end, message}`: one Quick Insert line read as a statement block, its expressions as slots |
 //!
 //! Diagnostics, generated files, source maps and symbols keep the `b2c-ir`
 //! serde shapes, the same as `b2c check --format json`
@@ -373,4 +374,30 @@ pub fn paste_prepare(
 #[wasm_bindgen]
 pub fn slot_parse(request_json: &str) -> String {
     slot::slot_parse(request_json).unwrap_or_else(|error| wire::error(&error))
+}
+
+/// Reads one Quick Insert line as the statement block it stands for
+/// (docs/plans/m3-contracts/expr-slots.md §2.4; [`b2c_lang::parse_line`]),
+/// each of its expressions checked by the slot parser, so a line's errors
+/// are the slots'. It needs no session.
+///
+/// `request_json` is `{"tokens": [<token>, …], "names": [<name> | null, …],
+/// "std": true | false}`: the line as the editor's lexer made it, in the
+/// form of a slot's tokens (05 §5.4), each `ref` token's display name in
+/// token order, and whether unqualified standard names are visible where
+/// the block goes (absent: `false`). At most [`MAX_SLOT_REQUEST_BYTES`]
+/// bytes.
+///
+/// Returns `{"ok": true, "stmt": {"block", "fields"?, "refs"?, "declare"?,
+/// "slots"?, "extra"?}}`: the catalog block, its dropdown, checkbox and type
+/// values by field, the token index of the `ref` each reference field names,
+/// each declaration's new name, each value input's slot as a token range
+/// `[start, end]` of the line (`ITEM0`, `ITEM1`, … for a repeated input),
+/// and the count of its repeated input. Or `{"ok": false, "code", "start",
+/// "end", "message"}`: why the line gives no block, with the token range
+/// to mark. A request that is not of this form gives `{"error": {"kind":
+/// "invalidArguments", …}}`, which never repeats it.
+#[wasm_bindgen]
+pub fn quick_line(request_json: &str) -> String {
+    slot::quick_line(request_json).unwrap_or_else(|error| wire::error(&error))
 }
