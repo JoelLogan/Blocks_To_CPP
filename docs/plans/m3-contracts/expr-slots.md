@@ -945,8 +945,87 @@ Agreed, 2026-12-21: the owner decided §11 as recommended.
     chosen with the arrow keys and Enter: Blockly's menu takes a click only
     from the pointer that opened it, and the test driver's clicks come from a
     new one.
-* Next: R13d. Then
-  **R13p, the cost of a keystroke** (added on 2026-12-22 so R13e's
+* **R13d, Quick Insert's statements: done on 2026-12-23** (`008ae44`,
+  `868af09`, `f814a5f`). The core is 1,794,334 bytes after wasm-opt -Oz
+  (1,764,929 before, +29,405; gzip -9 696,110), over §5's estimate of
+  10–16 KB and within the budget of 1,950,000 (155,666 bytes left): most
+  of it is `line.rs`'s one statement function, with every form inlined
+  (~16 KB of code before wasm-opt), and the ~45 explanations (~5 KB of
+  data); keeping the 17 small helpers out of line saved ~2.5 KB.
+  `quick_line` reads a line of 512 tokens in about 1 ms in Node (reported,
+  not gated). As built, beyond or short of §2.4:
+  * **The request** is `{tokens, names, std}`, read by `slot_parse`'s
+    reader (now shared, its refusals unchanged): `std` says whether
+    unqualified standard names are visible where the block goes (the slot
+    services' answer), which the type grammar and the sorts need. It takes
+    no label mode: the answer row's text (*Insert “create total”*, as W4's)
+    is the editor's, built from the block and the names it answers.
+  * **The answer** is the block itself: `{ok: true, stmt: {block, fields?,
+    refs?, declare?, slots?, extra?}}`, the catalog block, its dropdown,
+    checkbox and type values, the token index of each reference field's
+    `ref`, each new name, each slot as a token range, and the count of a
+    repeated input; a refusal carries a code as `slot_parse`'s does. No new
+    code: a statement of another shape is `B2C-E0440`, an unknown name
+    `B2C-E0441`, a new name the analysis refuses `B2C-E0220` with its words
+    (`checked_name`, moved out of the lowering's `ident`, its messages
+    unchanged), and a member call no block makes `B2C-E0445`.
+  * **What the editor checks** (`quick-insert/line.ts`), which the core
+    cannot know: that a reference names the right kind of symbol (a value
+    to set, change or go through, a function to call, a field, a struct or
+    enum as a type: *`area` is a function, not a variable.*); that the
+    mode offers the block, its dropdown options and its type (*change*'s
+    bitwise forms need *Show advanced blocks*, with `gateText`'s message);
+    that a count is within the catalog's (*print* takes 32 items); and
+    `s += "!"` on a text variable is *change … add to the end*, as C++'s
+    `+=` on a `std::string`.
+  * **Words.** `cout`, `cerr` and `endl` are read with or without `std::`,
+    as W4's reader did (they name no symbol the block keeps), and
+    `std::cerr` gives *print … to the error stream*. A type's library names
+    (`vector`, `string`) and a sort's (`sort`, `ranges::sort`) are read
+    unqualified only where `std` is visible, as C++ looks them up; else the
+    message says to write `std::vector` or use the namespace. So
+    `string name` needs `std` visible, and `int 9lives = 1`, which W4 let
+    through to the block, is now explained, as §2.4 asks.
+  * **Loops.** Besides the table's forms: `for i from 0 to 10` (the
+    block's own words), `through`, `down to` and `step k`; `for each x in
+    list`; W4's `repeat 3 times`. A counting loop's counter is an `int` and
+    the same name in all three parts; a limit that C++ reads otherwise
+    (`i < n && running`) is explained unless it is in brackets. A for-each
+    loop names its item with `auto` (`for (int x : v)` is explained: the
+    block has no type), `const auto x` is explained, and the map form takes
+    `auto& [k, v]` or `const auto& [k, v]` over a map variable (*for each
+    key … value …*'s map is a reference field).
+  * **Collection calls.** `push_back`, `push` and `insert` give *add* (the
+    three the block writes, by type), `erase(x)` *remove … from*, `pop()`
+    *remove next from* and `clear()` *clear*. *remove item at* is
+    `v.erase(v.begin() + i)`, its helper's own C++ (the block writes
+    `b2c::remove_at`, a name the user cannot use), and *sort* is
+    `std::ranges::sort(v)` or `std::sort(v.begin(), v.end())`, with
+    `std::greater{}` (or `<>()`, `<int>()`) for *largest first*. A member
+    of the slot table (`v.size()`) is a value, explained as one.
+  * **Set item.** `v[i] = …` gives *set item* with *checked* off and
+    `v.at(i) = …` with it on, as R13c's *Expand* reads `[ ]`; the advanced
+    ⚙ field is not gated, as in R13c.
+  * **The answer row.** A line that looks like a statement (an operator
+    of one, or a statement's word followed by more) and gives no block is
+    shown above the results, the typed text with its part marked (a wavy
+    underline, colour not the only cue) and the message, which is the box's
+    `aria-describedby`; a search such as `print` or `sqrt` shows only
+    results. The keyboard cursor goes into the body of an inserted *if* or
+    loop (the new block is rendered at once so its connection can take the
+    focus). The symbols of a line include what the selected block
+    declares, since the new block goes after it.
+  * Tests: `crates/b2c-lang/tests/line.rs` (24: every row, each refusal and
+    its message, the type grammar, a new name's check, the slot's words
+    word for word, a proptest and a deep-type property), the export's unit
+    tests (4), the package's Vitest (4 with the built core, 1 with a fake
+    glue),
+    `quick-insert/line.test.ts` (9: each answer built into its block, the
+    editor's checks, W4's `parseLine.test.ts` cases against the core) and
+    `quickInsert.test.tsx` (the answer row with axe, the body's cursor, a
+    `cout` line), the fuzz target `quick_line` with 13 seeds (a 120 s run
+    here: 1,887,813 runs, no crash), and the flow's third part (3 of 3).
+* Next: **R13p, the cost of a keystroke** (added on 2026-12-22 so R13e's
   measurement is acted on, not only reported): about 1 s per keystroke at
   1,000 blocks is far from §6's few milliseconds for the lexing, and comes
   from each keystroke's live tokens making Blockly re-render the stack the

@@ -291,13 +291,29 @@ trust**.
   blocks. **Escape** gives the categories back.
 - **Quick Insert.** Press **Ctrl+Space** on the canvas, or choose _Insert a
   block…_ in its right-click menu. Type a block's name and press **Enter**
-  to insert the block that is chosen in the list, or type a simple line of
-  C++ and Quick Insert makes its block: `int x = 5`, `x += 2`, `x++`,
-  `print "hi"`, `cout << x`, `repeat 10`, `while x < 10`, `if x > 3`,
-  `return x`, `break` or `continue`. The block goes where the keyboard
-  cursor is when it fits there, otherwise after the selected block (or loose
-  on the canvas); one Undo takes it away again. A name in the line must be
-  a variable that exists there. **Escape** closes Quick Insert.
+  to insert the block that is chosen in the list, or type a line of C++ and
+  Quick Insert makes its block, read by the same parser as the slots:
+  - variables: `int total = 5`, `const double rate = 0.5`,
+    `std::vector<int> scores`, `auto half = total / 2`, `x = y + 1`,
+    `p.x = 3`, `v[i] = 0`, `x += 2` (and `-=`, `*=`, `/=`, `%=`), `x++`,
+    `--x`;
+  - printing: `print "hi", x` or `std::cout << "hi" << x << std::endl`
+    (`endl` or a last `"\n"` ends the line);
+  - control: `if x > 3`, `while running`, `repeat 10`,
+    `for (int i = 0; i < 10; ++i)` or `for i = 0 to 10`,
+    `for (auto& p : players)` or `for p in players`, `return x`, `break`,
+    `continue` (brackets around a condition and a last `{` are fine);
+  - calls: `greet("Ada", 3)`, `v.push_back(3)`, `v.clear()`, `s.erase(3)`,
+    `std::ranges::sort(v)`.
+
+  A last `;` is fine too. The block goes where the keyboard cursor is when it
+  fits there, otherwise after the selected block (or loose on the canvas);
+  one Undo takes it away again, and after an _if_ or a loop the keyboard
+  cursor is in its body. A name in the line must be a variable or function
+  that exists there (a new one only after its type, as in `int total`).
+  When a line gives no block, Quick Insert says why above the results, with
+  the part it is about underlined, and the results stay. **Escape** closes
+  Quick Insert.
 
 ## Types, lists and structs
 
@@ -458,7 +474,8 @@ the block it is in, with _Expand into blocks_).
 
 This version of the editor has the blocks of
 [the block reference](../reference/blocks/README.md) and nothing that a later
-milestone adds. Quick Insert reads only the simple lines above. There are
+milestone adds. Quick Insert reads the lines above, not _Insert as Raw
+C++_ (Raw C++ blocks come in M4). There are
 no blocks for classes, lambdas, pointers and memory, templates or threads, no
 library packs or Raw C++ blocks, no blocks that delete files or list a
 folder, and no random seed or clock (milestone M4); no debugger, outline, rename or

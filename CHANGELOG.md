@@ -750,6 +750,20 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   the `std::string(…)` a _join_ writes around quoted text first. Collapse
   is offered only when nothing would be lost (no comment, disabled or
   collapsed block, enum value, or join of text with a number).
+- Quick Insert reads lines of C++ with the compiler core's parser, the same
+  as the slots': declarations of any type the picker has (`int total = 5`,
+  `const std::vector<int> v`, `auto x = y + 1`), setting a variable, a field
+  or an item, the compound assignments and `++`/`--`, `print` and
+  `std::cout` lines, `if`, `while` and `repeat`, counting loops
+  (`for (int i = 0; i < n; ++i)`, `for i = 0 to 10`), for-each loops
+  (`for (auto& p : players)`, `for p in players`, a map's
+  `auto& [key, value]`), `return`, `break`, `continue`, calls, and the
+  collection calls (`v.push_back(3)`, `v.clear()`, `std::ranges::sort(v)`,
+  …). A line that gives no block is explained above the results, with the
+  part it is about underlined and the slots' messages, and the results
+  stay; after an _if_ or a loop the keyboard cursor is in its body. The
+  core's new export `quick_line` reads the line, and a fuzz target covers
+  it.
 
 ### Changed
 
