@@ -75,6 +75,33 @@
   margin: 0;
 }
 
+/* Why a typed line gives no block: the line, its part marked, and the message. */
+.quick-insert-reason {
+  padding: 3px 6px;
+  border-left: 3px solid var(--b2c-error);
+  overflow-wrap: anywhere;
+}
+
+.quick-insert-reason p {
+  margin: 0;
+}
+
+.quick-insert-line {
+  font-family: var(--b2c-mono-font);
+  white-space: pre-wrap;
+}
+
+.quick-insert-mark {
+  color: inherit;
+  background: none;
+  text-decoration: underline wavy var(--b2c-error);
+  text-underline-offset: 3px;
+}
+
+.quick-insert-message {
+  font-size: 0.85em;
+}
+
 .toolbox-search {
   position: absolute;
   top: 4px;

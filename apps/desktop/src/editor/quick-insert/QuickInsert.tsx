@@ -3,16 +3,19 @@
  * docs/plans/m3-contracts/w4-editor-tools.md §2.4): a search box over the blocks the toolbox
  * offers, in the ARIA combobox pattern (the box keeps the focus, Up and Down move the active
  * result, Enter inserts it, Escape closes, a polite status says how many results there are). A
- * typed line that reads as a statement (`int x = 5`) is the first result. Rendered over the canvas;
- * texts are React text, never HTML.
+ * typed line that reads as a statement (`int x = 5`, docs/plans/m3-contracts/expr-slots.md §2.4) is
+ * the first result; one that looks like a statement but gives no block is explained above the
+ * results, with the part it is about marked in the typed text and the message the box's
+ * description, while the search results stay. The keyboard cursor goes into the body of an
+ * inserted *if* or loop. Rendered over the canvas; texts are React text, never HTML.
  */
 import * as Blockly from 'blockly/core';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { announceOn } from '../keyboard/plugin';
 import { MAX_RESULTS, searchBlocks } from '../search';
-import { insertBlock } from './insert';
-import { parseLine } from './parseLine';
+import { focusBody, insertBlock } from './insert';
+import { looksLikeStatement, readLine } from './line';
 import { closeQuickInsert, quickInsertSession, subscribeQuickInsert } from './store';
 import type { B2cBlockInfo } from '../toolbox/presets';
 import './quickInsert.css';
@@ -24,15 +27,16 @@ interface Result {
   readonly detail: string;
   /** What is announced once it is inserted: *Inserted “…”*. */
   readonly name: string;
+  /** The statement input the keyboard cursor goes into, for a typed *if* or loop. */
+  readonly body?: string | null;
 }
 
-/** The note shown when a line looks like a statement but is not one Quick Insert reads. */
-export const SIMPLE_LINES_NOTE =
-  'Quick Insert reads simple lines only for now, such as int x = 5, x += 2 or print "hi".';
-
-/** Whether typed text looks like a statement rather than a search (it has `=`, `;`, `<<`, `++`). */
-function looksLikeStatement(text: string): boolean {
-  return /[=;]|<<|\+\+|--/u.test(text);
+/** Why a typed line gives no block: the message, and the typed text cut around its part. */
+interface Reason {
+  readonly message: string;
+  readonly before: string;
+  readonly marked: string;
+  readonly after: string;
 }
 
 /** The open Quick Insert of the canvas `workspace`, if any (see the module comment). */
@@ -54,25 +58,40 @@ export function QuickInsert({ workspace }: { readonly workspace: Blockly.Workspa
     }
   }, [shown]);
 
+  const line = useMemo(
+    () => (shown === null ? null : readLine(query, shown.scope, shown.read)),
+    [shown, query],
+  );
+
   const results: Result[] = useMemo(() => {
     if (shown === null) {
       return [];
     }
     const out: Result[] = [];
-    const line = parseLine(query, shown.names);
-    if (line !== null) {
+    if (line?.ok === true) {
       out.push({
         item: line.item,
         title: query.trim(),
         detail: `Insert “${line.title}”`,
         name: line.title,
+        body: line.body,
       });
     }
     for (const entry of searchBlocks(shown.entries, query, MAX_RESULTS)) {
       out.push({ item: entry.item, title: entry.title, detail: entry.category, name: entry.title });
     }
     return out;
-  }, [shown, query]);
+  }, [shown, query, line]);
+
+  const reason: Reason | null =
+    line !== null && !line.ok && looksLikeStatement(query)
+      ? {
+          message: line.message,
+          before: query.slice(0, line.span[0]),
+          marked: query.slice(line.span[0], line.span[1]),
+          after: query.slice(line.span[1]),
+        }
+      : null;
 
   if (shown === null) {
     return null;
@@ -99,20 +118,20 @@ export function QuickInsert({ workspace }: { readonly workspace: Blockly.Workspa
       return;
     }
     close(false);
+    if (result.body !== undefined && result.body !== null) {
+      focusBody(inserted.block, result.body);
+    }
     announceOn(workspace, `Inserted “${result.name}”`);
   };
 
   const listId = `${baseId}-list`;
+  const reasonId = `${baseId}-reason`;
   const optionId = (index: number) => `${baseId}-option-${String(index)}`;
   const activeIndex = Math.min(active, Math.max(0, results.length - 1));
-  const note =
-    message ??
-    (query.trim() !== '' && looksLikeStatement(query) && parseLine(query, shown.names) === null
-      ? SIMPLE_LINES_NOTE
-      : null);
+  const note = message;
   const status =
     query.trim() === ''
-      ? 'Type a block’s name or a simple line of C++.'
+      ? 'Type a block’s name or a line of C++.'
       : results.length === 1
         ? '1 result'
         : `${results.length.toLocaleString('en-US')} results`;
@@ -139,6 +158,7 @@ export function QuickInsert({ workspace }: { readonly workspace: Blockly.Workspa
         aria-controls={listId}
         aria-autocomplete="list"
         {...(results.length > 0 ? { 'aria-activedescendant': optionId(activeIndex) } : {})}
+        {...(reason === null ? {} : { 'aria-describedby': reasonId })}
         autoComplete="off"
         spellCheck={false}
         placeholder="Type a block or a line, such as int x = 5"
@@ -176,6 +196,18 @@ export function QuickInsert({ workspace }: { readonly workspace: Blockly.Workspa
           event.stopPropagation();
         }}
       />
+      {reason !== null && (
+        <div id={reasonId} className="quick-insert-reason" data-testid="quick-insert-reason">
+          <p className="quick-insert-line">
+            {reason.before}
+            <mark className="quick-insert-mark">
+              {reason.marked === '' ? '\u00a0' : reason.marked}
+            </mark>
+            {reason.after}
+          </p>
+          <p className="quick-insert-message">{reason.message}</p>
+        </div>
+      )}
       <div id={listId} role="listbox" aria-label="Blocks" className="quick-insert-list">
         {results.map((result, index) => (
           <div

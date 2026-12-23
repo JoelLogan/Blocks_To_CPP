@@ -152,6 +152,27 @@ export function currentTarget(workspace: Blockly.WorkspaceSvg): InsertTarget {
 }
 
 /**
+ * Puts the keyboard cursor in the statement input `input` of `block` (the body of an inserted *if*
+ * or loop, expr-slots.md §2.4); whether it could.
+ */
+export function focusBody(block: Blockly.BlockSvg, input: string): boolean {
+  const connection = block.getInput(input)?.connection ?? null;
+  if (!(connection instanceof Blockly.RenderedConnection)) {
+    return false;
+  }
+  try {
+    // A connection is focused through the highlight its block draws when it renders: render the
+    // new block now rather than at the next frame.
+    Blockly.renderManagement.triggerQueuedRenders(block.workspace);
+    connection.getFocusableElement();
+    Blockly.getFocusManager().focusNode(connection);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Inserts the toolbox block `item` at `target` (see the module comment) as one undo step, selects
  * it and returns it, or `null` when it could not be created.
  */

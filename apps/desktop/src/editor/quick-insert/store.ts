@@ -8,7 +8,7 @@ import type * as Blockly from 'blockly/core';
 import type { SearchEntry } from '../search';
 import type { SymbolSource } from '../toolbox/scope';
 import type { InsertTarget } from './insert';
-import type { LineNames } from './parseLine';
+import type { LineScope, ReadLine } from './line';
 
 /** An open Quick Insert. */
 export interface QuickInsertSession {
@@ -18,8 +18,10 @@ export interface QuickInsertSession {
   readonly target: InsertTarget;
   /** The blocks it searches. */
   readonly entries: readonly SearchEntry[];
-  /** The variables a typed line may name. */
-  readonly names: LineNames;
+  /** What a typed line is lexed with: the symbols visible where it goes, `std`, the mode. */
+  readonly scope: LineScope;
+  /** The core's reading of a typed line (`CoreWasm.quickLine`). */
+  readonly read: ReadLine;
   /** The symbols of the latest analysis, to settle the inserted block. */
   readonly symbols: SymbolSource;
   /** Where it opens, in pixels from the canvas's top left, or `null` for the default place. */
