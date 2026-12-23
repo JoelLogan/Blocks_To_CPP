@@ -54,6 +54,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use b2c_ir::CollectBTree;
 use b2c_ir::diag::Part;
 use b2c_ir::ids::{BlockId, ModuleId, SymbolId};
 use b2c_ir::sast::{Expr, ItemKind, Program, Stmt, Symbol, SymbolKind, SymbolTable};
@@ -325,7 +326,7 @@ impl ScopeIndex {
             }
         }
         if self.shared.iter().any(|(module, _, _)| *module != point.module) {
-            let own: BTreeSet<&str> = own.iter().map(|(key, _)| key.as_str()).collect();
+            let own: BTreeSet<&str> = own.iter().map(|(key, _)| key.as_str()).collect_set();
             for (module, key, sym) in &self.shared {
                 if *module != point.module && !names.contains(own_name(key)) && !own.contains(key.as_str()) {
                     found.push(sym);
@@ -439,7 +440,7 @@ impl Analysis {
             // of a type, which are reached through the type.
             visible.retain(|info| info.name != own.name || is_member(info));
             visible.push(own);
-            visible.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+            sort_by_name(&mut visible);
         }
         Some(visible)
     }
@@ -534,9 +535,16 @@ impl Analysis {
                 Some(info)
             })
             .collect();
-        infos.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+        sort_by_name(&mut infos);
         infos
     }
+}
+
+/// Sorts symbol records by name, then by symbol ID: the order of every
+/// list of symbols the scope query answers with. One function for every
+/// such sort, so the WebAssembly core holds one copy.
+fn sort_by_name(infos: &mut [SymbolInfo]) {
+    infos.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
 }
 
 /// The symbols of the program's shared definitions (ADR-0019): the
@@ -555,7 +563,7 @@ fn shared_symbols(program: &Program) -> BTreeSet<&SymbolId> {
             ItemKind::Global(def) => Some(&def.symbol),
             ItemKind::Main(_) | ItemKind::UseHeader { .. } | ItemKind::UseModule { .. } => None,
         })
-        .collect()
+        .collect_set()
 }
 
 /// A position of the scope index ([`ScopeIndexParts`]).

@@ -26,6 +26,7 @@ mod user_types;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use b2c_ir::CollectBTree;
 use b2c_ir::diag::{Location, Part};
 use b2c_ir::headers::{Header, ItemHeaders};
 use b2c_ir::ids::{BlockId, ModuleId, SymbolId};
@@ -746,7 +747,7 @@ impl<'d> Lowerer<'d> {
             .iter()
             .filter(|(_, module)| **module != self.module_index)
             .map(|(sym, module)| (sym.clone(), self.module_name(*module)))
-            .collect()
+            .collect_map()
     }
 
     /// Reports missing or extra `when program starts` blocks and returns the

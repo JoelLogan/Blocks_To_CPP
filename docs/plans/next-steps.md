@@ -575,7 +575,8 @@ main thread's preview task is often shorter than the 4 ms it looked for;
   2,100,000 bytes (ADR-0003 and ADR-0010 amended) and to follow with a
   saving pass on the core as its own package (§3.10). After the saving
   pass (§3.10 item 4, 2026-12-20) it is 1,898,253 bytes, and the owner
-  lowered the budget to 1,950,000 bytes on 2026-12-21.
+  lowered the budget to 1,950,000 bytes on 2026-12-21. After R13e it was
+  1,930,263 bytes, and after R13s (2026-12-22) it is 1,764,929.
 - **Analysis time:** it grows faster than linearly with the module count
   when every module has globals: 128 modules take 0.56 s and 256 take
   1.5 s (the layout of 64 modules sharing structs, functions and globals is
@@ -777,7 +778,11 @@ agent and a review):
      of 1,915,000, so R13s runs before R13d. The benchmark
      `webview.slot-typing-1000.max-task` (reported, not gated): medians of
      1,027.5 and 1,025 ms per keystroke here, mostly Blockly re-rendering
-     `main`.
+     `main`. R13s _Done on 2026-12-22_ (`66adad6`, `33656a7`): collecting
+     into a `BTreeSet` or `BTreeMap` inserts one item at a time instead of
+     sorting (`b2c_ir::CollectBTree`), each sort comparator has one copy,
+     and seven sorts of unique elements are unstable; no behaviour change.
+     The core is 1,764,929 bytes after wasm-opt -Oz (-165,334).
 
 4. **A saving pass on the WebAssembly core** (owner decision of
    2026-11-24, with the budget raised to 2,100,000 bytes): measure what
@@ -796,7 +801,12 @@ agent and a review):
    `BTreeSet` (~153 KB), data (~314 KB, of it the std-name tables ~50 KB
    and the catalog JSON), the other `serde` derives and `serde_json`
    (~114 KB) and `b2c-lang`'s lowering (~354 KB); wasm-opt `--converge`
-   would save ~1.5 KB. The owner lowered the budget to 1,950,000 bytes on
+   would save ~1.5 KB. R13s (2026-12-22, expr-slots.md §12) took the
+   sort's copies from collecting and the repeated comparators: the stable
+   sort's copies are ~49 KB now (the unstable sort's ~38 KB) and the
+   `BTreeMap` and `BTreeSet` code ~275 KB; the core is 1,764,929 bytes.
+   Left: the lowering's small `BTreeMap`s as sorted `Vec`s, and the
+   unstable sort where the elements are unique only by what callers pass. The owner lowered the budget to 1,950,000 bytes on
    2026-12-21 (ADR-0003 and ADR-0010 amended).
 5. **W5's leftovers** (w5-worker.md §11, w5-performance.md §14): the
    clipboard arguments with their copy, paste and duplicate measurements

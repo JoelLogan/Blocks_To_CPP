@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use b2c_ir::CollectBTree;
 use b2c_ir::sast::CppStandard;
 use b2c_ir::sig::TypePattern;
 use b2c_ir::types::Type;
@@ -704,7 +705,7 @@ fn check_labels(def: &BlockDef, problems: &mut Vec<String>) {
         .map(|f| f.name.as_str())
         .chain(def.input.iter().map(|i| i.name.as_str()))
         .chain(def.statement.iter().map(|s| s.name.as_str()))
-        .collect();
+        .collect_set();
     for label in [&def.label.friendly, &def.label.cpp] {
         for piece in label.split('%').skip(1) {
             let name: String = piece
@@ -775,7 +776,7 @@ fn check_friendly_label(def: &BlockDef, problems: &mut Vec<String>) {
             LabelPiece::Arg(name) => Some(*name),
             LabelPiece::Text(_) => None,
         })
-        .collect();
+        .collect_set();
     for field in def.field.iter().filter(|field| field.set_aside()) {
         let name = field.name.as_str();
         let in_cpp = label_pieces(&def.label.cpp).contains(&LabelPiece::Arg(name));
@@ -826,7 +827,7 @@ fn check_friendly_label(def: &BlockDef, problems: &mut Vec<String>) {
 }
 
 fn all_unique<T: Ord>(items: &[T]) -> bool {
-    let set: BTreeSet<&T> = items.iter().collect();
+    let set: BTreeSet<&T> = items.iter().collect_set();
     set.len() == items.len()
 }
 

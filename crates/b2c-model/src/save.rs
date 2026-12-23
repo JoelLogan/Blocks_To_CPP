@@ -442,7 +442,7 @@ impl Writer {
         self.key("blocks");
         self.begin('[');
         let mut blocks: Vec<&Block> = workspace.blocks.iter().collect();
-        blocks.sort_by(|a, b| a.id.cmp(&b.id));
+        Block::sort_by_id(&mut blocks);
         for block in blocks {
             self.entry();
             self.block(block);

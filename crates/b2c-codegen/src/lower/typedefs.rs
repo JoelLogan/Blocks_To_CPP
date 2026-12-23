@@ -20,6 +20,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use b2c_ir::CollectBTree;
 use b2c_ir::ids::SymbolId;
 use b2c_ir::sast::{CppStandard, Expr, ExprKind, Item, ItemKind, StmtKind, SymbolKind};
 use b2c_ir::text::{Ident, StrLit};
@@ -229,7 +230,7 @@ impl Lowerer<'_> {
             .symbols
             .values()
             .map(|symbol| symbol.name.as_str().to_owned())
-            .collect()
+            .collect_set()
     }
 
     /// `struct S { T field{}; … };` for the struct symbol `id`, with the

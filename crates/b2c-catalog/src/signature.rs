@@ -11,6 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use b2c_ir::CollectBTree;
 use b2c_ir::Header;
 use b2c_ir::sig::{BlockSig, Fit, InputSig, PartName, PartType, SigTable, TypeEnv, TypePattern, TypeVar};
 use b2c_ir::types::{NoFacts, TermError, Type, TypeClass, TypeTerm};
@@ -504,9 +505,9 @@ fn check_bindings(def: &BlockDef, vars: &BTreeMap<TypeVar, TypeClass>, problems:
     let mut used: BTreeSet<&str> = patterns(def)
         .into_iter()
         .flat_map(|(_, pattern)| pattern.vars().map(TypeVar::as_str))
-        .collect();
+        .collect_set();
     used.extend(def.field.iter().filter_map(|field| field.members.as_deref()));
-    let in_output: BTreeSet<&TypeVar> = def.output.iter().flat_map(TypePattern::vars).collect();
+    let in_output: BTreeSet<&TypeVar> = def.output.iter().flat_map(TypePattern::vars).collect_set();
     for var in vars.keys() {
         if place == Some(var) {
             continue;
@@ -558,7 +559,7 @@ pub(crate) fn build(def: &BlockDef) -> BlockSig {
             .field
             .iter()
             .filter_map(|field| Some((field.name.clone(), named(field.pattern.as_ref()?))))
-            .collect(),
+            .collect_map(),
         inputs: def
             .input
             .iter()
@@ -570,38 +571,38 @@ pub(crate) fn build(def: &BlockDef) -> BlockSig {
                 };
                 (input.name.clone(), sig)
             })
-            .collect(),
+            .collect_map(),
         order,
         place_var: place_var(def, &binders(def)).cloned(),
         members: def
             .field
             .iter()
             .filter_map(|field| Some((field.name.clone(), TypeVar::new(field.members.as_deref()?)?)))
-            .collect(),
+            .collect_map(),
         symbol_refs: def
             .field
             .iter()
             .filter(|field| field.kind == FieldKind::SymbolRef && field.pattern.is_some())
             .map(|field| field.name.clone())
-            .collect(),
+            .collect_set(),
         symbol_decls: def
             .field
             .iter()
             .filter(|field| field.kind == FieldKind::SymbolDecl && field.pattern.is_some())
             .map(|field| field.name.clone())
-            .collect(),
+            .collect_set(),
         repeated: def
             .input
             .iter()
             .filter(|input| input.repeat.is_some())
             .map(|input| input.name.clone())
-            .collect(),
+            .collect_set(),
         repeated_fields: def
             .field
             .iter()
             .filter(|field| field.repeat.is_some())
             .map(|field| field.name.clone())
-            .collect(),
+            .collect_set(),
         headers: headers(&def.headers),
         option_headers: def
             .field
@@ -612,10 +613,10 @@ pub(crate) fn build(def: &BlockDef) -> BlockSig {
                     .headers
                     .iter()
                     .map(|(option, names)| (option.clone(), headers(names)))
-                    .collect();
+                    .collect_map();
                 (field.name.clone(), options)
             })
-            .collect(),
+            .collect_map(),
     }
 }
 
@@ -624,7 +625,7 @@ fn vars_of(def: &BlockDef) -> BTreeMap<TypeVar, TypeClass> {
     def.type_vars
         .iter()
         .filter_map(|(name, class)| Some((TypeVar::new(name)?, *class)))
-        .collect()
+        .collect_map()
 }
 
 /// M2's `symbol` named after the block's one `symbol_ref` field, as

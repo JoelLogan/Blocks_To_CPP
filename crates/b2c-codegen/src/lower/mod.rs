@@ -44,6 +44,7 @@ mod w3_tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use b2c_ir::CollectBTree;
 use b2c_ir::headers::{Header, ItemHeaders};
 use b2c_ir::ids::{BlockId, ModuleId, SymbolId};
 use b2c_ir::layout::Layout;
@@ -182,7 +183,7 @@ pub(crate) fn lower_module(
     // does not list last.
     let listed = files.map_or(&[][..], |files| files.source_order.as_slice());
     let region = |index: usize| Region::of(&module.items[index], &program.symbols, multi_module);
-    let seen: BTreeSet<usize> = listed.iter().copied().collect();
+    let seen: BTreeSet<usize> = listed.iter().copied().collect_set();
     let is_function = |index: &usize| matches!(module.items[*index].kind, ItemKind::Function(_));
     let unlisted = || (0..module.items.len()).filter(|index| !seen.contains(index));
     let order: Vec<usize> = unlisted()
@@ -342,7 +343,7 @@ fn sort_definitions(functions: &mut [(usize, CFunction)], decls: &mut [Placed<CD
         .iter()
         .enumerate()
         .map(|(at, (index, _))| (*index, at))
-        .collect();
+        .collect_map();
     for decl in decls {
         if let CDecl::Function(index) = &mut decl.node {
             *index = position.get(index).copied().unwrap_or(usize::MAX);
@@ -458,7 +459,7 @@ impl<'a> Lowerer<'a> {
             .values()
             .filter(|symbol| matches!(symbol.kind, SymbolKind::Global { .. }))
             .map(|symbol| symbol.name.as_str())
-            .collect();
+            .collect_set();
         for symbol in program.symbols.symbols.values() {
             if matches!(symbol.kind, SymbolKind::Function { .. })
                 && !function_names.insert(symbol.name.as_str())
@@ -505,13 +506,13 @@ impl<'a> Lowerer<'a> {
             .flat_map(|m| &m.items)
             .filter(|item| item.shared)
             .filter_map(function)
-            .collect();
+            .collect_set();
         lowerer.private_functions = module
             .items
             .iter()
             .filter(|item| !item.shared)
             .filter_map(function)
-            .collect();
+            .collect_set();
         let mut visible = BTreeSet::new();
         lowerer.overloaded.clear();
         for (id, symbol) in &program.symbols.symbols {
@@ -658,7 +659,7 @@ impl<'a> Lowerer<'a> {
     fn finish_item(&mut self, catalog: &ItemHeaders) {
         let own = std::mem::take(&mut self.item_headers);
         self.decl_part = Usage {
-            includes: own.decl.iter().chain(&catalog.decl).copied().collect(),
+            includes: own.decl.iter().chain(&catalog.decl).copied().collect_set(),
             helpers: std::mem::take(&mut self.decl_helpers),
         };
         let includes = &mut self.usage.includes;
@@ -685,7 +686,7 @@ impl<'a> Lowerer<'a> {
             .iter()
             .chain(&self.global_names)
             .map(|name| (*name).to_owned())
-            .collect();
+            .collect_set();
         names.extend(self.scopes.iter().flatten().map(|name| name.as_str().to_owned()));
         names
     }

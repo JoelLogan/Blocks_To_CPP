@@ -476,6 +476,13 @@ impl Block {
     pub fn type_term_refs(&self) -> Vec<SymbolId> {
         crate::terms::refs(self)
     }
+
+    /// Sorts blocks by ID, keeping the order of equal IDs: the order a
+    /// project file saves top-level blocks in. Every such sort calls this
+    /// one function, so the WebAssembly core holds one copy of the sort.
+    pub fn sort_by_id(blocks: &mut [&Block]) {
+        blocks.sort_by(|a, b| a.id.cmp(&b.id));
+    }
 }
 
 /// A block comment.

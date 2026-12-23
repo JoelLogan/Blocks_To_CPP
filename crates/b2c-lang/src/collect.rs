@@ -96,7 +96,7 @@ pub(crate) fn collect(document: &Document) -> BTreeMap<SymbolId, DeclInfo> {
         collector.module = index;
         collector.module_id = Some(module.id.clone());
         let mut blocks: Vec<&Block> = module.workspace.blocks.iter().collect();
-        blocks.sort_by(|a, b| a.id.cmp(&b.id));
+        Block::sort_by_id(&mut blocks);
         for block in blocks {
             collector.top_level(block);
         }

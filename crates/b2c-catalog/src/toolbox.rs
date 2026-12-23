@@ -18,6 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use b2c_ir::CollectBTree;
 use b2c_ir::text::{CharLit, StrLit, is_invisible};
 use b2c_model::Token;
 use b2c_model::limits::MAX_EXPR_TOKENS;
@@ -295,7 +296,7 @@ impl Checker {
         if toolbox.categories.is_empty() {
             checker.problem(None, None, String::from("the toolbox has no categories"));
         }
-        let category_names: BTreeSet<&str> = toolbox.categories.iter().map(|c| c.name.as_str()).collect();
+        let category_names: BTreeSet<&str> = toolbox.categories.iter().map(|c| c.name.as_str()).collect_set();
         // The first entry of each block: (category, position).
         let mut first_entries: BTreeMap<&str, (Category, usize)> = BTreeMap::new();
         let mut previous: Option<Category> = None;

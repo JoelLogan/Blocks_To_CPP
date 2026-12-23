@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::CollectBTree;
 use crate::ids::{ModuleId, SymbolId};
 use crate::sast::{ItemKind, Module, PassMode, SymbolTable};
 use crate::text::FileStem;
@@ -61,7 +62,7 @@ impl Layout {
             .iter()
             .filter_map(|module| FileStem::new(&module.name).ok())
             .map(|stem| stem.as_str().to_owned())
-            .collect();
+            .collect_set();
         // A name an earlier module has (the loader refuses that, but code
         // generation never trusts it) also takes the fallback.
         let mut claimed: BTreeSet<String> = BTreeSet::new();
@@ -137,7 +138,9 @@ fn function_order(module: &Module, symbols: &SymbolTable) -> Vec<usize> {
             Some(((name, signature, &item.origin.block), index))
         })
         .collect();
-    functions.sort();
+    // Each entry ends with its item's index, so the entries are unique: the
+    // unstable sort gives the stable sort's order.
+    functions.sort_unstable();
     functions.into_iter().map(|(_, index)| index).collect()
 }
 

@@ -14,6 +14,7 @@
 
 use std::collections::BTreeMap;
 
+use b2c_ir::CollectBTree;
 use b2c_ir::sig::{
     BlockParts, BlockSig, Fit, InputSig, PartName, PartType, Resolution, TypeEnv, TypePattern, TypeVar,
 };
@@ -152,7 +153,7 @@ pub fn type_block(
             };
             Some((var.clone(), (ty.clone(), binder)))
         })
-        .collect();
+        .collect_map();
     BlockTyping {
         bound,
         inputs: resolver.inputs(sig),

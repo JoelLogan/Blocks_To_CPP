@@ -18,6 +18,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use b2c_ir::CollectBTree;
 use b2c_ir::ids::{BlockId, SymbolId};
 
 /// A node of the [`Trail`], by index.
@@ -156,7 +157,7 @@ impl Scopes {
     /// [`Scopes::globals`]).
     pub(crate) fn set_globals(&mut self, globals: &BTreeMap<String, SymbolId>) {
         self.globals.clone_from(globals);
-        self.global_syms = globals.values().cloned().collect();
+        self.global_syms = globals.values().cloned().collect_set();
     }
 
     /// Adds one global to the module's globals (see [`Scopes::set_globals`]),

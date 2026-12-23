@@ -62,7 +62,7 @@ pub(crate) fn blocks_mut(blocks: &mut [Block], mut visit: impl FnMut(&mut Block)
 pub(crate) fn document<'a>(document: &'a Document, mut visit: impl FnMut(&'a Block)) {
     for module in &document.modules {
         let mut top_level: Vec<&Block> = module.workspace.blocks.iter().collect();
-        top_level.sort_by(|a, b| a.id.cmp(&b.id));
+        Block::sort_by_id(&mut top_level);
         for block in top_level {
             blocks(std::slice::from_ref(block), &mut visit);
         }

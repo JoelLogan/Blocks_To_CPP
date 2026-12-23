@@ -88,7 +88,7 @@ impl Lowerer<'_> {
                 .filter(|block| block.block_type == "program.namespace" && !block.disabled)
                 .map(|block| (block, None, 1))
                 .collect();
-            pending.sort_by(|a, b| b.0.id.cmp(&a.0.id));
+            by_id_descending(&mut pending);
             while let Some((block, parent, depth)) = pending.pop() {
                 let Some((stands_for, name, own)) =
                     self.declare_namespace(block, parent.as_ref(), depth, &mut standing)
@@ -118,7 +118,7 @@ impl Lowerer<'_> {
                     }
                 }
                 // Depth first, in block ID order.
-                inner.sort_by(|a, b| b.0.id.cmp(&a.0.id));
+                by_id_descending(&mut inner);
                 pending.extend(inner);
             }
         }
@@ -370,6 +370,13 @@ impl Lowerer<'_> {
     }
 }
 
+/// Sorts namespace blocks waiting to be declared by descending block ID,
+/// so that popping them takes the lowest first. One function for both
+/// sorts of `declare_namespaces`, so the WebAssembly core holds one copy.
+fn by_id_descending(pending: &mut [(&Block, Option<SymbolId>, usize)]) {
+    pending.sort_by(|a, b| b.0.id.cmp(&a.0.id));
+}
+
 /// The top-level blocks of a module and the definitions in its enabled
 /// namespaces' mouths, at any depth, by block ID (`sorted_blocks` uses
 /// it). A disabled namespace's definitions are left out with it, and those
@@ -386,7 +393,7 @@ pub(super) fn with_namespace_members<'m>(
         }
         blocks.push(block);
     }
-    blocks.sort_by(|a, b| a.id.cmp(&b.id));
+    Block::sort_by_id(&mut blocks);
     blocks
 }
 

@@ -66,6 +66,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use b2c_ir::CollectBTree;
 use b2c_ir::diag::{DiagSource, Diagnostic, Location};
 use b2c_ir::ids::{BlockId, ModuleId, SymbolId};
 use b2c_ir::layout::Layout;
@@ -391,7 +392,9 @@ impl<'p> Nominated<'p> {
             UsedNamespace::Standard(sub) => {
                 if !out.subs.contains(sub) {
                     out.subs.push(*sub);
-                    out.subs.sort();
+                    // Pushed only when absent, so the namespaces are unique:
+                    // the unstable sort gives the stable sort's order.
+                    out.subs.sort_unstable();
                 }
             }
             UsedNamespace::User(_) => {
@@ -1006,7 +1009,7 @@ impl Lowerer<'_> {
         // `StdNamespace` sorts in the list's order.
         found.sub = sub.into_iter().collect();
         let mut named = self.statement_users(module, &user);
-        let from_statements: BTreeSet<SymbolId> = named.keys().cloned().collect();
+        let from_statements: BTreeSet<SymbolId> = named.keys().cloned().collect_set();
         named.extend(user);
         for (standing, block) in self.user_directives(model, layout, m, named, &mut found.declare_empty) {
             if from_statements.contains(&standing) {
@@ -1107,7 +1110,9 @@ impl Lowerer<'_> {
                 (name, standing, block)
             })
             .collect();
-        named.sort();
+        // One entry per key of `user`, so the symbol IDs are unique: the
+        // unstable sort gives the stable sort's order.
+        named.sort_unstable();
         for (_, standing, _) in &named {
             // The modules whose headers declare the namespace: those that
             // share one of its members, at any depth.
@@ -1116,7 +1121,7 @@ impl Lowerer<'_> {
                 .values()
                 .filter(|def| def.shared && self.symbols.namespace_path(def.ns).contains(&standing))
                 .map(|def| def.module)
-                .collect();
+                .collect_set();
             let reached = &model.reach[m];
             let opened_here = self
                 .namespaces
@@ -1357,7 +1362,7 @@ impl Lowerer<'_> {
             // The top-level namespaces this module names: those it opens,
             // nominates, or holds a definition of that it refers to; in a
             // region, those nominated there or referred to in it.
-            let mut named: BTreeSet<&SymbolId> = nominated.user.iter().copied().collect();
+            let mut named: BTreeSet<&SymbolId> = nominated.user.iter().copied().collect_set();
             if places.is_file(context) {
                 for (standing, blocks) in &self.namespaces.blocks {
                     if blocks.iter().any(|(module, _)| *module == m) {
@@ -1465,7 +1470,7 @@ impl Lowerer<'_> {
             .symbols
             .values()
             .map(|symbol| symbol.name.as_str())
-            .collect();
+            .collect_set();
         let standard: Vec<StdNamespace> = nominated.standard().collect();
         let mut short = ShortNames::default();
         for &ns in &standard {
@@ -1480,7 +1485,7 @@ impl Lowerer<'_> {
                         .all(|other| *other == ns || other.declares(name, year).is_none())
                 })
                 .map(str::to_owned)
-                .collect();
+                .collect_set();
             match ns.sub() {
                 None => short.std = names,
                 Some(_) => {
@@ -1557,7 +1562,7 @@ fn reach(layout: &Layout) -> Vec<BTreeSet<usize>> {
         .iter()
         .enumerate()
         .map(|(n, files)| (&files.module, n))
-        .collect();
+        .collect_map();
     layout
         .modules
         .iter()
@@ -1595,7 +1600,7 @@ fn add_include(layout: &mut Layout, m: usize, n: usize) {
         .modules
         .iter()
         .map(|files| (files.module.clone(), files.stem.clone()))
-        .collect();
+        .collect_map();
     if let Some(files) = layout.modules.get_mut(m)
         && !files.source_includes.contains(&id)
     {

@@ -826,7 +826,49 @@ Agreed, 2026-12-21: the owner decided §11 as recommended.
   * `slot_parse`'s tree has the kinds `index`, `member`, `method` (`op`
     the member), `lib` (`op` the function), `cast` (`op` the type) and
     `list`.
-* Next: R13s, the saving step (EXP-9), then R13c and R13d. Then
+* **R13s, the saving step: done on 2026-12-22** (`66adad6`, `33656a7`).
+  The core is 1,764,929 bytes after wasm-opt -Oz (1,930,263 before,
+  -165,334; gzip -9 684,320, from 726,234), well under the 1,900,000 aimed
+  at, with the budget unchanged at 1,950,000. Every Rust test, snapshot
+  and golden C++ file is unchanged. Each step, measured with
+  `pnpm wasm:build`:
+
+  | Step | Commit | Bytes after wasm-opt -Oz | Change |
+  | --- | --- | --- | --- |
+  | Before (R13e) | `33a5f12` | 1,930,263 | |
+  | `collect()` into a `BTreeSet` or `BTreeMap` inserts one item at a time (66 places) | `66adad6` | 1,779,850 | -150,413 |
+  | One copy of each sort comparator | `33656a7` | 1,767,776 | -12,074 |
+  | The unstable sort for seven sorts of unique elements | `33656a7` | 1,764,929 | -2,847 |
+
+  As built:
+  * `collect()` into a `BTreeSet` or `BTreeMap` sorts the items with the
+    stable sort and bulk-builds the tree, a copy of both for each element
+    type, inlined into the callers. `b2c-ir`'s `CollectBTree`
+    (`collect_set`, `collect_map`) inserts the items one at a time, as
+    `Extend` does; the 66 such collects of the core crates (found in their
+    MIR) use it. The set or map is the same; only which of several equal
+    keys is kept differs (the first, not the last), and every key type
+    collected is a string, number, ID, `StdNamespace`, `Header`,
+    `TypeVar`, a tuple with a derived order or a reference to one, whose
+    equal values cannot be told apart.
+  * The sorts of top-level blocks by ID (seven copies, four of them from
+    the generic `walk::document`) call `Block::sort_by_id`; the namespace
+    and symbol-record sorts with the same comparator share a function. The
+    comparators are unchanged and the sorts stay stable.
+  * Seven sorts use `sort_unstable`, each with a comment saying why no two
+    of its elements are equal (disjoint components, entries of a set or
+    keys of a map, an index in each entry), so the order is the stable
+    sort's.
+  * A twiggy build with names: the stable sort's copies fell from
+    ~175 KB to ~49 KB (the unstable sort's grew from ~19 KB to ~38 KB),
+    and `BTreeMap` and `BTreeSet` code from ~335 KB to ~275 KB.
+  * Not done, because not needed: the lowering's small `BTreeMap`s as
+    sorted `Vec`s, and the unstable sort for the sorts whose elements are
+    unique only by what their callers pass (the scope index's lists, the
+    directives' blocks, a module's includes, the JSON parser's offsets,
+    the printer's ranges, `main`'s functions). They stay in the ledger
+    (next-steps §3.10 item 4).
+* Next: R13c and R13d. Then
   **R13p, the cost of a keystroke** (added on 2026-12-22 so R13e's
   measurement is acted on, not only reported): about 1 s per keystroke at
   1,000 blocks is far from §6's few milliseconds for the lexing, and comes

@@ -19,6 +19,7 @@
 
 use std::collections::BTreeSet;
 
+use b2c_ir::CollectBTree;
 use b2c_ir::headers::Header;
 use b2c_ir::sast::Origin;
 use b2c_ir::source_map::MappedRange;
@@ -422,7 +423,7 @@ fn header_headers(module: &LoweredModule, header_order: &[usize]) -> BTreeSet<He
         .iter()
         .filter_map(|item| module.decl_parts.get(item))
         .flat_map(|part| part.includes.iter().copied())
-        .collect()
+        .collect_set()
 }
 
 /// Prints the shared support header with the given helpers.
@@ -432,7 +433,7 @@ pub(crate) fn support_header(used: &BTreeSet<Helper>, options: &CodegenOptions) 
     p.section();
     p.fixed("#pragma once");
     p.newline();
-    let headers = helper_headers(used).collect();
+    let headers = helper_headers(used).collect_set();
     includes(&mut p, &headers);
     p.section();
     helper_namespace(&mut p, used);

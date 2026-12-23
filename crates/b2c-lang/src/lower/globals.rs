@@ -33,6 +33,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use b2c_ir::CollectBTree;
 use b2c_ir::diag::Part;
 use b2c_ir::ids::{BlockId, SymbolId};
 use b2c_ir::sast::{Expr, ExprKind, GlobalDef, Item, ItemKind, StmtKind, Symbol, SymbolKind};
@@ -204,7 +205,7 @@ impl<'d> Lowerer<'d> {
             .enumerate()
             .filter(|(_, global)| global.auto)
             .map(|(index, global)| (&global.sym, index))
-            .collect();
+            .collect_map();
         if auto.is_empty() {
             return;
         }
@@ -292,7 +293,7 @@ impl<'d> Lowerer<'d> {
                     _ => None,
                 },
             )
-            .collect();
+            .collect_map();
         let mut waits = vec![0usize; order.len()];
         let mut waiting_for: Vec<Vec<usize>> = vec![Vec::new(); order.len()];
         for (index, id) in order.iter().enumerate() {
@@ -308,8 +309,8 @@ impl<'d> Lowerer<'d> {
                 }
             }
         }
-        let mut ready: BTreeSet<usize> = (0..order.len()).filter(|&index| waits[index] == 0).collect();
-        let mut left: BTreeSet<usize> = (0..order.len()).collect();
+        let mut ready: BTreeSet<usize> = (0..order.len()).filter(|&index| waits[index] == 0).collect_set();
+        let mut left: BTreeSet<usize> = (0..order.len()).collect_set();
         while let Some(index) = ready.pop_first().or_else(|| left.first().copied()) {
             left.remove(&index);
             ready.remove(&index);

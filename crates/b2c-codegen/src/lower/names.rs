@@ -25,6 +25,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
+use b2c_ir::CollectBTree;
 use b2c_ir::ids::{BlockId, ModuleId, SymbolId};
 use b2c_ir::sast::{Item, ItemKind, Program, Symbol, SymbolKind};
 use b2c_ir::spelling::{ShortNames, Spelling};
@@ -115,10 +116,15 @@ pub(crate) fn shorten<'t>(text: &'t str, names: &ShortNames) -> Cow<'t, str> {
 /// `names` without the names of code generation's own locals and
 /// parameters ([`is_generated`]).
 pub(crate) fn without_generated(names: &ShortNames) -> ShortNames {
-    let keep = |set: &BTreeSet<String>| set.iter().filter(|name| !is_generated(name)).cloned().collect();
+    let keep = |set: &BTreeSet<String>| {
+        set.iter()
+            .filter(|name| !is_generated(name))
+            .cloned()
+            .collect_set()
+    };
     ShortNames {
         std: keep(&names.std),
-        sub: names.sub.iter().map(|(ns, set)| (*ns, keep(set))).collect(),
+        sub: names.sub.iter().map(|(ns, set)| (*ns, keep(set))).collect_map(),
     }
 }
 
@@ -164,7 +170,7 @@ pub(super) fn definition_scopes(program: &Program) -> BTreeMap<&SymbolId, Vec<Id
                 .collect();
             item_symbol(item).map(|symbol| (symbol, scope))
         })
-        .collect()
+        .collect_map()
 }
 
 impl Lowerer<'_> {

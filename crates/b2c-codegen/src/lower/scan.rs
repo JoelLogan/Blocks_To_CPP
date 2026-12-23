@@ -10,6 +10,7 @@
 
 use std::collections::BTreeSet;
 
+use b2c_ir::CollectBTree;
 use b2c_ir::ids::SymbolId;
 use b2c_ir::sast::{Block, Expr, ExprKind, PassMode, RangeMode, Stmt, StmtKind, SymbolKind, SymbolTable};
 use b2c_ir::text::Ident;
@@ -244,7 +245,7 @@ pub(super) fn names_mentioned(
         .iter()
         .filter_map(|id| symbols.get(id))
         .map(|symbol| symbol.name.as_str().to_owned())
-        .collect()
+        .collect_set()
 }
 
 /// Whether `block` declares or refers to any of the symbols `ids`: for a
