@@ -741,6 +741,15 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   in a later version.
 - A benchmark of typing into a slot at 1,000 blocks
   (`webview.slot-typing-1000.max-task`), reported, not gated.
+- _Expand into blocks_ and _Collapse to text_: a slot's typed C++ becomes
+  nested blocks from its block menu (a right click on the slot, or
+  Ctrl+Enter on it), and a value block whose blocks typed C++ can write
+  becomes a slot again, with only the parentheses it needs and `&&`, `||`,
+  `!` for _and_, _or_, _not_. Each is one undo step, keeps the keyboard focus
+  on the result and is announced; the generated C++ stays the same, but for
+  the `std::string(…)` a _join_ writes around quoted text first. Collapse
+  is offered only when nothing would be lost (no comment, disabled or
+  collapsed block, enum value, or join of text with a number).
 
 ### Changed
 

@@ -9,13 +9,18 @@
  * - **Undo.** One Ctrl+Z takes each edit away (the fix, then each typed edit), and Ctrl+Y puts them
  *   back.
  * - **Drafts are kept.** Saved and opened again, the draft `scroe * 2` shows as typed.
+ * - **Expand and Collapse** (R13c), at the default size and 800 × 560. *Expand into blocks* on the
+ *   slot `a * (b + 1)` (its block's menu, opened with a right click on the slot) gives two blocks,
+ *   *Collapse to text* on the outer one (its menu, opened from the keyboard with Ctrl+Enter) gives
+ *   `a * (b + 1)` back, each item chosen with the arrow keys and Enter; one Ctrl+Z each takes them
+ *   away again, and the C++ panel shows the same code throughout.
  *
  * Every key is pressed as a person presses it; what the canvas holds is read from the test hook's
  * document.
  */
 import path from 'node:path';
 
-import { By, Key, type WebDriver } from 'selenium-webdriver';
+import { By, Key, Origin, type WebDriver } from 'selenium-webdriver';
 import { describe, expect, it } from 'vitest';
 
 import { type BlockNode, moduleNodes, NodeIds } from '../../support/bdm';
@@ -24,19 +29,22 @@ import {
   currentDocument,
   fieldOf,
   foldCodePanel,
+  grabPointOf,
   showProblems,
   waitForDelivery,
   waitForErrors,
 } from '../../support/editor';
-import { clickMiddle, testIdText, textContent } from '../../support/ui';
-import { waitFor } from '../../support/wait';
-import { clickBlock } from './lib/editor';
+import { clickMiddle, middleOf, testIdText, textContent } from '../../support/ui';
+import { sleep, waitFor } from '../../support/wait';
+import { clickBlock, waitForSelected } from './lib/editor';
 import { type FlowApp, startFlow } from './lib/launch';
 import { declare, newEmptyProject, openFromStartPage, waitForWrite } from './lib/project';
 import { chooseMenuItem, pressCtrl, UI_TIMEOUT_MS, waitForTestId } from './lib/ui';
 
 const SCORE = 'sym_e2e_score';
 const BONUS = 'sym_e2e_bonus';
+const A = 'sym_e2e_a';
+const B = 'sym_e2e_b';
 
 /** The window sizes the flow runs at: the default one, then the two small ones of §7. */
 const SIZES: readonly { readonly name: string; readonly size: WindowSize | null }[] = [
@@ -127,6 +135,66 @@ async function clickFix(driver: WebDriver, title: string): Promise<void> {
     { timeout: 15_000, message: `${title} in Problems` },
   );
   await fix.click();
+}
+
+/** The most items a block's menu has (its arrow keys stop at the last). */
+const MAX_MENU_ITEMS = 20;
+
+/** The text of the block menu's highlighted item, or null while none is. */
+async function highlighted(driver: WebDriver): Promise<string | null> {
+  const items = await driver.findElements(
+    By.css('.blocklyWidgetDiv [role="menuitem"].blocklyMenuItemHighlight'),
+  );
+  const [item] = items;
+  return item === undefined ? null : textContent(driver, item);
+}
+
+/**
+ * Chooses the block menu's item `label` from the keyboard, as §6 asks of the items: the arrow keys
+ * move to it and Enter chooses it. (Blockly's menu takes a pointer's click only from the pointer
+ * that opened it, and the test driver's clicks come from a new one.)
+ */
+async function chooseBlockMenuItem(driver: WebDriver, label: string): Promise<void> {
+  await waitFor(
+    async () => {
+      for (const item of await driver.findElements(By.css('.blocklyWidgetDiv [role="menuitem"]'))) {
+        if ((await item.isDisplayed()) && (await textContent(driver, item)) === label) {
+          return true;
+        }
+      }
+      return null;
+    },
+    { timeout: UI_TIMEOUT_MS, message: `${label} in the block's menu` },
+  );
+  for (let step = 0; step < MAX_MENU_ITEMS && (await highlighted(driver)) !== label; step += 1) {
+    await driver.actions({ async: true }).sendKeys(Key.ARROW_DOWN).perform();
+  }
+  expect(await highlighted(driver)).toBe(label);
+  await driver.actions({ async: true }).sendKeys(Key.ENTER).perform();
+}
+
+/** How long the C++ must stay the same after a change: many times the preview's debounce. */
+const STEADY_MS = 1_500;
+
+/** Waits until the C++ panel shows `code`, and that it keeps showing it for a while. */
+async function codeStays(app: FlowApp, code: string, what: string): Promise<void> {
+  await waitForDelivery(app.driver);
+  const until = Date.now() + STEADY_MS;
+  while (Date.now() < until) {
+    const now = await app.hook.code();
+    if (now !== code) {
+      throw new Error(`The C++ changed ${what}:\n${now}\n(it was:\n${code})`);
+    }
+    await sleep(100);
+  }
+}
+
+/** The block input `input` of block `id` holds, or null for a slot. */
+async function blockIn(app: FlowApp, id: string, input: string): Promise<BlockNode | null> {
+  const value = await inputOf(app, id, input);
+  return typeof value === 'object' && value !== null && 'block' in value
+    ? (value as { block: BlockNode }).block
+    : null;
 }
 
 describe('Expression slots', () => {
@@ -227,6 +295,105 @@ describe('Expression slots', () => {
       await waitForInput(app, show.id, 'ITEM0', draft, 'the draft after reopening');
       const field = await fieldOf(app, show.id, 'EXPR', 'ITEM0');
       expect(await textContent(driver, field)).toBe('scroe * 2');
+    },
+  );
+
+  it.for(SIZES.filter((size) => size.size === null || size.size.width === 800))(
+    'expand into blocks and collapse to text with the C++ unchanged, at $name',
+    { timeout: 300_000 },
+    async ({ size: windowSize }, context) => {
+      const flow = startFlow(context);
+      const app = await flow.launch(windowSize === null ? {} : { windowSize });
+      const { driver } = app;
+      const mainId = await newEmptyProject(app);
+      // Room for the blocks; the C++ panel's code is the preview's, which the hook reads.
+      await foldCodePanel(app);
+      const ids = new NodeIds('expand');
+      const product = {
+        expr: [
+          { ref: A },
+          { op: '*' },
+          { op: '(' },
+          { ref: B },
+          { op: '+' },
+          { num: '1' },
+          { op: ')' },
+        ],
+      };
+      const show: BlockNode = {
+        id: ids.next(),
+        type: 'io.print',
+        v: 1,
+        extra: { itemCount: 1 },
+        fields: { NEWLINE: true, SEP: 'none', STREAM: 'out' },
+        inputs: { ITEM0: product },
+      };
+      await app.hook.insertBlocks(mainId, 'BODY', [
+        declare(ids, { sym: A, name: 'a', type: 'int', value: { expr: [{ num: '3' }] } }),
+        declare(ids, { sym: B, name: 'b', type: 'int', value: { expr: [{ num: '4' }] } }),
+        show,
+      ]);
+      await waitForErrors(app, 0);
+      const code = await waitFor(
+        async () => {
+          const now = await app.hook.code();
+          return now.includes('std::cout << a * (b + 1)') ? now : null;
+        },
+        { timeout: UI_TIMEOUT_MS, message: 'the print in the C++ panel' },
+      );
+
+      // (1) Expand into blocks, from the menu a right click on the slot opens: two blocks.
+      const slot = await fieldOf(app, show.id, 'EXPR', 'ITEM0');
+      const { x, y } = await middleOf(driver, slot);
+      await driver
+        .actions({ async: true })
+        .move({ x, y, origin: Origin.VIEWPORT })
+        .contextClick()
+        .perform();
+      await chooseBlockMenuItem(driver, 'Expand into blocks');
+      const times = await waitFor(() => blockIn(app, show.id, 'ITEM0'), {
+        timeout: UI_TIMEOUT_MS,
+        message: 'the expanded blocks',
+      });
+      expect(times.type).toBe('math.arithmetic');
+      expect(times.fields?.['OP']).toBe('mul');
+      expect(times.inputs?.['A']).toEqual({ expr: [{ ref: A }] });
+      const plus = await blockIn(app, times.id, 'B');
+      expect(plus?.type).toBe('math.arithmetic');
+      expect(plus?.fields?.['OP']).toBe('add');
+      expect(plus?.inputs).toEqual({ A: { expr: [{ ref: B }] }, B: { expr: [{ num: '1' }] } });
+      await codeStays(app, code, 'after Expand');
+
+      // (2) Collapse to text, from the block's menu opened with the keyboard: the slot again.
+      await grabPointOf(app, times.id);
+      await clickBlock(app, times.id);
+      await waitForSelected(app, times.id);
+      await driver
+        .actions({ async: true })
+        .keyDown(Key.CONTROL)
+        .sendKeys(Key.ENTER)
+        .keyUp(Key.CONTROL)
+        .perform();
+      await chooseBlockMenuItem(driver, 'Collapse to text');
+      await waitForInput(app, show.id, 'ITEM0', product, 'the collapsed slot');
+      await codeStays(app, code, 'after Collapse');
+
+      // (3) One Ctrl+Z each: the blocks, then the slot as typed.
+      await clickBlock(app, mainId);
+      await pressCtrl(driver, 'z');
+      await waitFor(
+        async () =>
+          (await blockIn(app, show.id, 'ITEM0'))?.type === 'math.arithmetic' ? true : null,
+        {
+          timeout: UI_TIMEOUT_MS,
+          message: 'the collapse undone',
+        },
+      );
+      await codeStays(app, code, 'after undoing Collapse');
+      await waitForDelivery(driver);
+      await pressCtrl(driver, 'z');
+      await waitForInput(app, show.id, 'ITEM0', product, 'the expand undone');
+      await codeStays(app, code, 'after undoing Expand');
     },
   );
 });
