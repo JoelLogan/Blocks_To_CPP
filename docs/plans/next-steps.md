@@ -792,8 +792,13 @@ agent and a review):
      the popup says why a line gives no block, with its part marked, and
      keeps the search results; `parseLine.ts` is removed; a fuzz target
      `quick_line`. The core is 1,794,334 bytes after wasm-opt -Oz
-     (+29,405, over §5's estimate of 10–16 KB, within the budget). Next:
-     R13p (the cost of a keystroke), then R13f.
+     (+29,405, over §5's estimate of 10–16 KB, within the budget). R13p
+     _Done on 2026-12-24_ (`4c69b7b`): while a slot's editor is open its
+     block is drawn when typing pauses and when it closes, not per
+     keystroke (Blockly 12 drew the whole stack above it, twice per
+     keystroke); `webview.slot-typing-1000.max-task` fell from medians of
+     748.5 and 798.5 ms to 24–26 ms, and the pause's one drawing (~0.6–1 s
+     at 1,000 blocks) is left to M3-2's render patch. Next: R13f.
 
 4. **A saving pass on the WebAssembly core** (owner decision of
    2026-11-24, with the budget raised to 2,100,000 bytes): measure what
