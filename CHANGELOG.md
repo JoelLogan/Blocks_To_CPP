@@ -1418,6 +1418,11 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   inserts one item at a time instead of sorting, each sort comparator has
   one copy, and seven sorts of unique elements use the unstable sort. The
   generated C++ and every diagnostic are unchanged.
+- Typing into a slot no longer draws its block per keystroke: the block,
+  its badge and the slot's marks are drawn when typing pauses and when the
+  editor closes, and the editor's box grows with the text meanwhile. At
+  1,000 blocks the longest task per keystroke fell from ~750–800 ms to
+  ~25 ms.
 
 ### Removed
 

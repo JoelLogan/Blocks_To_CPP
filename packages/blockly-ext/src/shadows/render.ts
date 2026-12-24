@@ -10,6 +10,7 @@ import * as Blockly from 'blockly/core';
 
 import { EXPR_TEXT_FIELD, type SlotProblem } from '../fields/expr';
 import { truncateForDisplay } from '../text';
+import { deferDrawing } from './live';
 import { tokensDisplay } from './tokens';
 import { EXPR_SHADOW_TYPE, type ExprShadowExtra, type TokenRange } from './types';
 
@@ -83,14 +84,31 @@ export function slotTooltip(block: ExprShadowBlock): string {
 
 /**
  * Shows a shadow's state again: the several-token shadow's text (with its colours and underlines)
- * and draft mark, and every shadow's tooltip.
+ * and draft mark, and every shadow's tooltip. The tooltip changes at once; while the slot's editor
+ * is open the text and mark are drawn when typing pauses or the editor closes.
  */
 export function renderTokens(block: ExprShadowBlock): void {
+  block.setTooltip(slotTooltip(block));
+  // While the slot's editor is open, the editor shows the text: the block is drawn when typing
+  // pauses or the editor closes (./live.ts).
+  const later = (): void => {
+    drawTokens(block);
+  };
+  if (deferDrawing(block, 'tokens', later)) {
+    return;
+  }
+  drawTokens(block);
+}
+
+/** Draws a shadow's text and draft mark again (see {@link renderTokens}). */
+function drawTokens(block: ExprShadowBlock): void {
+  if (block.isDeadOrDying()) {
+    return;
+  }
   if (block.type === EXPR_SHADOW_TYPE.tokens) {
     block.getField(EXPR_TEXT_FIELD)?.forceRerender();
     block.getField(DRAFT_FIELD)?.setVisible(block.b2cExpr.draft);
   }
-  block.setTooltip(slotTooltip(block));
   if (block instanceof Blockly.BlockSvg) {
     // The text, and showing or hiding the draft mark, change the block's width.
     void block.queueRender();

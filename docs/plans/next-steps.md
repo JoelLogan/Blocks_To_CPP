@@ -801,8 +801,14 @@ agent and a review):
      `B2C-W0510` warns about a math call's whole-number division where
      the call converts it to a decimal, in both forms (`std::sqrt(a / 2)`
      warns, `std::max(a / 2, 1)` does not). The round trip's property (3)
-     has no exceptions. The core is 1,794,594 bytes (+260). Next: R13p (the
-     cost of a keystroke), then R13f.
+     has no exceptions. The core is 1,794,594 bytes (+260).
+     R13p
+     _Done on 2026-12-24_ (`4c69b7b`): while a slot's editor is open its
+     block is drawn when typing pauses and when it closes, not per
+     keystroke (Blockly 12 drew the whole stack above it, twice per
+     keystroke); `webview.slot-typing-1000.max-task` fell from medians of
+     748.5 and 798.5 ms to 24–26 ms, and the pause's one drawing (~0.6–1 s
+     at 1,000 blocks) is left to M3-2's render patch. Next: R13f.
 
 4. **A saving pass on the WebAssembly core** (owner decision of
    2026-11-24, with the budget raised to 2,100,000 bytes): measure what

@@ -179,6 +179,24 @@ export abstract class B2cTextInputBase extends Blockly.FieldTextInput {
       : null;
   }
 
+  /**
+   * Widens the editor's box when what is typed no longer fits in it, without drawing the block
+   * again (an inline editor's, per keystroke): the box then reaches past the field until
+   * {@link refreshEditor} draws the field to fit.
+   */
+  growEditor(): void {
+    const input = this.editorInput();
+    const div = Blockly.WidgetDiv.getDiv();
+    if (input === null || div === null) {
+      return;
+    }
+    const overflow = input.scrollWidth - input.clientWidth;
+    const width = Number.parseFloat(div.style.width);
+    if (overflow > 0 && Number.isFinite(width)) {
+      div.style.width = `${String(width + overflow)}px`;
+    }
+  }
+
   /** Draws the field again for what is typed and fits the editor box to it (an inline editor's). */
   refreshEditor(): void {
     this.forceRerender();

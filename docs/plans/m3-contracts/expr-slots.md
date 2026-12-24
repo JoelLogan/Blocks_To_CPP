@@ -1075,12 +1075,54 @@ Agreed, 2026-12-21: the owner decided §11 as recommended.
     and the functions with it; seven *joins* and their slot forms printing
     the same line, built with g++ under C++17 and C++20), the codegen
     snapshots and the greeting golden file above.
-* Next: **R13p, the cost of a keystroke** (added on 2026-12-22 so R13e's
-  measurement is acted on, not only reported): about 1 s per keystroke at
-  1,000 blocks is far from §6's few milliseconds for the lexing, and comes
-  from each keystroke's live tokens making Blockly re-render the stack the
-  slot is in. R13p keeps the live tokens off the block's render while the
-  editor is open (the editor's mirror already shows them) and sizes the
-  field once per pause, aiming at a longest task under N12's 100 ms per
-  keystroke in `webview.slot-typing-1000.max-task`; if that needs the
-  render patch of M3-2 instead, it says so and the owner decides.
+* **R13p, the cost of a keystroke: done on 2026-12-24** (`4c69b7b`). No
+  Rust. Where the time went, measured in the E2E build here (Linux,
+  WebKitGTK) with temporary wrappers on Blockly's drawing and the app's
+  User Timing spans: each keystroke that changed the tokens ran two long
+  tasks. The first, at the key (~700–850 ms), was Blockly drawing the
+  slot again: `refreshEditor` queued the shadow, and Blockly 12 draws a
+  block again with every block above it in its stack, 381 blocks at the
+  end of the benchmark's `main` (~450–550 ms of script, the rest the
+  browser's layout of the redrawn canvas). The second, ~1 s after the key,
+  was the same drawing once more, when the preview's answer added or
+  removed the print's badge or changed the slot's marks. The keystroke's
+  own work (lexing, `slot_parse`, the mirror) took 1–9 ms and the preview
+  ~60–140 ms, most of it in the worker. As built:
+  * While the editor is open, the slot's shadow and its block hold their
+    drawing (`shadows/live.ts`, `holdDrawing`): `renderTokens` changes the
+    tooltip at once and keeps the drawing, and `setBlockDiagnostics`
+    keeps the badge, outline and marks, the latest of each. The editor
+    draws them, and sizes the field to the text, when typing pauses
+    (`TYPING_PAUSE_MS`, the 700 ms after which a problem is announced,
+    §12 R13b) and when it closes. Unchanged: the mirror's colours and
+    `slot_parse`'s underline per keystroke, the document read from the
+    canvas (so the debounced preview and Problems follow the typing), one
+    `SlotEditEvent` per edit, Escape.
+  * Beyond §2.2, so what is seen differs while typing: the input's box
+    grows with the text per keystroke (`growEditor`) and reaches past the
+    block's edge until the pause sizes the field and draws the block; the
+    print's badge, the slot's squiggles under the input and a Problems
+    row's highlight come at the pause (or the close), not ~1 s after each
+    keystroke.
+  * `webview.slot-typing-1000.max-task` with `B2C_BENCH_SAMPLES=5` (40
+    keystrokes a run), the same debug E2E build before and after: before,
+    medians of 748.5 and 798.5 ms (worst 1,475 and 1,131); after, medians
+    of 25.5, 26 and 24 ms (worst 786, 779 and 999). Under N12's 100 ms per
+    keystroke; 39 of each run's 40 keystrokes took 14–43 ms, and the one
+    left over is the pause's drawing, when a key came more than 700 ms
+    after the one before it. Two earlier runs before the change, while
+    another agent loaded the machine (load ~10 on 4 cores), stopped with
+    "the page was still busy 25 s after" a key.
+  * Left: the pause's drawing is still one task of ~640–1,070 ms at the end
+    of a 1,000-block `main` (the same drawing of the stack as any edit
+    there), once per pause rather than twice per keystroke. Only drawing
+    less of the stack shortens it: the render patch of M3-2
+    (`docs/plans/upstream/blockly-render-management.md`: an edit at the end
+    of the 1,000-block program drew in 20 ms instead of 440 ms with it).
+    Drawing the slot's block alone here would bypass Blockly's render
+    queue with its internal methods, which is that patch's change.
+  * Tests: `slot-editor.test.ts`, 4 new (failed before the change): no
+    block drawn per keystroke, the slot and its block drawn once at the
+    pause and not at a pause with nothing typed, the box grown, the
+    analysis's marks and badge held to the pause and shown at the close.
+* Next: **R13f**, the spec sections (§10) and the record.

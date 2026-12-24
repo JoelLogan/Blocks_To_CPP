@@ -5,6 +5,7 @@ export {
   SLOT_EDIT_EVENT,
   SLOT_VALUE_EVENT,
   SlotEditEvent,
+  TYPING_PAUSE_MS,
   SlotValueEvent,
   applySlotValue,
   editorLabel,

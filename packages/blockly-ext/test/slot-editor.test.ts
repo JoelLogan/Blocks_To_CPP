@@ -5,7 +5,7 @@
  */
 import type { SlotParse, SlotParseRequest } from '@blocks2cpp/b2c-core-wasm';
 import * as Blockly from 'blockly/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   ANNOUNCE_DELAY_MS,
@@ -19,6 +19,10 @@ import {
   exprShadowState,
   openSlotEditor,
   readExprShadow,
+  TYPING_PAUSE_MS,
+  getBlockDiagnostics,
+  getSlotProblems,
+  setBlockDiagnostics,
   setEditorServices,
   setSlotProblems,
   type SlotServices,
@@ -332,6 +336,140 @@ describe('typing into a slot', () => {
     }
     expect(div.querySelector('.b2c-expr-mirror')?.getAttribute('aria-hidden')).toBe('true');
     await expectNoAxeViolations(div);
+  });
+});
+
+/** The text the slot's field has drawn in the block (Blockly draws spaces as no-break spaces). */
+function drawnText(setup: Setup): string | undefined {
+  const text = slotOf(setup).getField(EXPR_TEXT_FIELD)?.getSvgRoot()?.querySelector('text');
+  return text?.textContent.replace(/\u00a0/g, ' ');
+}
+
+/** Waits until typing has paused and Blockly has drawn what that queued. */
+async function paused(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, TYPING_PAUSE_MS + 50));
+  await Blockly.renderManagement.finishQueuedRenders();
+}
+
+/**
+ * The slot's block below another one, as a slot at the end of a long stack is, and a spy on
+ * Blockly's drawing of each block (`renderEfficiently`, which a drawing of the stack calls on every
+ * block of it), cleared.
+ */
+async function inStack(setup: Setup): Promise<{
+  readonly above: Blockly.BlockSvg;
+  readonly drawn: () => readonly Blockly.BlockSvg[];
+}> {
+  const above = Blockly.serialization.blocks.append(
+    {
+      type: 'control.repeat',
+      inputs: { TIMES: { shadow: exprShadowState([{ num: '3' }], false, 'integer', false) } },
+    },
+    setup.workspace,
+  ) as Blockly.BlockSvg;
+  above.nextConnection.connect(setup.parent.previousConnection);
+  await Blockly.renderManagement.finishQueuedRenders();
+  const spy = vi.spyOn(Blockly.BlockSvg.prototype, 'renderEfficiently');
+  return { above, drawn: () => spy.mock.contexts as Blockly.BlockSvg[] };
+}
+
+describe('the cost of a keystroke (R13p)', () => {
+  it('draws no block while typing, then sizes the slot to the text once typing pauses', async () => {
+    const setup = await setUp([{ num: '1' }, { op: '+' }, { num: '2' }]);
+    const { above, drawn } = await inStack(setup);
+    const input = open(setup);
+    await Blockly.renderManagement.finishQueuedRenders();
+    const before = drawn().length;
+    type(input, 's');
+    type(input, 'score');
+    type(input, 'score * 2 + bonus');
+    await Blockly.renderManagement.finishQueuedRenders();
+    await delivered();
+    // Nothing is drawn per keystroke: not the slot, its block, or the stack above it.
+    expect(drawn().slice(before)).toEqual([]);
+    expect(drawnText(setup)).toBe('1 + 2');
+    // The document read from the canvas follows the typing all the same.
+    expect(readExprShadow(slotOf(setup))?.tokens).toEqual(SCORE_TIMES_2_PLUS_BONUS);
+    await paused();
+    const atPause = drawn().slice(before);
+    expect(atPause.filter((block) => block === slotOf(setup))).toHaveLength(1);
+    expect(atPause.filter((block) => block === setup.parent)).toHaveLength(1);
+    // (Blockly 12.5.1 draws the stack above it then too, once: the render patch of M3-2 would not.)
+    expect(atPause.filter((block) => block === above).length).toBeLessThanOrEqual(1);
+    expect(drawnText(setup)).toBe('score * 2 + bonus');
+    // A pause with nothing new typed draws nothing.
+    const after = drawn().length;
+    await paused();
+    expect(drawn().length).toBe(after);
+    press(input, 'Escape');
+  });
+
+  it('grows the editor’s box with the text before the slot is sized', async () => {
+    const setup = await setUp([{ num: '1' }]);
+    const input = open(setup);
+    const div = Blockly.WidgetDiv.getDiv();
+    if (div === null) {
+      throw new Error('no widget div');
+    }
+    div.style.width = '40px';
+    Object.defineProperty(input, 'clientWidth', { configurable: true, get: () => 30 });
+    Object.defineProperty(input, 'scrollWidth', { configurable: true, get: () => 130 });
+    type(input, 'score * 2 + bonus');
+    expect(div.style.width).toBe('140px');
+    // Text that fits leaves the box as it is.
+    Object.defineProperty(input, 'scrollWidth', { configurable: true, get: () => 30 });
+    type(input, 'score');
+    expect(div.style.width).toBe('140px');
+    press(input, 'Escape');
+  });
+
+  it('keeps the analysis’s marks and badge off the drawing until typing pauses', async () => {
+    const setup = await setUp([{ num: '1' }, { op: '+' }, { num: '2' }]);
+    const { drawn } = await inStack(setup);
+    const input = open(setup);
+    type(input, 'score * 2');
+    await paused();
+    const before = drawn().length;
+    const problem = {
+      start: 0,
+      end: 1,
+      code: 'B2C-E0301',
+      message: 'Not a number.',
+      severity: 'error' as const,
+    };
+    setBlockDiagnostics(setup.parent, [
+      {
+        code: problem.code,
+        severity: 'error',
+        message: problem.message,
+        primary: { part: { kind: 'tokens', input: 'TIMES', start: 0, end: 1 } },
+      },
+    ]);
+    setSlotProblems(slotOf(setup), [problem]);
+    await Blockly.renderManagement.finishQueuedRenders();
+    expect(drawn().slice(before)).toEqual([]);
+    // What the analysis said is known at once (the tooltip, Problems), drawn at the pause.
+    expect(getSlotProblems(slotOf(setup))).toEqual([problem]);
+    expect(slotOf(setup).getTooltip().split('\n')[0]).toBe('Not a number.');
+    expect(getBlockDiagnostics(setup.parent)).toBeNull();
+    await paused();
+    expect(getBlockDiagnostics(setup.parent)?.severity).toBe('error');
+    expect(drawn().slice(before)).toContain(setup.parent);
+    press(input, 'Escape');
+  });
+
+  it('shows what was held as soon as the editor closes', async () => {
+    const setup = await setUp([{ num: '1' }, { op: '+' }, { num: '2' }]);
+    const input = open(setup);
+    type(input, 'score * 2');
+    setBlockDiagnostics(setup.parent, [
+      { code: 'B2C-E0301', severity: 'warning', message: 'Check this.' },
+    ]);
+    expect(getBlockDiagnostics(setup.parent)).toBeNull();
+    press(input, 'Enter');
+    expect(getBlockDiagnostics(setup.parent)?.severity).toBe('warning');
+    await Blockly.renderManagement.finishQueuedRenders();
+    expect(drawnText(setup)).toBe('score * 2');
   });
 });
 
