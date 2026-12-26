@@ -308,26 +308,31 @@ impl Lowerer<'_> {
         if *target == Type::Error || value.ty == Type::Error {
             return;
         }
-        let location = self.loc(&block.id, Part::Whole);
-        let value_loc = value.origin.location();
-        let name = self.name_of(sym);
+        // The name and the locations are built only for a report.
+        let location = || Location {
+            module: Some(self.module.clone()),
+            block: Some(block.id.clone()),
+            part: Part::Whole,
+        };
         match op {
-            CompoundOp::Append => return self.check_append(sym, target, value, location),
+            CompoundOp::Append => return self.check_append(sym, target, value, location()),
             CompoundOp::BitAnd
             | CompoundOp::BitOr
             | CompoundOp::BitXor
             | CompoundOp::Shl
             | CompoundOp::Shr => {
-                return self.check_bitwise(sym, target, value, location);
+                return self.check_bitwise(sym, target, value, location());
             }
             _ => {}
         }
         match target {
             Type::String => {
                 let message = format!(
-                    "{name} holds text, so it can't be changed by a number. To add to the end of the text, \
-                     choose 'add to the end' in this block's menu."
+                    "{} holds text, so it can't be changed by a number. To add to the end of the text, \
+                     choose 'add to the end' in this block's menu.",
+                    self.name_of(sym)
                 );
+                let location = location();
                 self.diags.error(codes::BAD_OPERANDS, location, message);
                 return;
             }
@@ -335,17 +340,22 @@ impl Lowerer<'_> {
                 // A list, a struct, …: C++ has no `+=` for it.
                 if is_number_or_bool(target, &self.symbols) == Some(false) {
                     let message = format!(
-                        "{name} holds {}, so it can't be changed by a number.",
+                        "{} holds {}, so it can't be changed by a number.",
+                        self.name_of(sym),
                         a_type(target, &self.symbols)
                     );
+                    let location = location();
                     self.diags.error(codes::BAD_OPERANDS, location, message);
                 }
                 return;
             }
             Type::Bool => {
-                let message =
-                    format!("{name} is a true/false value; changing it by a number treats it as 1 or 0.");
-                self.diags.warning(codes::BOOL_NUMBER, location.clone(), message);
+                let message = format!(
+                    "{} is a true/false value; changing it by a number treats it as 1 or 0.",
+                    self.name_of(sym)
+                );
+                let location = location();
+                self.diags.warning(codes::BOOL_NUMBER, location, message);
             }
             _ => {}
         }
@@ -353,7 +363,7 @@ impl Lowerer<'_> {
             Type::String => {
                 self.diags.error(
                     codes::CONVERSION,
-                    value_loc,
+                    value.origin.location(),
                     "The amount must be a number, but this is text.",
                 );
                 return;
@@ -364,27 +374,32 @@ impl Lowerer<'_> {
                         "The amount must be a number, but this is {}.",
                         a_type(&value.ty, &self.symbols)
                     );
-                    self.diags.error(codes::CONVERSION, value_loc, message);
+                    self.diags
+                        .error(codes::CONVERSION, value.origin.location(), message);
                 }
                 return;
             }
             Type::Bool => {
                 let message = "This is a true/false value, used as a number (1 or 0).";
-                self.diags.warning(codes::BOOL_NUMBER, value_loc.clone(), message);
+                self.diags
+                    .warning(codes::BOOL_NUMBER, value.origin.location(), message);
             }
             _ => {}
         }
         if op == CompoundOp::Mod && (*target == Type::Double || value.ty == Type::Double) {
             let message = "'mod' only works with whole numbers, but this uses a decimal number. Use the \
                            'convert' block to make it a whole number first.";
+            let location = location();
             self.diags.error(codes::MOD_DECIMAL, location, message);
         } else if is_integral(target) && value.ty == Type::Double {
             let message = format!(
-                "{name} is {}, so the part after the decimal point of the result will be dropped. Use the \
+                "{} is {}, so the part after the decimal point of the result will be dropped. Use the \
                  'convert' block to show that this is intended.",
+                self.name_of(sym),
                 a_type(target, &self.symbols)
             );
-            self.diags.warning(codes::NARROWING, value_loc, message);
+            self.diags
+                .warning(codes::NARROWING, value.origin.location(), message);
         } else if *target == Type::Double {
             self.warn_integer_division(value);
         }

@@ -115,13 +115,18 @@ impl Lowerer<'_> {
     /// once all the values are known (the values of a library call,
     /// [`Self::warn_decimal_values`]).
     pub(super) fn check_fit(&mut self, value: &Expr, target: &Type, subject: &Subject) {
-        let location = value.origin.location();
-        let phrase = subject.phrase();
         if !self.checking() {
             return;
         }
+        let fit = conversion(&value.ty, target);
+        if matches!(fit, Conversion::Same | Conversion::Widening) {
+            return;
+        }
+        // The words of the report, built only for one.
+        let location = value.origin.location();
+        let phrase = subject.phrase();
         let (want, have) = (a_type(target, &self.symbols), a_type(&value.ty, &self.symbols));
-        match conversion(&value.ty, target) {
+        match fit {
             Conversion::Same | Conversion::Widening => {}
             Conversion::Narrowing => {
                 let message = if *target == Type::Char {

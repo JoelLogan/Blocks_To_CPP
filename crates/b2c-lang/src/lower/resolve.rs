@@ -140,26 +140,27 @@ impl Lowerer<'_> {
 
     /// Why a visible symbol may not be changed, as a full message.
     pub(super) fn not_changeable(&self, sym: &SymbolId) -> Option<String> {
-        let name = self.name_of(sym);
+        // The message, with the name only once there is one.
+        let message = |rest: &str| Some(format!("{}{rest}", self.name_of(sym)));
         if self
             .decls
             .get(sym)
             .is_some_and(|decl| decl.kind == DeclKind::CatchVariable)
         {
-            return Some(format!(
-                "{name} is the error caught by a 'catch' part, so it can't be changed. Create a variable \
-                 for a value that changes."
-            ));
+            return message(
+                " is the error caught by a 'catch' part, so it can't be changed. Create a variable \
+                 for a value that changes.",
+            );
         }
         // `main`'s arguments (w2.md §1.9).
         if self.decls.get(sym).is_some_and(|decl| {
             decl.kind == DeclKind::Variable
                 && matches!(&decl.location.part, Part::Field { name } if name == "ARGV")
         }) {
-            return Some(format!(
-                "{name} holds the program's arguments and is read-only. Create a variable set to it to change \
-                 a copy."
-            ));
+            return message(
+                " holds the program's arguments and is read-only. Create a variable set to it to change \
+                 a copy.",
+            );
         }
         // The line of *for each line in file* (w2.md §1.8), the loop item
         // that its block's `LINE` field declares.
@@ -167,20 +168,20 @@ impl Lowerer<'_> {
             decl.kind == DeclKind::LoopItem
                 && matches!(&decl.location.part, Part::Field { name } if name == "LINE")
         }) {
-            return Some(format!(
-                "{name} is read-only: it holds the line just read from the file, and the blocks inside the \
-                 loop can't change it. Create a variable set to it to change a copy."
-            ));
+            return message(
+                " is read-only: it holds the line just read from the file, and the blocks inside the \
+                 loop can't change it. Create a variable set to it to change a copy.",
+            );
         }
         match self.symbols.get(sym).map(|s| &s.kind)? {
-            SymbolKind::Global { is_const: true } => Some(format!(
-                "{name} is a global constant, so it can't be changed. Choose 'variable' in its 'global' block \
-                 if it needs to change."
-            )),
-            SymbolKind::Variable { is_const: true } => Some(format!(
-                "{name} was created as a constant, so it can't be changed. Untick 'const' in its 'create' block \
-                 if it needs to change."
-            )),
+            SymbolKind::Global { is_const: true } => message(
+                " is a global constant, so it can't be changed. Choose 'variable' in its 'global' block \
+                 if it needs to change.",
+            ),
+            SymbolKind::Variable { is_const: true } => message(
+                " was created as a constant, so it can't be changed. Untick 'const' in its 'create' block \
+                 if it needs to change.",
+            ),
             // What a loop over items declares for its body (w2.md §1.2):
             // a read-only *for each* item, a map's key and value.
             SymbolKind::LoopVariable
@@ -189,22 +190,22 @@ impl Lowerer<'_> {
                     .get(sym)
                     .is_some_and(|decl| decl.kind == DeclKind::LoopItem) =>
             {
-                Some(format!(
-                    "{name} is read-only: the loop that creates it gives it each item in turn, and the blocks \
+                message(
+                    " is read-only: the loop that creates it gives it each item in turn, and the blocks \
                      inside can't change it. In a 'for each' loop over a list, choose 'copy' to change a copy \
-                     of each item, or 'editable' to change the items themselves."
-                ))
+                     of each item, or 'editable' to change the items themselves.",
+                )
             }
-            SymbolKind::LoopVariable => Some(format!(
-                "{name} is the counter of a 'for' loop: the loop changes it, so the blocks inside can't. \
-                 Use another variable."
-            )),
+            SymbolKind::LoopVariable => message(
+                " is the counter of a 'for' loop: the loop changes it, so the blocks inside can't. \
+                 Use another variable.",
+            ),
             SymbolKind::Parameter {
                 mode: PassMode::ReadOnly,
-            } => Some(format!(
-                "{name} is a read-only input of this function, so it can't be changed. Change its mode to \
-                 'copy' or 'editable'."
-            )),
+            } => message(
+                " is a read-only input of this function, so it can't be changed. Change its mode to \
+                 'copy' or 'editable'.",
+            ),
             _ => None,
         }
     }
