@@ -169,7 +169,7 @@ impl Collector {
                     self.record(block, "ARGV", DeclKind::Variable, status, &path);
                 }
                 path.push(ListKey::new(&block.id, "BODY"));
-                self.list(block, "BODY", &path, status, 1);
+                self.list(block, "BODY", &mut path, status, 1);
                 self.other_statements(block, &["BODY"], 1, status);
             }
             "func.define" | "type.struct" | "type.enum" | "var.global" | "program.namespace" => {
@@ -247,8 +247,9 @@ impl Collector {
                 );
             }
         }
-        let body = [params[0].clone(), ListKey::new(&block.id, "BODY")];
-        self.list(block, "BODY", &body, status, 1);
+        let [params] = params;
+        let mut body = vec![params, ListKey::new(&block.id, "BODY")];
+        self.list(block, "BODY", &mut body, status, 1);
         self.other_statements(block, &["BODY"], 1, status);
     }
 
@@ -282,14 +283,16 @@ impl Collector {
         }
     }
 
-    /// The statements of one list of `owner`, at `path`.
-    fn list(&mut self, owner: &Block, name: &str, path: &[ListKey], status: DeclStatus, depth: usize) {
+    /// The statements of one list of `owner`, at `path`. The path is one
+    /// stack for the whole walk: each block pushes its keys onto it and
+    /// pops them again, so that no statement copies its path.
+    fn list(&mut self, owner: &Block, name: &str, path: &mut Vec<ListKey>, status: DeclStatus, depth: usize) {
         for block in crate::access::statements(owner, name) {
             self.statement(block, path, status, depth);
         }
     }
 
-    fn statement(&mut self, block: &Block, path: &[ListKey], status: DeclStatus, depth: usize) {
+    fn statement(&mut self, block: &Block, path: &mut Vec<ListKey>, status: DeclStatus, depth: usize) {
         if depth > MAX_BLOCK_DEPTH {
             return;
         }
@@ -302,7 +305,9 @@ impl Collector {
             self.anywhere(block, Self::off_program(status), depth);
             return;
         }
-        let mut inner: Vec<ListKey> = path.to_vec();
+        // The length of the block's own path, to which its lists' keys are
+        // added (and a `for` loop's counter, which encloses them all).
+        let outer = path.len();
         // The pseudo-list around a loop's `BODY` that holds what the loop
         // declares for it (W2's loops over items, w2.md §2.13).
         let mut body_prefix = None;
@@ -316,41 +321,41 @@ impl Collector {
                 self.record(block, field, DeclKind::Variable, status, path);
             }
             "control.for_range" => {
-                inner.push(ListKey::new(&block.id, COUNTER_LIST));
-                self.record(block, "VAR", DeclKind::Counter, status, &inner);
+                path.push(ListKey::new(&block.id, COUNTER_LIST));
+                self.record(block, "VAR", DeclKind::Counter, status, path);
             }
             "coll.for_each" | "coll.for_each_pair" | "file.for_each_line" => {
                 let item = ListKey::new(&block.id, ITEM_LIST);
-                let item_path: Vec<ListKey> = inner.iter().cloned().chain([item.clone()]).collect();
+                path.push(item.clone());
                 for field in loop_item_fields(&block.block_type) {
-                    self.record(block, field, DeclKind::LoopItem, status, &item_path);
+                    self.record(block, field, DeclKind::LoopItem, status, path);
                 }
+                path.truncate(outer);
                 body_prefix = Some(item);
             }
             "error.try" => {
                 for i in 0..catch_count(block) {
-                    let part: Vec<ListKey> = inner
-                        .iter()
-                        .cloned()
-                        .chain([ListKey::new(&block.id, &format!("CATCH{i}"))])
-                        .collect();
-                    self.record(block, &format!("NAME{i}"), DeclKind::CatchVariable, status, &part);
+                    path.push(ListKey::new(&block.id, &format!("CATCH{i}")));
+                    self.record(block, &format!("NAME{i}"), DeclKind::CatchVariable, status, path);
+                    path.truncate(outer);
                 }
             }
             _ => {}
         }
+        let inner = path.len();
         let lists = statement_lists(block);
         let names: Vec<&str> = lists.iter().map(|(name, _)| name.as_str()).collect();
         for (name, _) in &lists {
-            let mut list_path = inner.clone();
             if name == "BODY"
                 && let Some(prefix) = &body_prefix
             {
-                list_path.push(prefix.clone());
+                path.push(prefix.clone());
             }
-            list_path.push(ListKey::new(&block.id, name));
-            self.list(block, name, &list_path, status, depth + 1);
+            path.push(ListKey::new(&block.id, name));
+            self.list(block, name, path, status, depth + 1);
+            path.truncate(inner);
         }
+        path.truncate(outer);
         self.other_statements(block, &names, depth, status);
         self.inputs(block, depth, status);
     }
