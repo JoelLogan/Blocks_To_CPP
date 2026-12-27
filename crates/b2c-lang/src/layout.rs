@@ -979,6 +979,13 @@ impl HeaderCheck<'_, '_> {
 
 /// The user types a type names, at any depth, each once, in order.
 pub(crate) fn user_types(ty: &Type) -> Vec<&SymbolId> {
+    // Most types name none, and no type names one at the top and more
+    // below it: those need no walk (and no allocation).
+    match ty {
+        Type::Named(id) => return vec![id],
+        Type::Lib(_) => {}
+        _ => return Vec::new(),
+    }
     let mut found: Vec<&SymbolId> = Vec::new();
     let mut stack = vec![ty];
     while let Some(ty) = stack.pop() {

@@ -575,8 +575,16 @@ fn year(standard: CppStandard) -> u8 {
 /// The references an expression tree makes: calls, globals read, each
 /// enum value's enum, each struct value's struct, and the user types of its
 /// values.
-fn expr_references<'p>(root: &'p Expr, printed: Printed, out: &mut Vec<Reference<'p>>) {
-    let mut stack = vec![root];
+///
+/// `stack` is scratch space, empty before and after, which the caller
+/// keeps for all its trees.
+fn expr_references<'p>(
+    root: &'p Expr,
+    printed: Printed,
+    out: &mut Vec<Reference<'p>>,
+    stack: &mut Vec<&'p Expr>,
+) {
+    stack.push(root);
     while let Some(expr) = stack.pop() {
         let block = &expr.origin.block;
         match &expr.kind {
@@ -647,8 +655,9 @@ fn item_references<'p>(item: &'p Item, blocks: &mut BTreeSet<&'p BlockId>) -> Ve
         ItemKind::Enum(_) | ItemKind::UseHeader { .. } | ItemKind::UseModule { .. } => {}
     }
     blocks.insert(&item.origin.block);
+    let mut stack = Vec::new();
     for (expr, printed) in exprs {
-        expr_references(expr, printed, &mut out);
+        expr_references(expr, printed, &mut out, &mut stack);
     }
     for body in bodies {
         let mut body_exprs = Vec::new();
@@ -665,7 +674,7 @@ fn item_references<'p>(item: &'p Item, blocks: &mut BTreeSet<&'p BlockId>) -> Ve
             body_exprs.extend(crate::nesting::parts(stmt).0);
         }
         for expr in body_exprs {
-            expr_references(expr, Printed::Source, &mut out);
+            expr_references(expr, Printed::Source, &mut out, &mut stack);
         }
     }
     out
