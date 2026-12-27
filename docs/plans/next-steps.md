@@ -1021,13 +1021,26 @@ of 2026-12-27 (option A):** accept both (`accepted.json`, both systems,
 at `e4fd0cb`), and in M4 stop a click restyling the whole page and draw the
 flyout lazily ([10 §M4](../spec/10-roadmap.md#m4-language-breadth-ii)).
 
+**W6d closed** (the owner's decision of 2026-12-27). The nightly on
+`ff5b58f` (run 52142530830) passed every job but Linux's benchmarks, where
+`webview.drag-5000.frame-p95-all` was 63 ms against a baseline of 47 ms
+(+34%) and counted as a regression because the default branch's own run of
+that morning had been over the gate too. The default branch's unchanged
+M2 code measured 49, 57, 44, 26, 47 and 56 ms on its scheduled runs of
+22–27 December; two same-runner A/B runs against M2 gave +5.5% (55 and
+58 ms, run 52137810077) and −28.0% (25 and 18 ms, run 52150537218). The
+drag has not regressed: the hosted Linux runners vary on it by more than
+the gate. The weekly's run on `c3c7361` found four mutants no test
+caught; new tests catch them (`e4fd0cb`). The Linux gate is unchanged (a regression that lasts fails 2 or 3 nights
+in a row); M4's calibrated gate covers Linux's drag metric too.
+
 ### 3.11 W6: the close-out
 
 Four of W6's parts are done on 2026-12-21, on `ccr-01f82d9b-v70u20` from
-`1f2ba17`; a green nightly and weekly are the coordinator's, open (on
-2026-12-27 the owner made the nightly's Windows benchmarks report only,
-[09 §9.2](../spec/09-quality-and-delivery.md#92-testing-strategy), with a
-calibrated Windows gate in M4: they failed on unchanged code). The
+`1f2ba17`. On 2026-12-27 the owner made the nightly's Windows benchmarks
+report only ([09 §9.2](../spec/09-quality-and-delivery.md#92-testing-strategy),
+with a calibrated gate in M4: they failed on unchanged code), and closed
+W6d (below). The
 threat-model review (W6b) is done on 2026-12-27, at `87bda98`: the
 [M3 entry](../security/threat-model-reviews.md#m3-language-breadth-i)
 (findings TM-M3-1 and TM-M3-2 fixed, TM-M3-3 open for the owner).
