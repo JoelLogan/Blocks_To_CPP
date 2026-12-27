@@ -57,6 +57,34 @@
       "commit": "f854d7e9f299edd39406956c68302e843db5abbd",
       "kind": "accepted",
       "reason": "M3's larger core, built for size, runs slower in WebKitGTK's JSC than M2's; natively it does M2's work (owner's decision B, 2026-12-27; next-steps §3.10 R14)"
+    },
+    {
+      "metric": "webview.cold-start",
+      "system": "linux",
+      "commit": "e4fd0cbc58c9e80d0fecd0e4652abd519c2c462b",
+      "kind": "accepted",
+      "reason": "M3 draws a flyout of 13 categories (1,898 elements, M2 863) and compiles a 1.8 MB core (M2 1.07 MB) at start (owner's decision A, 2026-12-27; next-steps §3.10)"
+    },
+    {
+      "metric": "webview.cold-start",
+      "system": "windows",
+      "commit": "e4fd0cbc58c9e80d0fecd0e4652abd519c2c462b",
+      "kind": "accepted",
+      "reason": "M3 draws a flyout of 13 categories (1,898 elements, M2 863) and compiles a 1.8 MB core (M2 1.07 MB) at start (owner's decision A, 2026-12-27; next-steps §3.10)"
+    },
+    {
+      "metric": "webview.select-1000.max-task",
+      "system": "linux",
+      "commit": "e4fd0cbc58c9e80d0fecd0e4652abd519c2c462b",
+      "kind": "accepted",
+      "reason": "A click restyles the whole page, as at M2; M3's page has 9.9% more elements (slots, toolbox), so it takes longer (owner's decision A, 2026-12-27; next-steps §3.10)"
+    },
+    {
+      "metric": "webview.select-1000.max-task",
+      "system": "windows",
+      "commit": "e4fd0cbc58c9e80d0fecd0e4652abd519c2c462b",
+      "kind": "accepted",
+      "reason": "A click restyles the whole page, as at M2; M3's page has 9.9% more elements (slots, toolbox), so it takes longer (owner's decision A, 2026-12-27; next-steps §3.10)"
     }
   ]
 }

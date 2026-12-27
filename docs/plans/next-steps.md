@@ -996,6 +996,31 @@ here and narrowly missed on CI's Linux runners (53 ms); a later saving pass
 that makes room for a module optimised for speed is the way to win it back,
 and the hashing package above another.
 
+**Cold start and selection** (the coordinator, 2026-12-27). The nightly
+on `c3c7361` flagged Linux's drag at 5,000 blocks (+12.8% against the
+default branch's history); a same-runner A/B against M2 (`22c2532`, run
+52137810077) cleared it (+5.5%) and the console run (+8.5%), and found
+`webview.cold-start` +12.2% (1,371 and 1,538.5 ms) and
+`webview.select-1000.max-task` +13.8% (475 and 540.5 ms), each in both
+rounds. The app's selection handler takes 1 ms in both builds. Measured
+here on the benchmark's 1,000-block document:
+
+| | M2 | Head | Change |
+| --- | ---: | ---: | ---: |
+| Elements in the page | 27,160 | 29,857 | +9.9% |
+| In the workspace | 25,847 | 27,467 | +6.3% |
+| In the toolbox's flyout | 863 | 1,898 | ×2.2 |
+| Restyling the whole page (two runs) | 809, 840 ms | 941, 887 ms | +6–16% |
+
+A slow click (0.5–1.4 s, the targets deep in `main`) takes about as
+long as restyling the whole page, at M2 as at the head, so it costs more
+as the page grows: the workspace's slots draw more elements since R13,
+and the flyout holds M3's 13 categories. Cold start draws that flyout and
+compiles the larger core (1.8 MB, M2's 1.07 MB). **The owner's decision
+of 2026-12-27 (option A):** accept both (`accepted.json`, both systems,
+at `e4fd0cb`), and in M4 stop a click restyling the whole page and draw the
+flyout lazily ([10 §M4](../spec/10-roadmap.md#m4-language-breadth-ii)).
+
 ### 3.11 W6: the close-out
 
 Four of W6's parts are done on 2026-12-21, on `ccr-01f82d9b-v70u20` from

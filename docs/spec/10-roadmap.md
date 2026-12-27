@@ -409,6 +409,16 @@ the getting-started guide describe the polished editor.
   each Windows metric against a calibration benchmark measured in the same
   run (or moves the job to a dedicated runner), shows on the default
   branch's history that unchanged code passes, and then gates Windows again.
+* From M3's close-out (the owner's decision of 2026-12-27, after the A/B
+  run that found cold start 12.2% and the longest task after a selection
+  at 1,000 blocks 13.8% slower than at M2, both accepted for M3):
+  * find what makes a click on a block restyle the whole page and stop it.
+    At 1,000 blocks a click deep in `main` takes 0.5–1.4 s, about as long
+    as restyling the page's ~30,000 elements, and it did at M2 too;
+    without the restyle it should take about as long as a click near the
+    top (50–100 ms);
+  * draw the toolbox's flyout lazily at start (M3's has 1,898 elements,
+    M2's 863), so cold start no longer pays for categories not yet shown.
 * From M3's wave W2: *moved* parameters (with `move`), the generic member
   block (with the `std` pack's metadata), the file blocks that act on files
   no block opened (*delete file*, *create folder*, *for each file in

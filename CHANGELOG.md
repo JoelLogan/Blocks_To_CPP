@@ -775,6 +775,11 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
 
 ### Changed
 
+- Cold start (+12.2%) and the longest task after a selection at 1,000
+  blocks (+13.8%) are accepted as slower than at M2: M3's page has 9.9%
+  more elements (the slots' drawing and the toolbox's 13 categories), and
+  a click restyles the whole page. Stopping that restyle and drawing the
+  flyout lazily are planned for M4.
 - The nightly benchmarks on Windows only report: a regression there warns
   and keeps the history, but no longer fails the job (`bench-compare.py
   compare --report-only`), because the hosted Windows runners vary more
