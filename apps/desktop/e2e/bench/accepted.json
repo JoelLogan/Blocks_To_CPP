@@ -29,6 +29,34 @@
       "commit": "a5f1af82a3f3efb632770dfd3e8e24c65ba32fc1",
       "kind": "redefined",
       "reason": "Redefined (W5, worker.md §9): the b2c:preview span, from the run's start until its answer is applied; was the long task that brought the preview"
+    },
+    {
+      "metric": "webview.preview-1000.update-p95",
+      "system": "linux",
+      "commit": "f854d7e9f299edd39406956c68302e843db5abbd",
+      "kind": "accepted",
+      "reason": "M3's larger core, built for size, runs slower in WebKitGTK's JSC than M2's; natively it does M2's work (owner's decision B, 2026-12-27; next-steps §3.10 R14)"
+    },
+    {
+      "metric": "webview.preview-1000.update-p95",
+      "system": "windows",
+      "commit": "f854d7e9f299edd39406956c68302e843db5abbd",
+      "kind": "accepted",
+      "reason": "M3's larger core, built for size, runs slower in WebKitGTK's JSC than M2's; natively it does M2's work (owner's decision B, 2026-12-27; next-steps §3.10 R14)"
+    },
+    {
+      "metric": "webview.preview-1000.p95",
+      "system": "linux",
+      "commit": "f854d7e9f299edd39406956c68302e843db5abbd",
+      "kind": "accepted",
+      "reason": "M3's larger core, built for size, runs slower in WebKitGTK's JSC than M2's; natively it does M2's work (owner's decision B, 2026-12-27; next-steps §3.10 R14)"
+    },
+    {
+      "metric": "webview.preview-1000.p95",
+      "system": "windows",
+      "commit": "f854d7e9f299edd39406956c68302e843db5abbd",
+      "kind": "accepted",
+      "reason": "M3's larger core, built for size, runs slower in WebKitGTK's JSC than M2's; natively it does M2's work (owner's decision B, 2026-12-27; next-steps §3.10 R14)"
     }
   ]
 }

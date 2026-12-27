@@ -965,6 +965,37 @@ needs work there: **for the owner**, a package that hashes the document
 once per update, or makes one serialisation serve both hashes, is the
 next lever (each hash's definition is in the spec, so it is a decision).
 
+**After R14: what is left is WebKitGTK's optimisation of a size-optimised
+module** (the coordinator, 2026-12-27). CI's A/B on R14's head
+(`87bda98`) still gave Linux's `update-p95` 34.5 ms at M2 and 53 ms at the
+head. Measured here, each pair of builds alternating on an idle machine:
+
+- natively, `update()` on the webview benchmark's own document is the same
+  at M2 and at the head (17–25 and 19–20 ms), as it is in Node's V8
+  (minimum of 60 calls: 38–45 and 40–42 ms);
+- in the app (WebKitGTK, the preview benchmark, median of the
+  `b2c:preview:update` spans), the worker is not the cause: the head's
+  `update()` on the main thread took as long as in the worker;
+- with JavaScriptCore's optimising tier off (`JSC_useOMGJIT=false`), M2
+  and the head take the same time (84–85 and 85–86 ms); with it on, M2
+  36–42 ms and the head 39–55 ms, so the head's code gains less from it;
+  raising `JSC_maximumOMGCandidateCost` changes nothing;
+- the head built with `opt-level = "s"` instead of `"z"` takes 35–37 ms,
+  M2's time, but its module is 2,101,857 bytes, over the 1,950,000
+  budget; `"s"` for `b2c-lang` alone (1,983,561), for `sha2` alone
+  (1,807,359) or for `sha2`, `b2c-model`, `serde_json` and `b2c-codegen`
+  (1,906,073) gained nothing measurable here (±10% between runs).
+
+So the code does M2's work, and the difference is JavaScriptCore running
+M3's larger module, optimised for size, more slowly. **The owner's
+decision of 2026-12-27 (option B):** keep `opt-level = "z"` and the
+1,950,000-byte budget, and accept the difference: `accepted.json` has
+`accepted` entries for `webview.preview-1000.update-p95` and
+`webview.preview-1000.p95` on both systems at `f854d7e`. N4 (< 50 ms) is met
+here and narrowly missed on CI's Linux runners (53 ms); a later saving pass
+that makes room for a module optimised for speed is the way to win it back,
+and the hashing package above another.
+
 ### 3.11 W6: the close-out
 
 Four of W6's parts are done on 2026-12-21, on `ccr-01f82d9b-v70u20` from
