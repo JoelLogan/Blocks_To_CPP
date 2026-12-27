@@ -1044,7 +1044,8 @@ with a calibrated gate in M4: they failed on unchanged code), and closed
 W6d (below). The
 threat-model review (W6b) is done on 2026-12-27, at `87bda98`: the
 [M3 entry](../security/threat-model-reviews.md#m3-language-breadth-i)
-(findings TM-M3-1 and TM-M3-2 fixed, TM-M3-3 open for the owner).
+(findings TM-M3-1 and TM-M3-2 fixed in the review, TM-M3-3 by the owner's
+decision in `12ff9b6`).
 
 **(a) Every M3-D1 assignment green.** The ten of
 [`tests/assignments/`](../../tests/assignments/README.md) are the ten of
