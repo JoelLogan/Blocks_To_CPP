@@ -20,7 +20,13 @@ import type {
   SymbolInfo,
   TokenJson,
 } from '@blocks2cpp/b2c-core-wasm';
-import { catalogBlock, lexSlot, MAX_LINE_CHARS, type LexScope } from '@blocks2cpp/blockly-ext';
+import {
+  ambiguousNameMessage,
+  catalogBlock,
+  lexSlot,
+  MAX_LINE_CHARS,
+  type LexScope,
+} from '@blocks2cpp/blockly-ext';
 
 import { blockGate, gateText, optionGate, typeGate, type EditorMode } from '../gating';
 import { displayName } from '../toolbox/contents';
@@ -246,7 +252,18 @@ export function readLine(text: string, scope: LineScope, read: ReadLine): LineAn
     span: spanOf(lexed.spans, start, end, text.length),
   });
   if (!answer.ok) {
-    return refused(answer.message, answer.start, answer.end);
+    // A name that several entities share is `text` to the core: say why, as a slot does (B2C-E0216).
+    const shared = lexed.ambiguous?.find(
+      (name) => name.index === answer.start && answer.end === answer.start + 1,
+    );
+    const message =
+      shared === undefined
+        ? answer.message
+        : ambiguousNameMessage(
+            shared.name,
+            shared.candidates.map((candidate) => candidate.spelling),
+          );
+    return refused(message, answer.start, answer.end);
   }
   return checked(answer.stmt, lexed.tokens, byId, scope.mode, refused);
 }

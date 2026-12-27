@@ -764,9 +764,24 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   stay; after an _if_ or a loop the keyboard cursor is in its body. The
   core's new export `quick_line` reads the line, and a fuzz target covers
   it.
+- `B2C-E0216`: a name typed in a slot or a Quick Insert line that C++ could
+  take for more than one thing where it is (a function `max` of the program
+  and `std::max` with _Textbook style_ or _use namespace std_, a global
+  `area` and `geo::area` with _use namespace geo_) is kept as typed, and
+  the slot is unfinished until the name is written in full. Problems and
+  the block's menu offer one fix per candidate (_Use “::max”_, _Use
+  “std::max”_). A local of the name, or a definition of the namespace the
+  slot is in, hides the others, as in C++, and is not reported.
 
 ### Changed
 
+- A name typed in a slot binds what C++ would find there: a typed `max`
+  is `std::max` in a function outside namespace `geo` whose only `max` is
+  `geo::max`, where `std` is visible, and a typed `area` is the global one
+  where `geo::area` is not visible unqualified. Before, the first symbol of
+  that name the scope listed won, and a program's own name always came
+  before a library name. A reference in a slot that its plain name would
+  not find again is shown written in full (`::max`, `geo::area`).
 - A _join_ that starts with quoted text and goes on with a `std::string`
   object writes no `std::string(…)` around the text, as `+` in a slot
   does: the greeting example prints `"Hello, " + name + "!"`. Text first

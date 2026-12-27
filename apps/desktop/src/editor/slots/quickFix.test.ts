@@ -1,7 +1,8 @@
 /**
- * The slots' quick fix *Use “score”* (docs/plans/m3-contracts/expr-slots.md §2.2, decision EXP-13):
- * which names get one, that it puts the symbol in, as one undo step, and that the fix table offers
- * it for `B2C-E0441`.
+ * The slots' quick fixes: *Use “score”* (docs/plans/m3-contracts/expr-slots.md §2.2, decision
+ * EXP-13), which names get one, that it puts the symbol in, as one undo step, and that the fix
+ * table offers it for `B2C-E0441`; and *Use “::max”*, *Use “std::max”* for a name that several
+ * entities share (`B2C-E0216`, 06 §6.14.11), one per candidate.
  */
 import type { SymbolInfo } from '@blocks2cpp/b2c-core-wasm';
 import {
@@ -25,7 +26,7 @@ import {
   setUpToolboxBlocks,
   symbolFixture,
 } from '../toolbox/testing';
-import { editDistance, nearestName, useNameFix } from './quickFix';
+import { ambiguousNameFixes, editDistance, nearestName, useNameFix } from './quickFix';
 
 beforeAll(() => {
   setUpToolboxBlocks();
@@ -71,9 +72,9 @@ function canvas(tokens: readonly TokenJson[], symbols: readonly SymbolInfo[]) {
   };
 }
 
-function draftAt(start: number): Diagnostic {
+function draftAt(start: number, code = 'B2C-E0441'): Diagnostic {
   return diagnosticFixture({
-    code: 'B2C-E0441',
+    code,
     primary: {
       module: 'mod_main',
       block: 'b_repeat',
@@ -152,5 +153,82 @@ describe('Use “score”', () => {
       moduleId: 'mod_main',
     });
     expect(fixes.map((fix) => fix.title)).toEqual(['Use “score”']);
+  });
+});
+
+describe('Use “::max”, Use “std::max”', () => {
+  const MAX = symbolFixture('s_max', 'max', { kind: 'function', params: [], returns: 'int' });
+  const GEO = symbolFixture('s_geo', 'geo', { kind: 'namespace', type: 'void' });
+  const GEO_MAX = symbolFixture('s_geo_max', 'max', {
+    kind: 'function',
+    params: [],
+    returns: 'int',
+  });
+  const symbols = [MAX, GEO, GEO_MAX];
+  const scopeAt = () => ({
+    symbols,
+    stdVisible: true,
+    nominated: ['s_geo'],
+    namespaceOf: (id: string) => (id === 's_geo_max' ? 's_geo' : null),
+  });
+  const tokens: TokenJson[] = [{ text: 'max' }, { op: '(' }, { op: ')' }];
+
+  it('offers one fix per candidate, each putting it in as one undo step', async () => {
+    const { workspace, block, context } = canvas(tokens, symbols);
+    workspace.clearUndo();
+    const fixes = ambiguousNameFixes(draftAt(0, 'B2C-E0216'), { ...context, scopeAt });
+    expect(fixes.map((fix) => fix.title)).toEqual([
+      'Use “::max”',
+      'Use “geo::max”',
+      'Use “std::max”',
+    ]);
+    expect(new Set(fixes.map((fix) => fix.id)).size).toBe(3);
+    const shadow = () => block.getInputTargetBlock('TIMES');
+    expect(fixes[2]?.apply()).toBe(true);
+    const now = shadow();
+    expect(now === null ? null : readExprShadow(now)).toEqual({
+      tokens: [{ kw: 'std::max' }, { op: '(' }, { op: ')' }],
+      draft: false,
+      absent: false,
+    });
+    await delivered();
+    workspace.undo(false);
+    const back = shadow();
+    expect(back === null ? null : readExprShadow(back)?.tokens).toEqual(tokens);
+    expect(fixes[1]?.apply()).toBe(true);
+    const geo = shadow();
+    expect(geo === null ? null : readExprShadow(geo)?.tokens[0]).toEqual({ ref: 's_geo_max' });
+    // Once the name is gone, none applies.
+    expect(fixes[0]?.apply()).toBe(false);
+  });
+
+  it('is not offered when the name is no longer ambiguous, nor for another code', () => {
+    const { context } = canvas(tokens, symbols);
+    expect(
+      ambiguousNameFixes(draftAt(0, 'B2C-E0216'), {
+        ...context,
+        scopeAt: () => ({ ...scopeAt(), stdVisible: false, nominated: [] }),
+      }),
+    ).toEqual([]);
+    expect(ambiguousNameFixes(draftAt(0), { ...context, scopeAt })).toEqual([]);
+  });
+
+  it('is in the fix table for B2C-E0216, with the slot services’ scope', () => {
+    const { workspace } = canvas(tokens, symbols);
+    setEditorServices({
+      ...DEFAULT_EDITOR_SERVICES,
+      symbols: { symbolsAt: () => symbols, nameOf: () => null },
+      slots: {
+        stdVisible: () => true,
+        namespaceOf: (id) => (id === 's_geo_max' ? 's_geo' : null),
+        nominatedAt: () => [],
+      },
+    });
+    const fixes = fixesFor(draftAt(0, 'B2C-E0216'), {
+      workspace,
+      symbols: fakeSymbols({}, symbols),
+      moduleId: 'mod_main',
+    });
+    expect(fixes.map((fix) => fix.title)).toEqual(['Use “::max”', 'Use “std::max”']);
   });
 });

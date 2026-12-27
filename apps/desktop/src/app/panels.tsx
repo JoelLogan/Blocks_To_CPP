@@ -308,9 +308,16 @@ function showRawMessage(): void {
   // Nothing to do: the panel shows the text, and a generator bug's row offers its report.
 }
 
-/** A live row's quick fix on the canvas shown (w4-editor-tools.md §2.5), or `null`. */
-function fixOfProblem(item: ProblemItem): ProblemFix | null {
-  return item.origin === 'live' ? (quickFixesOf(item.diagnostic)[0] ?? null) : null;
+/**
+ * A live row's quick fixes on the canvas shown (w4-editor-tools.md §2.5): one, or one per
+ * candidate of a name that several entities share (`B2C-E0216`), or `null`.
+ */
+function fixOfProblem(item: ProblemItem): readonly ProblemFix[] | null {
+  if (item.origin !== 'live') {
+    return null;
+  }
+  const fixes = quickFixesOf(item.diagnostic);
+  return fixes.length === 0 ? null : fixes;
 }
 
 /**

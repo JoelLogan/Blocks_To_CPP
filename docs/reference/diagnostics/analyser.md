@@ -354,6 +354,35 @@ Codes by area:
   to `Chrono`."
 * **How to fix:** rename it, for example with a capital letter (`List`).
 
+## B2C-E0216 Name that several definitions share
+
+* **Severity:** error
+* **Meaning:** a name typed in an expression slot (or a Quick Insert line)
+  could mean more than one thing where it is, so the editor keeps it as you
+  typed it and the slot is unfinished. C++ looks for a name in the
+  function, then in each namespace around it from the innermost out, then
+  in the global namespace together with every namespace that a
+  `use namespace` block or *Textbook style* makes visible there, and stops
+  at the first that has the name. When that place has several definitions
+  of the name (a function `max` of the program and the standard
+  `std::max`, or a global `area` and `geo::area` with *use namespace geo*),
+  C++ could not tell which one is meant. A variable or input of the name
+  hides every definition, and a namespace around the slot hides the global
+  namespace, so neither is reported. A name that C++ finds nowhere but that
+  several namespaces declare (`geo::area` and `shapes::area`, typed outside
+  both) is reported too. A name chosen from a block's menu, or one already
+  in a slot that you do not edit, is never looked up again, so it is never
+  reported.
+* **Example:** `max(a, b)` typed in a slot, with *Textbook style* on and a
+  function `max` in the program.
+* **Message:** "`max` could mean `::max` or `std::max`: both are visible
+  here, so C++ can't tell which one you mean. Write the one you mean." /
+  with more: "`max` could mean `::max`, `geo::max` or `std::max`: all of
+  them are visible here, …"
+* **How to fix:** write the name in full (`::max`, `geo::max`, `std::max`),
+  or choose a quick fix: *Use “::max”*, *Use “std::max”*, one for each,
+  in Problems and in the block's menu.
+
 ## B2C-E0219 Namespaces nested too deeply
 
 * **Severity:** error

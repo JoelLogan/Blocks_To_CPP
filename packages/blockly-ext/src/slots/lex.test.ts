@@ -9,7 +9,9 @@ import {
   MAX_LINE_CHARS,
   MAX_SLOT_CHARS,
   OPERATORS,
+  ambiguousNameMessage,
   lexSlot,
+  nameCandidates,
   type LexScope,
 } from './lex';
 import { LIBRARY_FUNCTIONS } from './library';
@@ -536,6 +538,158 @@ function randomToken(random: () => number, escapes: boolean): TokenJson {
   }
   return { kw: pick(random, LIBRARY) };
 }
+
+describe('lexSlot, names that several entities share (B2C-E0216)', () => {
+  /** A scope of definitions named `max` and `area`, by namespace, and the namespaces. */
+  const DEFS: SymbolInfo[] = [
+    symbol('geo', 'namespace', 'error'),
+    symbol('shapes', 'namespace', 'error'),
+    symbol('inner', 'namespace', 'error', { parent: 'sym_geo' }),
+    { ...symbol('max', 'function', 'int', { returns: 'int' }), id: 'max_global' },
+    { ...symbol('max', 'function', 'int', { returns: 'int' }), id: 'max_geo' },
+    { ...symbol('area', 'function', 'int', { returns: 'int' }), id: 'area_global' },
+    { ...symbol('area', 'function', 'int', { returns: 'int' }), id: 'area_geo' },
+    { ...symbol('area', 'function', 'int', { returns: 'int' }), id: 'area_shapes' },
+    { ...symbol('sqrt', 'global', 'int'), id: 'sqrt_inner' },
+  ];
+  const WHERE = new Map<string, string>([
+    ['max_geo', 'sym_geo'],
+    ['area_geo', 'sym_geo'],
+    ['area_shapes', 'sym_shapes'],
+    ['sqrt_inner', 'sym_inner'],
+  ]);
+  const at = (extra: Partial<LexScope> = {}, symbols: SymbolInfo[] = DEFS): LexScope => ({
+    symbols,
+    stdVisible: false,
+    namespaceOf: (id) => WHERE.get(id) ?? null,
+    ...extra,
+  });
+  const only = (ids: readonly string[]) =>
+    DEFS.filter((s) => s.kind === 'namespace' || ids.includes(s.id));
+
+  it('makes a user function and std::max ambiguous where std is visible', () => {
+    const scope = at({ stdVisible: true }, only(['max_global']));
+    const lexed = lexSlot('max(1, 2)', scope);
+    expect(lexed.tokens[0]).toEqual({ text: 'max' });
+    expect(lexed.draft).toBe(true);
+    expect(lexed.ambiguous).toEqual([
+      {
+        index: 0,
+        name: 'max',
+        candidates: [
+          { spelling: '::max', token: { ref: 'max_global' } },
+          { spelling: 'std::max', token: { kw: 'std::max' } },
+        ],
+      },
+    ]);
+    // Without std the user's is the only one.
+    expect(lexSlot('max(1, 2)', at({}, only(['max_global']))).tokens[0]).toEqual({
+      ref: 'max_global',
+    });
+    // Written in full, each is found.
+    expect(lexSlot('::max(1, 2) + std::max(1, 2)', scope).tokens).toEqual([
+      { ref: 'max_global' },
+      { op: '(' },
+      { num: '1' },
+      { op: ',' },
+      { num: '2' },
+      { op: ')' },
+      { op: '+' },
+      { kw: 'std::max' },
+      { op: '(' },
+      { num: '1' },
+      { op: ',' },
+      { num: '2' },
+      { op: ')' },
+    ]);
+  });
+
+  it('finds a nominated namespace’s members with the global namespace’s', () => {
+    const scope = at({ nominated: ['sym_geo'] }, only(['area_global', 'area_geo']));
+    expect(lexSlot('area', scope).ambiguous?.[0]?.candidates.map((c) => c.spelling)).toEqual([
+      '::area',
+      'geo::area',
+    ]);
+    // Not nominated: C++ finds `::area`, not `geo::area`.
+    expect(lexSlot('area', at({}, only(['area_global', 'area_geo']))).tokens).toEqual([
+      { ref: 'area_global' },
+    ]);
+    // A nested namespace is never nominated.
+    expect(lexSlot('sqrt', at({ nominated: ['sym_inner'], stdVisible: true })).tokens).toEqual([
+      { kw: 'std::sqrt' },
+    ]);
+  });
+
+  it('lets an enclosing namespace hide the global one, and a local every definition', () => {
+    // Inside `geo`, `geo::max` hides `::max` and `std::max`.
+    const inside = at({ namespaceAt: 'sym_geo', stdVisible: true });
+    expect(lexSlot('max', inside).tokens).toEqual([{ ref: 'max_geo' }]);
+    // In `geo::inner` too.
+    expect(lexSlot('max', at({ namespaceAt: 'sym_inner', stdVisible: true })).tokens).toEqual([
+      { ref: 'max_geo' },
+    ]);
+    // A local hides them all.
+    const withLocal = at({ stdVisible: true }, [
+      ...DEFS,
+      { ...symbol('max', 'variable'), id: 'max_local' },
+    ]);
+    expect(lexSlot('max', withLocal)).toMatchObject({
+      tokens: [{ ref: 'max_local' }],
+      draft: false,
+    });
+    expect(lexSlot('max', withLocal).ambiguous).toBeUndefined();
+  });
+
+  it('tells namespaces apart by their names, as the scope’s namespaceNames gives them', () => {
+    // `geo` opened again in a second block (`sym_geo2`), which the scope does not list.
+    const where = new Map([...WHERE, ['max_geo', 'sym_geo2']]);
+    const scope = at({
+      namespaceAt: 'sym_geo2',
+      stdVisible: true,
+      namespaceOf: (id) => where.get(id) ?? null,
+      namespaceNames: (id) => (id === 'sym_geo2' || id === 'sym_geo' ? ['geo'] : null),
+    });
+    expect(lexSlot('max geo::max', scope).tokens).toEqual([{ ref: 'max_geo' }, { ref: 'max_geo' }]);
+  });
+
+  it('makes names that lookup does not reach ambiguous when several namespaces declare them', () => {
+    const scope = at({}, only(['area_geo', 'area_shapes']));
+    expect(lexSlot('area', scope).ambiguous?.[0]?.candidates.map((c) => c.spelling)).toEqual([
+      'geo::area',
+      'shapes::area',
+    ]);
+    // One alone is found, as before (the generated code qualifies it).
+    expect(lexSlot('area', at({}, only(['area_geo']))).tokens).toEqual([{ ref: 'area_geo' }]);
+  });
+
+  it('lists every candidate in the analysis’s order and says so in the analysis’s words', () => {
+    const scope = at({ stdVisible: true, nominated: ['sym_geo'] }, only(['max_global', 'max_geo']));
+    const candidates = nameCandidates('max', scope);
+    expect(candidates.map((c) => c.spelling)).toEqual(['::max', 'geo::max', 'std::max']);
+    expect(ambiguousNameMessage('max', ['::max', 'std::max'])).toBe(
+      "`max` could mean `::max` or `std::max`: both are visible here, so C++ can't tell which one you mean. Write the one you mean.",
+    );
+    expect(ambiguousNameMessage('max', ['::max', 'geo::max', 'std::max'])).toBe(
+      "`max` could mean `::max`, `geo::max` or `std::max`: all of them are visible here, so C++ can't tell which one you mean. Write the one you mean.",
+    );
+  });
+
+  it('writes a reference back in the spelling that finds it again', () => {
+    const scope = at({ stdVisible: true, nominated: ['sym_geo'] }, only(['max_global', 'max_geo']));
+    const list: TokenJson[] = [
+      { ref: 'max_global' },
+      { op: '+' },
+      { ref: 'max_geo' },
+      { op: '+' },
+      { kw: 'std::max' },
+    ];
+    const { text } = slotText(list, scope);
+    expect(text).toBe('::max + geo::max + std::max');
+    expect(lexSlot(text, scope).tokens).toEqual(list);
+    // A name lookup finds alone stays plain.
+    expect(slotText([{ ref: 'max_global' }], at({}, only(['max_global']))).text).toBe('max');
+  });
+});
 
 describe('lexSlot, properties', () => {
   afterEach(() => {

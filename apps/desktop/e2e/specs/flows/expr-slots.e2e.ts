@@ -20,6 +20,10 @@
  *   `v.push_back(3)` put *add 3 to v* in that body; `x = = 1` gives no block but says why, with
  *   the second `=` marked and the box described by the reason, and `while (` says why too while
  *   its search results stay.
+ * - **A name that several entities share** (R13g, `B2C-E0216`). In the example textbook_grades
+ *   (Textbook style, and its own `max`), `max(1, 2)` typed into a *print*'s slot is kept as typed
+ *   and underlined, Problems lists `B2C-E0216`, *Fix: Use “std::max”* puts `std::max` in, one
+ *   Ctrl+Z takes it away, and *Fix: Use “::max”* puts the program's `max` in.
  *
  * Every key is pressed as a person presses it; what the canvas holds is read from the test hook's
  * document.
@@ -50,7 +54,13 @@ import { clickMiddle, middleOf, testIdText, textContent } from '../../support/ui
 import { sleep, waitFor } from '../../support/wait';
 import { clickBlock, waitForSelected } from './lib/editor';
 import { type FlowApp, startFlow } from './lib/launch';
-import { declare, newEmptyProject, openFromStartPage, waitForWrite } from './lib/project';
+import {
+  copyExample,
+  declare,
+  newEmptyProject,
+  openFromStartPage,
+  waitForWrite,
+} from './lib/project';
 import { chooseMenuItem, pressCtrl, UI_TIMEOUT_MS, waitForTestId } from './lib/ui';
 
 const SCORE = 'sym_e2e_score';
@@ -59,6 +69,8 @@ const A = 'sym_e2e_a';
 const B = 'sym_e2e_b';
 const V = 'sym_e2e_v';
 const X = 'sym_e2e_x';
+/** The *print* of `Count: ` in the example textbook_grades. */
+const COUNT_PRINT = 'b038';
 
 /** The window sizes the flow runs at: the default one, then the two small ones of §7. */
 const SIZES: readonly { readonly name: string; readonly size: WindowSize | null }[] = [
@@ -569,6 +581,72 @@ describe('Expression slots', () => {
       await typeInQuickInsert(driver, Key.ESCAPE);
       await waitForTestId(driver, 'quick-insert', false);
       expect((await body()).length).toBe(3);
+    },
+  );
+
+  it(
+    'keep a name that several entities share as a draft, with a fix per candidate (B2C-E0216)',
+    { timeout: 300_000 },
+    async (context) => {
+      const flow = startFlow(context);
+      // Textbook style is on, and the program has its own function `max`.
+      const example = copyExample('textbook_grades', flow.folders.projects);
+      const app = await flow.launch({ dialogs: { open: [example] } });
+      const { driver } = app;
+      await openFromStartPage(app);
+      await foldCodePanel(app);
+      await waitForErrors(app, 0);
+
+      // (1) `max` typed into *print*'s text slot: kept as typed, B2C-E0216 in Problems.
+      await typeIntoSlot(app, COUNT_PRINT, 'ITEM0', 'VALUE', 'max(1, 2)');
+      const call = [{ op: '(' }, { num: '1' }, { op: ',' }, { num: '2' }, { op: ')' }];
+      const draft = { expr: [{ text: 'max' }, ...call], draft: true };
+      await waitForInput(app, COUNT_PRINT, 'ITEM0', draft, 'the ambiguous name kept as typed');
+      await waitForErrors(app, 1);
+      await showProblems(driver);
+      await waitFor(
+        async () =>
+          (
+            await textContent(
+              driver,
+              await driver.findElement(By.css('[data-testid="problems-panel"]')),
+            )
+          ).includes('B2C-E0216')
+            ? true
+            : null,
+        { timeout: UI_TIMEOUT_MS, message: 'B2C-E0216 in Problems' },
+      );
+      await waitFor(
+        async () => ((await underlined(app, COUNT_PRINT, 'ITEM0'))[0] === 'max' ? true : null),
+        { timeout: UI_TIMEOUT_MS, message: 'max underlined in the slot' },
+      );
+
+      // (2) Fix: Use “std::max” puts the library name in; Ctrl+Z takes it away again.
+      await clickFix(driver, 'Fix: Use “std::max”');
+      await waitForInput(
+        app,
+        COUNT_PRINT,
+        'ITEM0',
+        { expr: [{ kw: 'std::max' }, ...call] },
+        'std::max chosen',
+      );
+      await waitForErrors(app, 0);
+      await waitForDelivery(driver);
+      await clickBlock(app, COUNT_PRINT);
+      await pressCtrl(driver, 'z');
+      await waitForInput(app, COUNT_PRINT, 'ITEM0', draft, 'the fix undone');
+
+      // (3) Fix: Use “::max” puts the program's own function in.
+      await waitForErrors(app, 1);
+      await clickFix(driver, 'Fix: Use “::max”');
+      await waitForInput(
+        app,
+        COUNT_PRINT,
+        'ITEM0',
+        { expr: [{ ref: 's_max' }, ...call] },
+        'the own max chosen',
+      );
+      await waitForErrors(app, 0);
     },
   );
 });

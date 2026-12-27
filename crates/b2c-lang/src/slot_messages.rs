@@ -200,6 +200,26 @@ fn describe(token: Option<&Token>, name_of: &dyn Fn(&SymbolId) -> String) -> Str
     }
 }
 
+/// The message of `B2C-E0216` (06 §6.14.11): `name`, typed in a slot,
+/// could mean each entity of `spellings`, written as the qualified name that
+/// picks it (`::max`, `geo::max`, `std::max`), in that order. The editor's
+/// lexer writes the same words (`packages/blockly-ext/src/slots/lex.ts`).
+pub(crate) fn ambiguous_name_message(name: &str, spellings: &[String]) -> String {
+    let quoted_all: Vec<String> = spellings.iter().map(|spelling| quoted(spelling)).collect();
+    let (list, which) = match quoted_all.split_last() {
+        Some((last, rest)) if rest.len() >= 2 => {
+            (format!("{} or {last}", rest.join(", ")), "all of them are")
+        }
+        Some((last, rest)) => (format!("{} or {last}", rest.join(", ")), "both are"),
+        None => (String::new(), "both are"),
+    };
+    format!(
+        "{} could mean {list}: {which} visible here, so C++ can't tell which one you mean. Write the one you \
+         mean.",
+        quoted(name)
+    )
+}
+
 /// The code and message of a slot that does not parse: the one place both
 /// the analysis and [`parse_slot`] take them from.
 #[allow(clippy::too_many_lines, reason = "one arm per kind of error")]

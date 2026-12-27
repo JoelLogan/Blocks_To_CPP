@@ -4,14 +4,20 @@
  * stored tokens. The Rust parser behind `CoreWasm.slotParse` checks what the lexer makes.
  */
 export {
+  AMBIGUOUS_NAME_CODE,
   CPP_KEYWORDS,
   MAX_LINE_CHARS,
   MAX_SLOT_CHARS,
   OPERATORS,
+  ambiguousNameMessage,
   lexSlot,
+  nameCandidates,
+  qualifiedSpelling,
+  type Ambiguity,
   type LexMode,
   type LexScope,
   type Lexed,
+  type NameCandidate,
 } from './lex';
 export {
   LIBRARY_FUNCTIONS,

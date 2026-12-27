@@ -281,6 +281,33 @@ describe.skipIf(core === null)('lines read by the core', () => {
     expect(why('x(1)')).toEqual({ message: '`x` is a variable, not a function.', marked: 'x' });
   });
 
+  it('explain a name that several entities share, as a slot does (B2C-E0216)', () => {
+    const symbols = [
+      ...SYMBOLS,
+      symbolFixture('s_max', 'max', { kind: 'function', params: [], returns: 'int' }),
+    ];
+    expect(why('x = max()', { symbols, stdVisible: true })).toEqual({
+      message:
+        "`max` could mean `::max` or `std::max`: both are visible here, so C++ can't tell which one you mean. Write the one you mean.",
+      marked: 'max',
+    });
+    // Written in full, each is read; without std the user's is the only one.
+    expect(
+      read('x = ::max()', { symbols, stdVisible: true, namespaceOf: () => null }),
+    ).toMatchObject({
+      type: 'var.set',
+      inputs: { VALUE: [{ ref: 's_max' }, { op: '(' }, { op: ')' }] },
+    });
+    expect(read('x = max()', { symbols })).toMatchObject({
+      type: 'var.set',
+      inputs: { VALUE: [{ ref: 's_max' }, { op: '(' }, { op: ')' }] },
+    });
+    // A new variable of the name is no reference.
+    expect(read('int max = 1', { symbols, stdVisible: true })).toMatchObject({
+      type: 'var.declare',
+    });
+  });
+
   it('give nothing for an empty line, and explain an overlong one', () => {
     expect(answer('')).toBeNull();
     expect(answer('   ')).toBeNull();

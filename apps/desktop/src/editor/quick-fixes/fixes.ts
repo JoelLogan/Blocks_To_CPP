@@ -30,7 +30,7 @@ import {
 import type { Diagnostic } from '@blocks2cpp/ipc-types';
 import * as Blockly from 'blockly/core';
 
-import { useNameFix } from '../slots/quickFix';
+import { ambiguousNameFixes, useNameFix } from '../slots/quickFix';
 import { blockState, presetBlock } from '../toolbox/presets';
 import { giveStartValue } from '../toolbox/reshape';
 import type { SymbolSource } from '../toolbox/scope';
@@ -514,9 +514,20 @@ function useNameInSlotFix(diagnostic: Diagnostic, context: FixContext): QuickFix
   });
 }
 
-/** The fix makers by diagnostic code. */
+function ambiguousNameInSlotFixes(diagnostic: Diagnostic, context: FixContext): QuickFix[] {
+  return ambiguousNameFixes(diagnostic, {
+    workspace: context.workspace,
+    moduleId: context.moduleId,
+    symbolsAt: (blockId, input) => getEditorServices().symbols.symbolsAt(blockId, input),
+  });
+}
+
+/** The fix makers by diagnostic code: one fix, or several (one per candidate of `B2C-E0216`). */
 const FIXES: Readonly<
-  Record<string, (diagnostic: Diagnostic, context: FixContext) => QuickFix | null>
+  Record<
+    string,
+    (diagnostic: Diagnostic, context: FixContext) => QuickFix | readonly QuickFix[] | null
+  >
 > = {
   'B2C-E0201': createVariableFix,
   'B2C-E0410': addReturnFix,
@@ -524,6 +535,7 @@ const FIXES: Readonly<
   'B2C-E0405': addMainFix,
   'B2C-E0403': returnValueFix,
   'B2C-E0441': useNameInSlotFix,
+  'B2C-E0216': ambiguousNameInSlotFixes,
 };
 
 /** The codes that have a quick fix. */
@@ -537,7 +549,7 @@ export function fixesFor(diagnostic: Diagnostic, context: FixContext): QuickFix[
   }
   try {
     const fix = make(diagnostic, context);
-    return fix === null ? [] : [fix];
+    return fix === null ? [] : 'apply' in fix ? [fix] : [...fix];
   } catch (error: unknown) {
     console.error('The quick fixes could not be worked out', error);
     return [];

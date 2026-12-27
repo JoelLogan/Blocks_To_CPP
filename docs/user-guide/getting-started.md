@@ -184,7 +184,11 @@ that shows a variable menu, choose _Type an expression…_ at the top of the
 menu. Something the editor cannot understand yet, such as a misspelt name,
 is kept as you typed it and underlined with a wavy line; its message is in
 the slot's tooltip and in Problems, and for a name that is one or two
-letters off Problems offers a fix such as _Fix: Use “score”_.
+letters off Problems offers a fix such as _Fix: Use “score”_. A name that
+could mean two things, such as your own function `max` and the standard
+`std::max` with _Textbook style_ on, is kept as typed too: write it in full
+(`::max` or `std::max`), or choose _Fix: Use “::max”_ or _Fix: Use
+“std::max”_.
 
 **Blocks and text, both ways.** Right-click a slot (or reach it with the
 keyboard and press **Ctrl+Enter**) and choose _Expand into blocks_: what it

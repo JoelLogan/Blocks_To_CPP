@@ -40,6 +40,40 @@ export interface LexScope {
    * plain names, enumerators (`Color::red`) and library names are found either way.
    */
   readonly namespaceOf?: (id: string) => string | null;
+  /**
+   * The namespace symbol ID the slot is in (the innermost one), or `null` (or absent) at global
+   * scope: where C++'s lookup of a plain name starts (06 §6.14.2).
+   */
+  readonly namespaceAt?: string | null;
+  /**
+   * The user namespaces (symbol IDs) that a *use namespace* block nominates where the slot is: their
+   * members are found with the global namespace's.
+   */
+  readonly nominated?: readonly string[];
+  /**
+   * The names of a namespace's path, outermost first (`['geo', 'inner']`), by any symbol ID of one
+   * of its *namespace* blocks, or null when it is not known. Without it (or for an ID it does not
+   * know) the path is read from the namespace symbols in `symbols`, which list each top-level
+   * namespace by one block only.
+   */
+  readonly namespaceNames?: (id: string) => readonly string[] | null;
+}
+
+/** An entity a plain name typed in a slot may mean (06 §6.14.11). */
+export interface NameCandidate {
+  /** The qualified spelling that picks it: `::max`, `geo::max`, `std::max`. */
+  readonly spelling: string;
+  /** The token that stands for it: a `ref`, or a library `kw`. */
+  readonly token: TokenJson;
+}
+
+/** A plain name that several entities share where it is typed (`B2C-E0216`). */
+export interface Ambiguity {
+  /** The index of its `text` token. */
+  readonly index: number;
+  readonly name: string;
+  /** What it may mean, user definitions by their spelling, then the library name. */
+  readonly candidates: readonly NameCandidate[];
 }
 
 /** The lexer's answer. */
@@ -49,6 +83,8 @@ export interface Lexed {
   readonly spans: readonly (readonly [number, number])[];
   /** True when a token is `text` (unknown name, unterminated literal, stray character). */
   readonly draft: boolean;
+  /** The plain names stored as `text` because several entities share them (absent: none). */
+  readonly ambiguous?: readonly Ambiguity[];
 }
 
 /**
@@ -222,15 +258,12 @@ export const OPERATORS: readonly string[] = [
   ';',
 ];
 
-/** The kinds of symbol a plain name finds: values first, then types. */
-const VALUE_KINDS: ReadonlySet<SymbolInfo['kind']> = new Set([
+/** The kinds of local a plain name finds before any definition. */
+const LOCAL_KINDS: ReadonlySet<SymbolInfo['kind']> = new Set([
   'variable',
   'parameter',
   'loopVariable',
-  'global',
-  'function',
 ]);
-const TYPE_KINDS: ReadonlySet<SymbolInfo['kind']> = new Set(['struct', 'enum']);
 /** The kinds a namespace can qualify. */
 const DEFINITION_KINDS: ReadonlySet<SymbolInfo['kind']> = new Set([
   'function',
@@ -534,9 +567,136 @@ function itemType(type: StaticType | null): StaticType | null {
   return (type.name === 'std::map' ? type.args[1] : type.args[0]) ?? null;
 }
 
+/** The code of a name typed in a slot that several entities share (06 §6.14.11). */
+export const AMBIGUOUS_NAME_CODE = 'B2C-E0216';
+
+/**
+ * The message of `B2C-E0216`: `name` could mean each of `spellings`. The same words as the
+ * analysis's (crates/b2c-lang/src/slot_messages.rs `ambiguous_name_message`).
+ */
+export function ambiguousNameMessage(name: string, spellings: readonly string[]): string {
+  const quoted = spellings.map((spelling) => `\`${spelling}\``);
+  const last = quoted.at(-1) ?? '';
+  const list = `${quoted.slice(0, -1).join(', ')} or ${last}`;
+  const which = quoted.length > 2 ? 'all of them are' : 'both are';
+  return `\`${name}\` could mean ${list}: ${which} visible here, so C++ can't tell which one you mean. Write the one you mean.`;
+}
+
+/**
+ * The names of a namespace's path, outermost first (`null`: the global namespace): the scope's
+ * `namespaceNames` when it knows the namespace, else by the namespace symbols the scope lists.
+ */
+function namespacePath(
+  id: string | null,
+  byId: ReadonlyMap<string, SymbolInfo>,
+  names?: LexScope['namespaceNames'],
+): string[] {
+  if (id === null) {
+    return [];
+  }
+  const known = names?.(id) ?? null;
+  if (known !== null && known.length > 0) {
+    return known.slice();
+  }
+  const path: string[] = [];
+  const seen = new Set<string>();
+  for (let at: string | null = id; at !== null && !seen.has(at);) {
+    seen.add(at);
+    const space = byId.get(at);
+    // A namespace the scope does not list: its ID stands for its name, apart from every other.
+    path.unshift(space?.kind === 'namespace' ? space.name : `#${at}`);
+    at = space?.parent ?? null;
+  }
+  return path;
+}
+
+/** The qualified spelling that picks a definition: `::max`, `geo::max`, `geo::inner::max`. */
+export function qualifiedSpelling(symbol: SymbolInfo, scope: LexScope): string {
+  const byId = new Map(scope.symbols.map((info) => [info.id, info]));
+  const namespaceOf = scope.namespaceOf;
+  const path =
+    namespaceOf === undefined
+      ? []
+      : namespacePath(namespaceOf(symbol.id), byId, scope.namespaceNames);
+  return path.length === 0 ? `::${symbol.name}` : `${path.join('::')}::${symbol.name}`;
+}
+
+/**
+ * What a plain name typed in a slot may mean, as C++'s unqualified lookup finds it (06 §6.14.2,
+ * §6.14.11): a local of that name (it hides every definition); else, from the namespace the slot
+ * is in out to the global namespace, the definitions of the first namespace that has the name,
+ * the global namespace together with the nominated namespaces and, where `std` is visible, the
+ * library table's `std::` name. When lookup finds nothing, every definition of that name in scope
+ * (a namespace's member outside it, which a block's menu lists too). One candidate is what the
+ * name means; several make it ambiguous (`B2C-E0216`); none, unknown. A function with its
+ * overloads is one candidate. User definitions come in the order of their spellings, then the
+ * library name: the analysis's order (crates/b2c-lang/src/lower/lookup.rs `typed_candidates`).
+ */
+export function nameCandidates(word: string, scope: LexScope): NameCandidate[] {
+  const byId = new Map<string, SymbolInfo>();
+  for (const symbol of scope.symbols) {
+    if (!byId.has(symbol.id)) {
+      byId.set(symbol.id, symbol);
+    }
+  }
+  const local = scope.symbols.find(
+    (symbol) => symbol.name === word && LOCAL_KINDS.has(symbol.kind),
+  );
+  if (local !== undefined) {
+    return [{ spelling: word, token: { ref: local.id } }];
+  }
+  const namespaceOf = scope.namespaceOf;
+  // The definitions of the name by their namespace's path (`''`: the global namespace).
+  const groups = new Map<string, { path: string[]; symbol: SymbolInfo }>();
+  for (const symbol of scope.symbols) {
+    if (symbol.name !== word || !DEFINITION_KINDS.has(symbol.kind)) {
+      continue;
+    }
+    const path =
+      namespaceOf === undefined
+        ? []
+        : namespacePath(namespaceOf(symbol.id), byId, scope.namespaceNames);
+    const key = path.join('::');
+    if (!groups.has(key)) {
+      groups.set(key, { path, symbol });
+    }
+  }
+  const candidate = ({ path, symbol }: { path: string[]; symbol: SymbolInfo }): NameCandidate => ({
+    spelling: path.length === 0 ? `::${word}` : `${path.join('::')}::${word}`,
+    token: { ref: symbol.id },
+  });
+  const sorted = (keys: Iterable<string>): NameCandidate[] =>
+    [...new Set(keys)]
+      .flatMap((key) => {
+        const group = groups.get(key);
+        return group === undefined ? [] : [candidate(group)];
+      })
+      .sort((a, b) => (a.spelling < b.spelling ? -1 : a.spelling > b.spelling ? 1 : 0));
+  const library = `std::${word}`;
+  const standard = scope.stdVisible && isLibraryName(library);
+  const enclosing = namespacePath(scope.namespaceAt ?? null, byId, scope.namespaceNames);
+  const nominated = (scope.nominated ?? [])
+    .map((id) => namespacePath(id, byId, scope.namespaceNames))
+    .filter((path) => path.length === 1)
+    .map((path) => path.join('::'));
+  for (let depth = enclosing.length; depth >= 0; depth--) {
+    const key = enclosing.slice(0, depth).join('::');
+    const keys = depth === 0 ? [key, ...nominated] : [key];
+    const found = sorted(keys);
+    if (depth === 0 && standard) {
+      found.push({ spelling: library, token: { kw: library } });
+    }
+    if (found.length > 0) {
+      return found;
+    }
+  }
+  return sorted(groups.keys());
+}
+
 /** Resolves names to tokens, left to right, keeping what the member lookup needs. */
 class Resolver {
   readonly tokens: TokenJson[] = [];
+  readonly ambiguous: Ambiguity[] = [];
   /** Per token, the symbol a `ref` token names. */
   private readonly symbols: (SymbolInfo | undefined)[] = [];
   private readonly byId = new Map<string, SymbolInfo>();
@@ -585,18 +745,18 @@ class Resolver {
     if (CPP_KEYWORDS.has(word)) {
       return { token: { kw: word } };
     }
-    const found = this.find(word, VALUE_KINDS) ?? this.find(word, TYPE_KINDS);
-    if (found !== undefined) {
-      return { token: { ref: found.id }, symbol: found };
+    const candidates = nameCandidates(word, this.scope);
+    const [only] = candidates;
+    if (candidates.length > 1) {
+      // Several entities share the name (`B2C-E0216`): it stays text until it is written in full.
+      this.ambiguous.push({ index: this.tokens.length, name: word, candidates });
+      return null;
     }
-    if (this.scope.stdVisible && isLibraryName(`std::${word}`)) {
-      return { token: { kw: `std::${word}` } };
+    if (only === undefined) {
+      return null;
     }
-    return null;
-  }
-
-  private find(word: string, kinds: ReadonlySet<SymbolInfo['kind']>): SymbolInfo | undefined {
-    return this.scope.symbols.find((symbol) => symbol.name === word && kinds.has(symbol.kind));
+    const symbol = 'ref' in only.token ? this.byId.get(only.token.ref) : undefined;
+    return symbol === undefined ? { token: only.token } : { token: only.token, symbol };
   }
 
   /** `std::sqrt`, `Color::red`, `geo::area`, `geo::Color::red`, `::count`. */
@@ -655,15 +815,8 @@ class Resolver {
 
   /** Whether the namespace `id` (null: global scope) is the path of names `path`, outermost first. */
   private inNamespaces(id: string | null, path: readonly string[]): boolean {
-    let current = id;
-    for (let index = path.length - 1; index >= 0; index--) {
-      const space = current === null ? undefined : this.byId.get(current);
-      if (space?.kind !== 'namespace' || space.name !== path[index]) {
-        return false;
-      }
-      current = space.parent ?? null;
-    }
-    return current === null;
+    const found = namespacePath(id, this.byId, this.scope.namespaceNames);
+    return found.length === path.length && found.every((name, index) => name === path[index]);
   }
 
   /** A name after `.` or `->`: a field of the left operand's struct, or a library member. */
@@ -803,7 +956,9 @@ export function lexSlot(text: string, scope: LexScope, mode: LexMode = 'slot'): 
     spans.push([scanned.start, scanned.end]);
     index = after;
   }
-  return { tokens: resolver.tokens, spans, draft };
+  return resolver.ambiguous.length === 0
+    ? { tokens: resolver.tokens, spans, draft }
+    : { tokens: resolver.tokens, spans, draft, ambiguous: resolver.ambiguous };
 }
 
 function makeRaw(kind: 'num' | 'str' | 'chr' | 'op' | 'text', text: string): TokenJson {

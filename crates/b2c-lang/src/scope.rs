@@ -273,6 +273,12 @@ impl Scopes {
             .or_else(|| self.globals.get(name))
     }
 
+    /// Whether a local (not a module's global) of this name is declared in
+    /// an enclosing scope here.
+    pub(crate) fn has_local(&self, name: &str) -> bool {
+        self.by_name.get(name).is_some_and(|stack| !stack.is_empty())
+    }
+
     /// A symbol with this name declared in the same C++ scope as the
     /// innermost frame (a redeclaration would be an error).
     pub(crate) fn in_same_scope(&self, name: &str) -> Option<&SymbolId> {

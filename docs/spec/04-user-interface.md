@@ -457,8 +457,14 @@ a “return” block at the end* (for a result type with a start value),
 value*. With expression slots (R13), `B2C-E0441` at a name typed in a slot
 that is within two edits (letters inserted, removed, changed or swapped) of
 exactly one symbol in scope offers *Use “score”*, which puts that symbol in
-its place; none is offered when two names are as close. No fix deletes
-blocks. A g++ error labelled as a bug in Blocks2Cpp
+its place; none is offered when two names are as close. `B2C-E0216` at a
+typed name that several entities share there (R13g,
+[06 §6.14.11](06-compiler-pipeline.md#61411-names-typed-in-slots)) offers
+one fix per candidate, *Use “::max”*, *Use “std::max”*, each putting that
+one in its place; its row's *Details* cell shows each, the first as the
+cell's button and the others as the cell's widgets (F2 reaches them from
+it, the arrow keys move between them, Escape goes back), so the grid keeps
+one Tab stop. No fix deletes blocks. A g++ error labelled as a bug in Blocks2Cpp
 offers *Copy bug report…* in its row (not on a row from an older build),
 which opens a dialog with the report as it will be copied and an unticked
 *Include my blocks and the generated C++*; *Copy* puts it on the clipboard

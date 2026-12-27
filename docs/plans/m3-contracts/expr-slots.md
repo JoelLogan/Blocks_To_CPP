@@ -198,7 +198,12 @@ Rules (normative for both callers):
   that name (a qualified name by its namespaces, `parent`; an enumerator as
   `Color::red`, or plain where C++ allows); a name with no symbol becomes
   a library `kw` when it is in the closed table below, else `{"text":
-  name}` and the slot is a draft. A name after `.` is a member: a `ref` to the
+  name}` and the slot is a draft. A plain name is looked up as C++ would
+  (06 §6.14.11, §12 R13g): a local first, then the namespaces around the
+  slot from the innermost out, then the global namespace with the
+  nominated user namespaces and the table's `std::` name where `stdVisible`;
+  several candidates where lookup stops keep it `text` (`B2C-E0216`). A
+  name after `.` is a member: a `ref` to the
   field of that name of the struct the left operand has (worked out from the
   `SymbolInfo` types of a chain of names, fields, `[ ]` and calls;
   `owner` picks the field), a member of the closed table, or `text`.
@@ -1189,5 +1194,68 @@ Agreed, 2026-12-21: the owner decided §11 as recommended.
   contract, but the spec promised it; 06 §6.14.11 now says it is not built.
   It needs the owner's decision: build `E0216` for typed names (with its
   quick fixes, one per candidate) or leave it to M4 with the lookup
-  model's rules for classes and packs.
+  model's rules for classes and packs. **Decided on 2026-12-27:** build it
+  before the M3 pull request (R13g, below).
 * R13 is complete.
+* **R13g, `B2C-E0216` for typed names: done on 2026-12-27** (`e62cd2e`,
+  `dcd6e42`, `40a0e58`). The core is 1,806,732 bytes after wasm-opt -Oz (1,796,867
+  before, +9,865; gzip -9 699,861; budget 1,950,000). As built:
+  * **The rule** (06 §6.14.11, the lookup of §6.14.2): a local of the name
+    hides every definition; else the enclosing user namespaces from the
+    innermost out, then the global namespace with the nominated user
+    namespaces and, where `std` is visible, the library table's `std::`
+    name; lookup stops at the first that has the name, and a function
+    with its overloads is one candidate. Ambiguous: a user `max` and
+    `std::max` with Textbook style or *use namespace std* (also after a
+    *use namespace std here* block, not before it); `::area` and
+    `geo::area` with *use namespace geo*; `main`'s own `count` and another
+    module's shared `geo::count` with *use namespace geo*. Not ambiguous:
+    a local `max` (it hides them all); `max` inside namespace `geo`, which
+    has its own (it hides `::max` and `std::max`); `area` with `::area`
+    and `geo::area` but no directive (C++ finds `::area`).
+  * **Draft, not a reference** (decision EXP-3): the lexer keeps an
+    ambiguous name as a `text` token, so the slot is a draft and nothing
+    is stored that C++ would read differently; a reference by symbol ID is
+    never ambiguous, so the analysis cannot report a `ref`. The analysis
+    runs the same lookup for a slot's first problem when it is a `text`
+    token that no local or name being declared has, once the lookup
+    model knows each place's regions (`lookup.rs` `typed_candidates`), and
+    reports `B2C-E0216` in place of `B2C-E0441` at that token. The slot's
+    own message (while the analysis has not answered) and Quick Insert's
+    explanation are `B2C-E0216`'s, in the same words
+    (`ambiguousNameMessage`, a test on each side holds them).
+  * **Fixes:** one per candidate, *Use “::max”*, *Use “geo::max”*, *Use
+    “std::max”*, in the message's order, in Problems and the block's menu
+    (which shows up to three fixes of a block), each one undo step that
+    puts the candidate's `ref` (or library `kw`) in. Problems showed one
+    fix per row; its *Details* cell now shows each of a row's fixes
+    (`e0ae296`), the first as the cell's button and the others as the
+    cell's widgets, which F2 reaches, the arrow keys move between and
+    Escape leaves, as the message cell's *Copy bug report…* is reached
+    (04 §4.4). The slot then shows the reference in the spelling that finds it
+    again (`slotText`), so editing the slot later keeps it.
+  * **Beyond the brief:** a name that lookup finds nowhere but that several
+    namespaces' members visible there share (`geo::area` and
+    `shapes::area`, typed outside both) is ambiguous too, since nothing
+    tells them apart; one alone is still bound, as before. And a name now
+    binds what C++ finds: with `std` visible, a typed `max` outside `geo`
+    whose only `max` is `geo::max` is `std::max` (it was `geo::max`), and
+    `area` with `::area` and `geo::area` is `::area` (it was whichever was
+    listed first). The scope index lists a namespace's members by their own
+    name everywhere (06 §6.5), so the lexer needed the slot's namespace and
+    the nominated ones: the slot services gain `namespaceAt` and
+    `nominatedAt`, read from the canvas as `stdVisible` is. The scope lists
+    each top-level namespace by one block and no nested one, so a third
+    service, `namespaceNames` (`40a0e58`), gives a namespace block's path
+    of names from the canvas or the document, and the lexer compares
+    namespaces by those names, for qualified names (`geo::area`) too: a
+    definition in a namespace opened again in a second block, or in a
+    nested one, was not found by its qualified name before.
+  * **Short of C++:** Textbook style counts as nominating `std` in every
+    file, on both sides (the lexer cannot know which files include a
+    standard header); argument-dependent lookup of a typed call adds no
+    candidate (the generated call is still qualified, §6.14.6); a
+    qualified name's first part (`Color::red` with two enums `Color`) and
+    a namespace or type as the rival of a value are not checked. For the
+    owner: whether M4 adds these with the class and pack rules.
+  * No golden file or snapshot changed.

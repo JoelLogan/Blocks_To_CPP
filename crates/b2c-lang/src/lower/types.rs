@@ -362,6 +362,7 @@ impl Lowerer<'_> {
             _ => return None,
         };
         self.begin_item(ItemCtx::Main);
+        self.item_at(&block.id);
         self.record_block(&block.id);
         self.add_headers(block, true);
         let kind = if is_struct {

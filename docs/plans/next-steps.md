@@ -815,6 +815,8 @@ agent and a review):
      forms, suffix types and _Insert as Raw C++_ left to it and moves M3-2
      and M3-3 after M3. One gap found: `B2C-E0216` for typed names is not
      built (expr-slots.md §12, R13f), for the owner. **R13 is done.**
+     R13g _Done on 2026-12-27_ (owner decision of that day): `B2C-E0216`
+     for typed names, with a quick fix per candidate (expr-slots.md §12).
 
 4. **A saving pass on the WebAssembly core** (owner decision of
    2026-11-24, with the budget raised to 2,100,000 bytes): measure what
