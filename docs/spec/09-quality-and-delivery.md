@@ -487,7 +487,20 @@ Details of each level as M2 sets them up:
     duplicate includes Blockly's re-rendering of `main`'s statement list,
     which keeps both over 100 ms until Blockly's render management is
     patched
-    ([10 §10.1](10-roadmap.md#101-milestones), M3).
+    ([10 §10.1](10-roadmap.md#101-milestones), after M3).
+  * Typing into an expression slot has one reported benchmark at 1,000
+    blocks (`webview.slot-typing-1000.max-task`, R13): a 40-character
+    expression typed one key at a time, with real key input, into the slot
+    of a *print* at the end of `main` (C++ panel folded, preview worker on
+    and debounced as it is); each keystroke's longest main-thread task, from
+    the key until no long task has run for 300 ms, is a sample, against
+    N12's 100 ms and not gated. Since the slot's block is drawn only when
+    typing pauses ([03 §3.4](03-block-language.md#34-expression-slots)), a
+    keystroke takes about 14–43 ms in the debug E2E build on Linux (medians
+    of 24–26 ms, from 750–800 ms before); one sample of a run, where a key
+    comes more than 700 ms after the one before it, takes in the pause's
+    drawing of the stack, about 0.6–1 s, which only the render patch
+    shortens.
   * M2 gates regressions. Absolute interaction budgets on small programs are
     reported in M2 and gated from M3 once the toolbox refreshes per section.
     Meeting N2–N4 and N12 ([01 §1.4](01-overview.md#14-goals)) at
