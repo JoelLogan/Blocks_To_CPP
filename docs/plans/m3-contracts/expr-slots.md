@@ -1198,8 +1198,8 @@ Agreed, 2026-12-21: the owner decided §11 as recommended.
   before the M3 pull request (R13g, below).
 * R13 is complete.
 * **R13g, `B2C-E0216` for typed names: done on 2026-12-27** (`e62cd2e`,
-  `dcd6e42`). The core is 1,806,732 bytes after wasm-opt -Oz (budget
-  1,950,000). As built:
+  `dcd6e42`). The core is 1,806,732 bytes after wasm-opt -Oz (1,796,867
+  before, +9,865; gzip -9 699,861; budget 1,950,000). As built:
   * **The rule** (06 §6.14.11, the lookup of §6.14.2): a local of the name
     hides every definition; else the enclosing user namespaces from the
     innermost out, then the global namespace with the nominated user
