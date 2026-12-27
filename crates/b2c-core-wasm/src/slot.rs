@@ -352,14 +352,15 @@ mod tests {
 
     #[test]
     fn quick_line_refuses_malformed_requests_without_repeating_them() {
-        let secret = "sym_\u{202e}x";
+        // An ID with a right-to-left override, which no refusal may repeat.
+        let hostile_id = "sym_\u{202e}x";
         for (text, needle) in [
             (
                 String::from(r#"{"tokens":[],"names":[],"draft":true}"#),
                 "not an object",
             ),
             (
-                format!(r#"{{"tokens":[{{"ref":"{secret}"}}],"names":["a"]}}"#),
+                format!(r#"{{"tokens":[{{"ref":"{hostile_id}"}}],"names":["a"]}}"#),
                 "tokens is not",
             ),
             (
@@ -377,25 +378,26 @@ mod tests {
                 other => panic!("{text}: {other:?}"),
             };
             assert!(message.contains(needle), "{text}: {message}");
-            assert!(!message.contains(secret), "{message}");
+            assert!(!message.contains(hostile_id), "{message}");
             assert!(message.starts_with(EXPECTED_LINE), "{message}");
         }
     }
 
     #[test]
     fn refuses_malformed_requests_without_repeating_them() {
-        let secret = "sym_\u{202e}x";
+        // An ID with a right-to-left override, which no refusal may repeat.
+        let hostile_id = "sym_\u{202e}x";
         for (text, needle) in [
             (String::from("[]"), "not an object"),
             (String::from(r#"{"tokens":[],"names":[],"x":1}"#), "not an object"),
             (String::from(r#"{"names":[]}"#), "tokens is not"),
             (String::from(r#"{"tokens":[]}"#), "names is not"),
             (
-                format!(r#"{{"tokens":[{{"ref":"{secret}"}}],"names":["a"]}}"#),
+                format!(r#"{{"tokens":[{{"ref":"{hostile_id}"}}],"names":["a"]}}"#),
                 "tokens is not",
             ),
             (
-                format!(r#"{{"tokens":[{{"{secret}":"x"}}],"names":[]}}"#),
+                format!(r#"{{"tokens":[{{"{hostile_id}":"x"}}],"names":[]}}"#),
                 "tokens is not",
             ),
             (
@@ -424,7 +426,7 @@ mod tests {
         ] {
             let message = refusal(&text);
             assert!(message.contains(needle), "{text}: {message}");
-            assert!(!message.contains(secret), "{message}");
+            assert!(!message.contains(hostile_id), "{message}");
             assert!(message.starts_with(EXPECTED), "{message}");
         }
     }
