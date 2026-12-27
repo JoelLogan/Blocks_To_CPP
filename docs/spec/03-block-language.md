@@ -147,53 +147,172 @@ program is the same without it.
 ## 3.4 Expression slots
 
 Every value and boolean input accepts either a block or **typed text**. Typed
-text is parsed by our own expression parser (Rust, also running as WASM in the
-editor). It is resolved against in-scope symbols and type-checked as you type.
-The slot shows the expression with syntax colouring. Errors underline the
-offending token, and the message appears in the slot tooltip and the Problems
-list.
+text is turned into tokens by a lexer in the editor and parsed by our own
+expression parser (Rust, also running as WASM in the editor). It is resolved
+against in-scope symbols and type-checked as you type. The slot shows the
+expression with syntax colouring. Errors underline the offending token, and
+the message appears in the slot tooltip and the Problems list.
 
 **Everything typed in a slot is real C++ syntax**, so users learn the actual
-language. A deliberately restricted subset is accepted:
+language. A deliberately restricted subset is accepted. In M3 it is:
 
 ```ebnf
-expr        = conditional ;
-conditional = logical_or [ "?" expr ":" conditional ] ;
+slot        = init ;
+init        = brace_list | expr ;
+brace_list  = "{" [ init { "," init } ] "}" ;   (* a whole slot, a call's argument, an item of a list *)
+expr        = logical_or [ "?" expr ":" expr ] ;
 logical_or  = logical_and { ( "||" | "or" ) logical_and } ;
 logical_and = bit_or { ( "&&" | "and" ) bit_or } ;
 bit_or      = bit_xor { "|" bit_xor } ;
 bit_xor     = bit_and { "^" bit_and } ;
 bit_and     = equality { "&" equality } ;
 equality    = relational { ( "==" | "!=" ) relational } ;
-relational  = shift { ( "<" | "<=" | ">" | ">=" ) shift } ;      (* "<=>" allowed in C++20 mode *)
+relational  = shift { ( "<" | "<=" | ">" | ">=" ) shift } ;
 shift       = additive { ( "<<" | ">>" ) additive } ;
 additive    = multiplicative { ( "+" | "-" ) multiplicative } ;
 multiplicative = unary { ( "*" | "/" | "%" ) unary } ;
-unary       = ( "!" | "not" | "-" | "+" | "~" | "*" | "&" ) unary | postfix ;
-postfix     = primary { call_args | "[" expr "]" | ( "." | "->" ) identifier } ;
-call_args   = "(" [ expr { "," expr } ] ")" ;
-primary     = literal | qualified_name [ template_args ] | "(" expr ")"
-            | cast_keyword "<" type ">" "(" expr ")" | brace_list | "this" | "nullptr" | "true" | "false" ;
-cast_keyword = "static_cast" | "const_cast" | "dynamic_cast" ;    (* reinterpret_cast: Raw C++ only *)
-brace_list  = "{" [ expr { "," expr } [ "," ] ] "}" ;              (* only where the expected type is known *)
-qualified_name = [ "::" ] identifier { "::" identifier } ;
+unary       = ( "!" | "not" | "-" | "+" | "~" ) unary | postfix ;
+postfix     = primary { "[" expr "]" | "." field | "." member call_args } ;
+primary     = literal | "true" | "false" | name [ call_args ] | library call_args
+            | "static_cast" "<" type ">" "(" expr ")" | "(" expr ")" ;
+call_args   = "(" [ init { "," init } ] ")" ;
 ```
 
+A `name` is one token, qualified or not (`total`, `geo::area`, `::count`,
+`Color::red`): the lexer folds `::` into the name, so a slot holds no `::`
+token (one in a file is `B2C-E0440`, *write the name as one*). A `library`
+function and a `member` are names of a closed table, the C++ names of the
+M3 blocks: the free functions `std::sqrt`, `cbrt`, `exp`, `log`, `log10`,
+`sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `abs`, `floor`, `ceil`,
+`round`, `pow`, `atan2`, `hypot`, `min`, `max`, `clamp`, `to_string`, `stoi`
+and `stod`, and the members `size`, `length`, `empty`, `at`, `front`, `top`,
+`contains` and `substr`. A cast's `type` is `int`, `double`, `char` or
+`bool`. Each form lowers to what the block that writes the same C++ lowers
+to, with that block's checks:
+
+* `| ^ & << >>` and `~` take whole numbers and characters (a `bool` or a
+  decimal is `B2C-E0302`); constant folding checks the shifts
+  ([06 §6.6](06-compiler-pipeline.md#66-stage--types-flow-checks-and-lints)),
+  and the printer parenthesises every operand of a bitwise operator that is
+  another operator, as `-Wparentheses` asks. They are offered in every
+  mode: a slot takes C++ as typed, and the gate hides only the advanced
+  blocks.
+* `v[i]` and `v.at(i)` on a list, deque or map are *item of*, unchecked and
+  checked; on text they are *letter of*, written `s.at(i)`, and a map's
+  `m[k]` is written `m.at(k)`, as *item of* writes it.
+* `p.x` on a struct value is *field of*; a field the struct does not have
+  is `B2C-E0444`.
+* `.size()` and `.length()` are *length of*, an `int` printed
+  `static_cast<int>(v.size())`; `.empty()` is *is empty*, `.front()` and
+  `.top()` *next of*, `.contains(x)` *contains* and `.substr(a, n)` *part
+  of*, each on the types its block takes (`s.empty()` on text and
+  `v.front()` on a list are refused, since no block writes them, and the
+  message names what to use). Any other member call is `B2C-E0445`.
+* The library functions are the math blocks, *as text* (`std::to_string`,
+  printed as *as text* prints it) and *text as number* (`std::stoi`,
+  `std::stod`).
+* `static_cast<T>(v)` is *convert*; another type is `B2C-E0301`.
+* A brace list is a *list of* where the expected type is a list, deque or
+  set; a slot that starts with `{` takes the type of its place as a
+  place-typed block does (`create`, `set`, `return`, calls and *add* give
+  it), and a brace list anywhere else is `B2C-E0440`.
+
+**Left to M4**, because the types or blocks they need come then, and
+explained in a slot with a message for each (`B2C-E0440`): `->`, unary `*`
+and `&`, `this` and `nullptr` (pointers and classes), `const_cast` and
+`dynamic_cast`, template arguments (`f<int>(x)`, `std::max<int>(a, b)`),
+`<=>` (C++20's three-way comparison, whose `std::strong_ordering` no block
+reads), and library names beyond the M3 blocks' (the `std` pack and the
+generic member block)
+([10 §10.1](10-roadmap.md#101-milestones), M4).
+
 **Deliberately not accepted** in slots, because each belongs in a statement
-block or in Raw C++:
+block or in Raw C++, and each explained by its own message (`B2C-E0440`):
 
 * Assignment, compound assignment, `++` / `--` (side effects belong to visible
-  statement blocks)
+  statement blocks; *`=` changes a variable, which an expression can't do*)
 * The comma operator, `new` / `delete`, lambdas (use the lambda block),
   `sizeof...`, `reinterpret_cast`, `goto` labels
 * Preprocessor tokens, `;`, `{ }` statement braces, attributes, comments
 
 **Name resolution is strict.** Every identifier must resolve to an in-scope
 symbol (a variable, parameter, function, type, enum value or member) or to a
-name declared by a loaded library pack. Unknown identifiers are errors, not
-pass-through text. Together with the fact that output is **re-printed from the
-parsed AST, never copied**, this means a slot cannot smuggle arbitrary code
-into the program. See [08 §8.4](08-security.md#84-code-injection-through-block-content).
+name of the closed library table above (library packs add theirs in M4).
+Unknown identifiers are errors, not pass-through text. Together with the
+fact that output is **re-printed from the parsed AST, never copied**, this
+means a slot cannot smuggle arbitrary code into the program. See
+[08 §8.4](08-security.md#84-code-injection-through-block-content).
+
+**The lexer** runs in the editor, synchronously on each keystroke, with the
+symbols in scope at the slot (the scope query,
+[06 §6.5](06-compiler-pipeline.md#65-stage--names-and-scopes)). It is no
+trust boundary: the parser and the lowering check every token whatever made
+it (a file, the clipboard, the lexer), as they check a file's. It reads at
+most 2,000 characters and 512 tokens; past either, the rest is one `text`
+token. Its rules:
+
+* **Names** follow the identifier rule (1 to 64 ASCII letters, digits and
+  `_`, starting with a letter;
+  [08 §8.4.1](08-security.md#841-identifiers)). A plain name becomes a
+  `ref` to the first symbol of that name the scope lists (the innermost
+  first, so an inner name hides an outer one); a qualified one by its
+  namespaces (`geo::area`, `::count`) or as an enumerator
+  (`Color::red`). With no symbol, a name of the library table becomes one
+  `kw` holding its qualified C++ spelling (`{"kw": "std::sqrt"}`), typed
+  unqualified only where unqualified standard names are visible (Textbook
+  style, or a *use namespace std* that reaches the slot), as C++'s lookup
+  finds them. After `.`, a name is a `ref` to the field of that name of the
+  struct the left operand has (worked out from the types of a chain of
+  names, fields, `[ ]` and calls), a `kw` of a library member
+  (`{"kw": "size"}`), or `text`. `and`, `or` and `not` are `op` tokens;
+  every other C++ keyword is a `kw`, so the parser accepts it (`true`,
+  `false`, `static_cast`, a cast's type) or explains it. Any other name is
+  a `text` token.
+* **Literals.** A number is read in the C++ pp-number shape (digits, `'`,
+  `.`, an exponent and its sign, `0x` or `0b`, a suffix) as one `num`,
+  which the parser checks. Text `"…"` and characters `'…'` take the
+  escapes `\n`, `\t`, `\\`, `\"` and `\'`, and the token holds the value,
+  unescaped. Another escape (`\r` and `\0` among them: a project's text
+  holds neither a carriage return nor NUL,
+  [05 §5.6](05-project-format.md#56-validation-limits)), a raw line
+  break or an unterminated literal makes the rest of the literal one `text`
+  token; so do raw strings, prefixes (`u8"`, `L'`) and user-defined
+  literals.
+* **Operators** are matched longest first among the operators and
+  punctuation of the grammar and of statements (`=`, `+=`, `++`, `;`, `{`,
+  …): a statement operator is an `op` token in a slot too, so the parser
+  explains it rather than the lexer.
+* **Not tokens.** Whitespace is not stored: the slot shows its tokens
+  spaced as the editor spaces them. `//` and `/*` start a `text` token to
+  the end (*comments can't go in a slot*). A bidi or format character
+  outside a literal is a `text` token, shown as its placeholder
+  ([04 §4.3](04-user-interface.md#43-code-panel-live-c)); NUL and the C0
+  controls but tab are refused at the input, as in every text field.
+
+**Typing.** Every slot that holds tokens opens the expression editor: a
+click or `Enter` on the slot, a printable key while the keyboard cursor is
+on it (but for the canvas's one-key shortcuts `M` and `T`), or *Type an
+expression…*, the first item of a variable or `true`/`false` slot's menu. A number,
+text or character slot keeps its look and opens the editor with its literal
+as the slot shows it (`5`, `"hi"`, `'a'`); a text or character slot opens
+with the characters inside its quotes selected, so typing `Hello` over
+`"hi"` gives `"Hello"`. The editor is a text input over a mirror that shows
+the same text coloured by token kind (numbers, text, variables, functions,
+types, fields, enum values, library names, operators, keywords, and
+unfinished text with a dotted underline; each colour at a contrast of
+4.5:1 or more in both themes, and never the only cue). Each keystroke lexes
+the text, asks the core's `slot_parse` whether it parses, recolours,
+underlines its problem at once and makes the tokens the slot's value, so
+the debounced preview and Problems follow the typing. The block itself is
+drawn again when typing pauses (700 ms) and when the editor closes: the
+slot's size, its block's badge and outline and the slot's marks from the
+analysis appear then, while the input grows with the text, since drawing a
+block draws every block above it in its stack
+([10 §10.1](10-roadmap.md#101-milestones): the render patch, after M3).
+`Enter`, `Tab` or a click elsewhere ends the edit as one undo step (none
+when the tokens did not change); `Escape` restores the tokens the edit
+began with. After an edit the slot shows the shadow its tokens would show
+in a file (below): `"hi"` typed into a number slot gives a text slot.
 
 **Storage.** A slot's content is stored as a flat **token list** in which
 symbol references are stored by *symbol ID*, not by name:
@@ -204,23 +323,34 @@ symbol references are stored by *symbol ID*, not by name:
 
 Renaming a variable therefore updates every expression that uses it. Invalid
 drafts are stored too (with a `"draft": true` flag), so in-progress text is
-never lost. The token list is flat, so parser recursion depth is bounded by
-expression depth (limit 64) and not by JSON nesting.
+never lost. A slot is a draft when it holds a `text` token or the core's
+parser refuses its tokens. The analysis parses a draft too and reports its
+first problem at its tokens, with that problem's code (`B2C-E0440`,
+`B2C-E0441` for a word that is not understood, …); only a draft that parses
+is `B2C-E0441` over the whole slot. The token list is flat, so parser
+recursion depth is bounded by expression depth (limit 64,
+`B2C-E0443`; more than 512 tokens is `B2C-E0442`) and not by JSON nesting.
 
 A token is an object with exactly one key. The kinds are `num`, `str`, `chr`,
 `ref`, `op`, `kw` and `text`; a new kind needs a new format version
-([05 §5.7](05-project-format.md#57-versioning-and-migration)). Values are
-checked when the slot is parsed, not when the file loads: an `op` or `kw`
-outside this section's grammar, or a `num` that is not an accepted literal,
-is a slot error (`E0310`, …), and the file still loads. In M2 the accepted
-forms are the operators `+ - * / % == != < <= > >= && || ! and or not ?:`,
-parentheses, `true` and `false`, and numbers written as decimal digits with
-an optional fraction and exponent (a whole number has no leading zero, except
-a lone `0`), or as `0x`/`0b` integers, with `'` separators. Suffixes and the
-other operators ([08 §8.4.4](08-security.md#844-numbers)) come with typing in
-slots (M3). A `num` may start with one `-` or `+`, which lowering applies as
-a unary operator; the literal itself (`NumLit`) never carries a sign. The
-file keeps numbers as typed; the generated C++ prints them in canonical form
+([05 §5.7](05-project-format.md#57-versioning-and-migration)), so library
+names and members are `kw` values, and the M3 forms added no kind and no
+format version. Values are checked when the slot is parsed, not when the
+file loads: an `op` or `kw` outside this section's grammar, or a `num` that
+is not an accepted literal, is a slot error (`E0310`, …), and the file still
+loads; a file with a bitwise operator opened by an M2 build reports
+`B2C-E0440` there. Numbers are decimal digits with an optional fraction and
+exponent (a whole number has no leading zero, except a lone `0`), or `0x`/`0b`
+integers, with `'` separators. The suffixes `u`, `l`, `ll` and `z` and their
+combinations (`ul`, `ull`, `uz`, in either case but not `lL`), and `f` on a
+decimal, are read and checked, then refused with `B2C-E0310` and a message
+that names the type C++ would give and what to write instead (*`5u` is an
+unsigned number (unsigned int), which Blocks2Cpp doesn't have yet: write
+5.*), because no M3 type is unsigned, `long`, `float` or `std::size_t`
+([08 §8.4.4](08-security.md#844-numbers)). A `num` may start with one `-` or
+`+`, which lowering applies as a unary operator; the literal itself
+(`NumLit`) never carries a sign. The file keeps numbers as typed; the
+generated C++ prints them in canonical form
 ([08 §8.4.4](08-security.md#844-numbers)).
 
 **Text with `+`.** `+` joins text with text or a character, in either
@@ -231,27 +361,50 @@ quoted texts cannot be added in C++. Text with a number is `B2C-E0303`: the
 *join* block puts text and numbers together
 ([§3.7.4](#374-text)).
 
-**Expand / collapse.** Right-click → *Expand into blocks* converts the parsed
-expression into nested operator/value blocks. *Collapse to text* does the
-reverse whenever the block subtree is expressible in slot syntax. This lets
-teachers show structure and lets experts type quickly.
+**Expand / collapse.** *Expand into blocks*, in the menu of the block a slot
+is in (a right click on the slot, or `Ctrl+Enter` on it from the keyboard,
+which acts on that slot), turns the slot's parsed expression into nested
+blocks: operators into *arithmetic*, *compare*, *and*/*or*, *not*, the
+conditional value and, for `+` of text, *join*; calls into *call*; the
+library calls and the forms above into the block that writes their C++;
+`Color::red` into *enum value*. Inside the tree a literal, a signed number
+and a variable stay the one-token slot of their input, so `a * (b + 1)`
+gives two blocks; a whole slot that is one of them becomes its block (`5`
+gives *number*). A part with no block (a bitwise operator, a sign on a
+non-literal, `static_cast<char>`) stays as tokens in its parent's input. It
+is offered on every slot that is not a draft, parses, and whose expression
+has a block. *Collapse to text*, in a value block's menu, does the reverse:
+the subtree becomes a slot of its parent's input, with only the
+parentheses precedence needs and `&&`, `||`, `!` for *and*, *or*, *not*. It
+is offered only when nothing would be lost: every block of the subtree has a
+slot form, no block in it has a comment, is disabled or collapsed, or has a
+⚙ setting other than its default, no slot in it is a draft, and expanding
+the tokens it would write gives the same expression back (so a *join* with a
+number, character or true/false part, arithmetic on text, *item of* on text
+or a set, *convert* to `char` or `bool`, and an *enum value*, which a slot
+refuses with `B2C-E0207`, stay blocks). Each is one undo step, keeps the
+keyboard cursor on the result and is announced (*Expanded into 4 blocks*,
+*Collapsed to text*). Either way the generated C++ and the diagnostics are
+the same, but for parentheses that changed nothing. This lets teachers show
+structure and lets experts type quickly.
 
-**In M2** there is no slot editor yet: typing into slots, *Expand* and
-*Collapse* arrive with Quick Insert in M3. Until then a value input that holds
-tokens (or nothing) shows an internal *shadow* block, which is never saved as
-a `{"block": …}` input:
+**Shadows.** A value input that holds tokens (or nothing) shows an internal
+*shadow* block, which is never saved as a `{"block": …}` input:
 
 * a single literal token (`num`, `str`, `chr`) is an editable literal;
 * a number typed with a leading `-` is stored as one `num` token;
-* a single reference (`ref`) is a dropdown of the symbols in scope that fit
-  the input;
-* any other token list is shown read-only, as text, and is kept unchanged;
+* a single reference (`ref`) is a menu of the symbols in scope that fit the
+  input, and `true` or `false` a menu of the two; both menus start with
+  *Type an expression…*;
+* any other token list, and every draft, is shown as its text, editable as
+  above;
 * an input that is absent from the file stays absent until the user edits it.
 
-A value the user edits is saved as a single-token `expr`. The start value an
-empty input gets (from the toolbox, on landing or when a field of its block
-changes) follows the type the input expects
-([04 §4.2](04-user-interface.md#42-toolbox)).
+The start value an empty input gets (from the toolbox, on landing or when a
+field of its block changes) follows the type the input expects
+([04 §4.2](04-user-interface.md#42-toolbox)). **In M2** there was no slot
+editor: a token list of more than one token was shown read-only, and a
+value the user edited was saved as a single-token `expr`.
 
 ## 3.5 Types
 
@@ -691,7 +844,7 @@ goes straight into a whole number, which C++ leaves undefined.
 | ------- | ----------- |
 | `"hello"` | `"hello"` (escaped per [08 §8.4.2](08-security.md#842-string-and-character-literals)) |
 | `character 'a'` | `'a'` (one ASCII character; use text for anything else) |
-| `join (a) (b) ⊕` | Idiomatic per part: `std::string(a) + b`, `+ std::to_string(n)` for whole numbers and `+ b2c::to_text(x)` for decimal numbers, which writes the number exactly as `print` would, `+ std::string(1, c)`; `std::format` when the *formatting style* setting is `format` and the toolchain supports it |
+| `join (a) (b) ⊕` | Idiomatic per part: `a + b`, with a first part that is not a `std::string` object (quoted text, a field, *as text*) made one only when C++ needs it, by the rule of `+` ([§3.4](#34-expression-slots)): `"Hi " + name` stays as it is, and `std::string("a") + "b"`, `std::string("Score: ") + std::to_string(score)` and a *join* of one part convert it; `+ std::to_string(n)` for whole numbers and `+ b2c::to_text(x)` for decimal numbers, which writes the number exactly as `print` would, `+ std::string(1, c)`; `std::format` when the *formatting style* setting is `format` and the toolchain supports it |
 | `format [{} scored {}] with (name) (score) ⊕` | `std::format("{} scored {}", name, score)` (C++20 with GCC 13+, wave W4). The pattern is a text field, as `std::format` needs it fixed when the program is built; each place is `{}` or `{:spec}` with `[[fill]align][width][.precision][letter]` (`{:.2f}`, `{:>5}`), `{{` and `}}` are braces of their own, and the places must be as many as the values (`B2C-E0306`) and fit them (`B2C-E0312`); the values are whole and decimal numbers, characters, true/false values and text (`B2C-E0314`). Under C++17 it is `b2c::format("{} scored {}", name, score)`, a `std::ostringstream` helper ([§3.9](#39-support-helpers)) that writes the same text, so the toolbox offers the block whatever the standard; a C++20 project needs a toolchain with `std::format` (GCC 13 or newer) |
 | `length of (s)` | `static_cast<int>(s.size())`; a character is `B2C-E0301` ("Use a text value here.") |
 | `letter (i) of (s)` | `s.at(static_cast<std::size_t>(i))`, a character; a literal position as written (`s.at(0)`) |
@@ -1256,7 +1409,9 @@ and `Stopwatch` comes with the stopwatch in M4.
   `Contains Raw C++ (n)` indicator, and the Restricted Mode dialog lists the
   raw blocks for review ([08 §8.3](08-security.md#83-workspace-trust-and-restricted-mode)).
 * Quick Insert offers *Insert as Raw C++* when typed text cannot be parsed as a
-  supported statement. It is never done silently.
+  supported statement. It is never done silently. It comes with these
+  blocks in M4: until then Quick Insert explains a line it cannot read and
+  shows no such entry ([§3.14](#314-quick-insert-type-to-block)).
 
 ## 3.11 The catalog and library packs
 
@@ -1821,40 +1976,63 @@ popup at the keyboard cursor (or at the mouse position). It offers:
 
    | Typed | Inserted block |
    | ------- | ---------------- |
-   | `int x = 5` | `create [int] [x] = (5)` |
-   | `x = y + 1` / `x += 2` / `x++` | `set` / `change` / `change by 1` |
-   | `print "hi", x` or `cout << "hi" << x` | `print ("hi") (x)` |
+   | `int x = 5`, `const std::vector<int> v`, `auto x = y + 1` | `create [int] [x] = (5)`, with any type the picker has; `const` ticks *constant* |
+   | `x = y + 1` / `p.x = 3` / `v[i] = 3` | `set` / `set field` / `set item` (*checked* for `v.at(i) = 3`) |
+   | `x += 2` (and `-=`, `*=`, `/=`, `%=`; `&=`, `\|=`, `^=`, `<<=`, `>>=` with *Show advanced blocks*) / `x++`, `++x`, `x--`, `--x` | `change` with its operation / `change by 1`; `s += "!"` on text is *add to the end* |
+   | `print "hi", x` or `cout << "hi" << x << endl` | `print ("hi") (x)`; `endl` or a final `"\n"` ticks *new line*, `cerr` prints to the error stream |
    | `if x > 3` / `while running` / `repeat 10` | C-block with the condition filled in, cursor inside |
-   | `for i = 0 to 10` / `for (int i = 0; i < n; ++i)` | `for [i] from (0) to (10)` |
-   | `for (auto& p : players)` / `for p in players` | `for each [p] in (players) [editable]` |
+   | `for i = 0 to 10` / `for (int i = 0; i < n; ++i)` | `for [i] from (0) to (10)`; `<=` is *through*, `i >= 0; --i` *down to*, `i += k` the step |
+   | `for (auto& p : players)` / `for p in players` | `for each [p] in (players)`, *editable* for `auto&`, *read-only* for `const auto&` and `for … in`, *copy* for `auto`; `auto& [k, v]` over a map is *for each key … value …* |
    | `return x` / `break` / `continue` | corresponding block |
-   | `greet("Ada", 3)` / `v.push_back(3)` | call / member-call block |
+   | `greet("Ada", 3)` / `v.push_back(3)` | call / the collection block that writes it (*add*, *remove … from*, *remove next from*, *clear*, *remove item at* for `v.erase(v.begin() + i)`, *sort* for `std::ranges::sort(v)` or `std::sort(v.begin(), v.end())`) |
 
+   A trailing `;`, a final `{` and parentheses around a condition are
+   accepted, and so are the block's own words (`for i from 0 to 10`,
+   `through`, `down to`, `step k`, `for each x in list`, `repeat 3 times`).
 3. If parsing fails, the popup explains why and offers *Insert as Raw C++*
    (explicit, never automatic).
 
 Quick Insert uses the same Rust parser as expression slots, so its behaviour
 and error messages match exactly.
 
-**In M3** (wave W4) `Ctrl+Space` on the canvas, or *Insert a block…* in the
-canvas's menu, opens Quick Insert at the keyboard cursor's block or the
-selection, else at the top left of the view; typing on the canvas does not
-open it, since `M` and `T` are the keyboard's move and toolbox keys
+**In M3** (wave W4, and R13 for the statements) `Ctrl+Space` on the canvas,
+or *Insert a block…* in the canvas's menu, opens Quick Insert at the
+keyboard cursor's block or the selection, else at the top left of the
+view; typing on the canvas does not open it, since `M` and `T` are the
+keyboard's move and toolbox keys
 ([04 §4.7](04-user-interface.md#47-command-palette-and-keyboard)). It lists
 up to 12 blocks, found as toolbox search finds them (the mode's gating
-included), and reads a fixed set of one-liners in the editor: a
-declaration of `int`, `double`, `bool`, `char`, `string` or `auto` with an
-optional start value, `x = …`, `x += …` (and `-=`, `*=`, `/=`, `%=`), `x++`
-and `x--`, `print …` and `cout << …`, `repeat …`, `while …`, `if …`,
-`return [x]`, `break` and `continue`. A value becomes the tokens of an
-expression slot (numbers, quoted text and characters, `true` and `false`,
-operators and the names of the variables in scope at the insertion point),
-which the analysis reads as it reads any slot; a name that is no such
-variable gives no block, and a line that is none of these falls back to
-the search results with a note that Quick Insert reads simple lines only
-for now. The block goes where the keyboard cursor is when it fits there,
-else after the selected statement (or into the selected block's first
-empty value input it fits), else loose near the top left of the view; it
-is settled as a block dragged from the toolbox is, in one undo step, then
-selected and announced. Loops with a counter, *for each*, calls and
-*Insert as Raw C++* come with the core's parser.
+included). The typed line is read by the core's `quick_line` over the
+slots' lexer ([§3.4](#34-expression-slots)): every row of the table above.
+The block's fields come from the answer, its slots from the line's tokens
+(each stored as a slot, as typed), and nothing typed is kept as code. A new
+name (`int total = 5`) follows the analyser's rule for declared names
+(`B2C-E0220`); a type's library names (`vector`, `string`) and a sort's are
+read unqualified only where `std` is visible, as in a slot, else the
+message says to write `std::vector` or use the namespace. A counting loop's
+counter is an `int` named the same in all three parts; a for-each loop
+names its item with `auto`, since the block has no type. The editor then
+checks what the core cannot know: that each name is the right kind of
+symbol (*`area` is a function, not a variable.*), that the mode offers the
+block, its option and its type (*change*'s bitwise forms need *Show
+advanced blocks*), and that a count is within the block's (*print* takes
+32 items); the symbols of a line include what the selected block declares,
+since the new block goes after it. A line that looks like a statement (an
+operator of one, or a statement's word followed by more) and gives no
+block is explained above the results, with the slots' messages and codes
+(`B2C-E0440` for a statement of another shape, `B2C-E0441` for an unknown
+name, `B2C-E0445` for a member call no block makes: *No block calls
+`v.reserve`; the generic member block comes with library packs*), its part
+underlined in the typed text and the message as the box's description for
+screen readers; the search results stay, so `Enter` on one inserts it. A
+search such as `print` or `sqrt` shows only results. The block goes where
+the keyboard cursor is when it fits there, else after the selected
+statement (or into the selected block's first empty value input it fits),
+else loose near the top left of the view; it is settled as a block dragged
+from the toolbox is, in one undo step, then selected and announced, and
+after an *if* or a loop the keyboard cursor is in its body. *Insert as Raw
+C++* comes with Raw C++ blocks in M4
+([§3.10](#310-raw-c-blocks), [10 §10.1](10-roadmap.md#101-milestones)):
+until then the popup shows no such entry, since an entry point that leads
+nowhere is not offered
+([04 §4.13](04-user-interface.md#413-what-the-m2-editor-includes)).
