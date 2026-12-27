@@ -384,6 +384,8 @@ describe('ScopeIndex.parse', () => {
     ['another document', { ...good, contentHash: 'bb' }],
     ['a parent not smaller than its node', { ...good, trail: [0, 0, 0] }],
     ['a name out of range', { ...good, trail: [-1, 1, 0] }],
+    ['a name that is not a text', { ...good, names: [1] }],
+    ['a list of names that is not one', { ...good, names: 'x' }],
     ['a symbol out of range', { ...good, trail: [-1, 0, 1] }],
     ['a trail cut short', { ...good, trail: [-1, 0] }],
     ['a parked point out of range', { ...good, parked: [1] }],

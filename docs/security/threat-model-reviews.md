@@ -19,6 +19,430 @@ Each entry gives:
 - **Accepted residuals:** the risks that stay, and why they are accepted.
 - **Open items:** what the next review must look at.
 
+## M3: language breadth I
+
+- **Date:** 2026-12-27.
+- **Commit:** `87bda98` on branch `ccr-01f82d9b-v70u20`, after the R14
+  work of the M3 close-out; the review is the plan's item W6b. Its two
+  fixes are `3568237` and `06e26ec`.
+- **Previous review:** M2, at `d4dfafb` (merged into `main` at `22c2532`).
+  This review reads the 760 commits since `d4dfafb`.
+
+### Scope
+
+New or changed in M3, and therefore reviewed:
+
+- the preview worker (ADR-0016): its entry, protocol, host and client
+  (`packages/b2c-core-wasm/src/worker/`, `apps/desktop/src/editor/preview/`),
+  its policy `WORKER_CSP` and where the backend adds it
+  (`src-tauri/src/window.rs`), the build test of its bundle
+  (`apps/desktop/vite/worker.test.ts`), the Trusted Types policy
+  `b2c-core-worker`, and the scope index the page reads from it
+  (`packages/b2c-core-wasm/src/scopeIndex.ts`);
+- the core's exports and their argument readers
+  (`crates/b2c-core-wasm/src/`): `slot_parse`, `quick_line`, the clipboard
+  arguments of `args.rs` (block IDs, paste target, seed, what the editor
+  already holds), the readers of `json.rs` and the scope index;
+- expression slots: the editor's lexer and slot editor
+  (`packages/blockly-ext/src/slots/`, `src/shadows/`), the slot parser,
+  Quick Insert lines and their messages (`crates/b2c-lang/src/parser.rs`,
+  `line.rs`, `slot_messages.rs`), their lowering, and code generation's
+  printer, for any path from typed text to the C++;
+- modules, *use header*, *use module* and *use namespace*: generated file
+  names and `#include`s, and the names a `using namespace` writes short;
+- the three new IPC commands, `project_export_dialog`, `run_close_input`
+  and `run_input_file`, and the new parts of `settings_update`
+  (`run.externalTerminal`, `appearance`, `editor`);
+- export as a C++ project (`crates/b2c-build/src/export.rs`): the folder,
+  the manifest read back from it, and what reaches `CMakeLists.txt` and the
+  `Makefile`;
+- running in a terminal window of its own
+  (`crates/b2c-build/src/run/external.rs`), and a program's input from a
+  file or closed (`crates/b2c-process/src/pty/`);
+- the build of several modules (one object per unit, then a link);
+- copy and paste, whose arguments now carry the editor's preview and scope
+  answers;
+- the dependencies added or updated since M2.
+
+Checks run for this review, at `87bda98` unless another commit is named:
+
+| Check | Result |
+| --- | --- |
+| `pnpm install --frozen-lockfile` | ok |
+| `cargo test -p b2c-ipc --features ts` (the decoder, the schemas, and the generated allowlist, samples and TypeScript types against the command table) | 75 tests pass |
+| `pnpm --filter @blocks2cpp/desktop run test:isolation` (the isolation hook) | 35 tests pass |
+| `cargo test -p blocks2cpp-desktop --test consistency` (the handler list, the capability, the permissions, the allowlist, the CSP and `WORKER_CSP` against 08 §8.8) | 13 tests pass |
+| `cargo test -p b2c-core-wasm` (the exports on hostile input, the clipboard, the scope index, the round trips) | 170 tests pass |
+| `vitest run` in `packages/b2c-core-wasm` (the protocol, the host and client, the scope index against the core for every example and security project), with TM-M3-1's fix and the core built with `pnpm wasm:build` | 401 tests pass |
+| `vitest run` of `apps/desktop`'s `src/editor/preview`, `src/lib/trustedTypes` and `vite/worker.test.ts` (the worker's real build: one entry, no bytes, no Tauri code, no IPC address or `eval`, the probe only in end-to-end builds) | 70 tests pass |
+| `cargo deny --locked check licenses bans sources` (cargo-deny 0.20.2) | `bans ok, licenses ok, sources ok`; duplicate versions only warn |
+| `cargo deny --locked check advisories` | `advisories ok` |
+| `pnpm audit` | 2 moderate advisories, both recorded exceptions (`auditConfig.ignoreGhsas`); nothing new |
+| `pnpm licenses list --json -r` (all 487 npm packages, development ones included) | the licences of M2's list; see below |
+| `cargo +nightly fuzz run <target> -- -max_total_time=60` for `slot_parse` and `quick_line` (with the seeds of `fuzz/seeds/`), `clipboard` and `frontend` | 1,127,774, 671,623, 3,101,331 and 1,961,790 runs; no crash, no failed assertion |
+| Seven crafted expression slots, put into `injection-operator-token.b2c` in place of its slot, through `b2c check` and `b2c generate` | see *Expression slots*; no payload reaches a generated file |
+| Nightly run 51230023694 at `ec63248` (2026-12-23, dispatched): E2E security on `ubuntu-24.04` and `windows-2025` | both green, 32 tests in 8 files each, case 8 (the worker) on Windows for the first time; the Trusted Types table below |
+| The same run: 12 fuzz targets, 30 min each | all green; `quick_line` was added after `ec63248` (`008ae44`) and has had only CI's smoke runs and this review's minute |
+| Weekly run 50811386952 at `22c2532` on `main` (2026-12-21): `cargo-geiger` | green, and no crate is reported as failed; the reports themselves are in the job summary only (TM-M3-2) |
+
+### Threats
+
+Status of each threat of §8.12 in M3, as in the M2 entry.
+
+| ID | Threat | M3 | Evidence and notes |
+| --- | --- | --- | --- |
+| T1 | Code runs on project open | Met | Unchanged since M2: opening never builds or runs. The preview worker analyses and generates in the page, which runs nothing. E2E case 1 (both systems) opens every file of `tests/security/projects`, now 110, and sees no compiler start. |
+| T2 | Code runs at compile time | Met | `build_start` and `run_start` refuse a restricted project (E2E case 2). M3 has no Raw C++ block. Defines reach a build as one argument each and an export as a CMake bracket argument or one quoted `Makefile` word, with `#`, `;` and `$` refused there (`B2C-T1019`). Export runs nothing and is allowed in Restricted Mode (see *Export*). The *created here* handle is still open for M4 (R-3). |
+| T3 | Injection through block text | Met | Expression slots reach the C++ only through the parsed tree: numbers through `NumLit`, text and characters through `StrLit` and `CharLit`, references as symbol IDs, operators, library functions and cast types from closed tables (see *Expression slots*). File stems are `FileStem`s; headers come from the header table; a namespace is the standard table's or a declared one's. |
+| T4 | Hidden code | Met | Encoders unchanged; the slot editor shows the characters a project file refuses as placeholders, and a slot's tokens are shown with invisible characters made visible (`tokenDisplay`). Diagnostics that quote a token show its control and invisible characters as `<U+…>` (`messages::shown`). |
+| T5 | Parser denial of service | Met, with a residual | Every new export bounds its argument before parsing it (`MAX_SLOT_REQUEST_BYTES`, 256 KiB; the clipboard arguments as in M2); the slot parser stops at depth 64 and 512 tokens; the export manifest is read at most 256 KiB and 1,024 entries. The worker's replies are checked field by field before use. Residual R-1 as in M2. |
+| T6 | Prototype pollution | Met | The worker's entry freezes `Object.prototype` before anything else runs (a build test checks the bundle starts with it); the protocol accepts only plain objects with exactly their keys; the core's readers refuse repeated and unknown keys. |
+| T7 | XSS in the webview | Met, with a residual | Text-only rendering, the CSP, ESLint bans (no new sink in `blockly-ext` or the app), E2E case 5. The worker has no DOM. Trusted Types still in trial (see below). Residual: webview engine bugs. |
+| T8 | IPC abuse after XSS | Met, with residuals | See *IPC commands*. The worker has no IPC: its own policy refuses every request, and it has neither the invoke key nor the isolation frame (E2E case 8 on both systems). Residuals R-1 to R-3 as in M2. |
+| T9 | Path traversal and overwriting | Met | No command takes a path. Module file names are `FileStem`s; export writes only into a folder named from the project name under a folder picked in a native dialog, never through a link, and replaces only the files its manifest lists, with names checked again (see *Export*). The input file is chosen in a native dialog and must be a regular file. |
+| T10 | Binary planting | Met, with the residual of §8.12 | Unchanged since M2. The terminals of *run in a terminal window* are looked for only in `/usr/bin` and `/bin`, never through `PATH`. |
+| T11 | Environment tampering | Met | The compiler's environment is unchanged. A program in a terminal window of its own runs with the run environment, except under `gnome-terminal` (see TM-M3-3). |
+| T12 | Runaway compiler or program | Met, with residuals | Several modules build one unit per invocation under the same limits. A program in a terminal window runs in its cgroup scope (Linux; no terminal without one) or its Job Object (Windows), except under `gnome-terminal` (TM-M3-3, R-10). Residual R-7 as in M2. |
+| T13 | Malicious library pack | Not in M3 | Packs arrive in M4. |
+| T14 | Debugger script execution | Not in M3 | The debugger arrives in M5. |
+| T15 | Dependency compromise | Met, with a residual | As in M2; no new direct dependency (see *Dependencies*). Residual R-9; npm licences still have no gate (TM-M2-6). |
+| T16 | CI or release compromise | Met for CI; releases not in M3 | As in M2. |
+| T17 | Malicious update | Not in M3 | The updater arrives in M6. |
+
+### The preview worker
+
+The page starts the worker from `workers/core.worker-<hash>.js`, a module
+script from the app's origin, through the Trusted Types policy
+`b2c-core-worker`, whose `createScriptURL` accepts only that URL; script in
+the page cannot start a `blob:` or `data:` worker (E2E case 8). The backend
+adds `WORKER_CSP` (`default-src 'none'; script-src 'self'
+'wasm-unsafe-eval'; worker-src 'none'`) to every JavaScript response of the
+app's origin under `/workers/` (`add_worker_csp`, with unit tests for the
+other platform's origin, other hosts, ports and schemes, other folders and
+other content types); the consistency test compares it with 08 §8.8.
+
+- **No IPC.** The worker's bundle has no `@tauri-apps` code, no `__TAURI`
+  name, no IPC address and no `eval` outside end-to-end builds, and does
+  not hold the embedded WebAssembly bytes (`vite/worker.test.ts`, a real
+  build; CI runs it with `B2C_REQUIRE_WASM`). It gets the compiled
+  `WebAssembly.Module` from the page. In the nightly at `ec63248` the probe
+  read, on Windows, `{"eval":"blocked","request":"blocked","directives":
+  ["connect-src","script-src"]}`, and on Linux
+  `{"eval":"blocked","request":"failed","directives":[]}` (WebKitGTK raises
+  no violation event in a worker, as 08 §8.8 says), while the page's own
+  request to the endpoint, the control, was answered on both.
+- **The protocol** (`protocol.ts`): every message carries version 1 and
+  exactly its keys; a structured clone with any other prototype, a missing,
+  extra or mistyped field, an ID that is not a positive safe integer, a
+  negative or non-finite time, a message over 512 characters or a probe
+  with an unknown directive is refused. The host ignores and logs what it
+  refuses, without its text; the client replaces a worker that sends one.
+  Requests are handled one at a time, and a trap replaces the worker's
+  instance from the module it holds.
+- **The scope index** is read by `ScopeIndex.parse` against the preview it
+  came with (its content hash), with every index checked against the
+  length of what it points into; an index that fails leaves the editor
+  without a scope answer for that preview (`NO_SCOPE`) and is logged
+  without project text. One field, the list of names,
+  was checked by length only (TM-M3-1, fixed).
+- **What the worker can reach**: the document the page sends and the
+  core's answer; it runs no project code. A document that breaks the core
+  traps the worker's instance, which is replaced; the backend parses again
+  whatever is saved or built.
+
+### Expression slots
+
+A slot is stored as tokens (05 §5.4): `num`, `str`, `chr`, `op`, `kw`,
+`text` (a draft's, only with `draft: true`) and `ref` (a symbol ID). The
+editor's lexer replaces with placeholders the characters a project file
+refuses (NUL, C0 controls but tab and newline, bidi controls, lone
+surrogates). The backend trusts none of it: the parser refuses any `op`
+outside the grammar, any `kw` but `true`, `false`, `static_cast` and the
+library's closed table, any `text` token, and any draft; lowering turns a
+number's text into a `NumLit` (or refuses it), a string's or character's
+value into a `StrLit` or `CharLit`, a reference into its symbol, and a
+cast's type into one of four types. The printer writes only `&'static`
+generator text (`Printer::fixed`, whose `std::` shortening under a
+`using namespace` works on that text alone), identifiers, file stems and
+the encoded literals; no token text is written. `quick_line` and
+`slot_parse` only answer the editor: the blocks a Quick Insert line becomes
+are ordinary blocks, checked again on save and build.
+
+The same seven payloads were put into one slot of a `print` block and
+given to `b2c check` and `b2c generate`: a `num` token
+`1;std::system("id");//` (`B2C-E0310`), a `kw` token `system` and one
+`asm("nop")` (`B2C-E0440`), a `text` token without a draft, a `chr` token
+`'); std::system("id"); //` and `op` `;` between two numbers (each an
+error), and a `str` token `"); std::system("id"); //`, which is accepted and
+printed as `"\"); std::system(\"id\"); //"`. Every case with an error
+generated nothing. The suite already holds `injection-operator-token.b2c`;
+the frontend fuzz target checks that every generated file has a plain name
+and no raw control, bidi or invisible character, and runs the slot parser
+on every slot.
+
+### Modules and `use` blocks
+
+Each module's files are named by `FileStem` (`[a-z][a-z0-9_-]{0,63}`, not
+a Windows device name, not starting with `b2c`), or `module<N>` for a name
+that is refused, taken or kept; the suite's module-name files (traversal,
+absolute, device names, case clashes, tag characters, the most modules)
+are unchanged and pass. *use header* holds a value of the header table;
+*use module* names a module of the program, whose header the layout
+includes once; *use namespace* names a standard namespace from its table
+or a declared namespace, so no text of the project reaches an `#include`
+or a `using namespace` directive.
+
+### IPC commands
+
+39 commands (36 in M2): 27 take a `request`, `app_subscribe` a channel,
+and the 11 of R-2 none; all three new commands take a request.
+
+- `project_export_dialog` takes a document and the handle, and returns
+  whether it was cancelled, the folder's name (never its path) with hidden
+  characters made visible, and a file count. The folder comes from a native
+  dialog that starts in the project's folder; the replace question is a
+  native dialog.
+- `run_close_input` takes a run ID and ends the program's input (a pipe is
+  closed; a terminal gets its end-of-file character).
+- `run_input_file` takes the handle and `get`, `choose` (a native dialog)
+  or `clear`, and returns the file's name only, cut to 100 characters with
+  hidden characters made visible; the path stays in the backend until the
+  app ends. `run_start` opens it read-only and refuses anything but a
+  regular file (on Linux non-blocking, checked with `fstat` first), so a
+  FIFO or device cannot hang or feed a run.
+- `settings_update` gains booleans and closed enums only
+  (`run.externalTerminal`, `appearance.theme`, `editor.blockLabels`,
+  `editor.showAdvanced`), checked in the hook, the schema and the store.
+
+Each passed the generated-file checks above. Script that took over the
+webview can, as before, only do what the editor can: it can open the two
+new native dialogs (one at a time) and switch programs to a terminal
+window, which it gains nothing from.
+
+### Export
+
+`b2c_build::export` writes `src/`, `CMakeLists.txt`, `Makefile`,
+`README.md` and `.b2c-export.json` into `<picked folder>/<name>`, where
+`<name>` is the project name in lower-case ASCII letters, digits and `-`
+(else the program's name, itself a checked stem). The picked folder is
+canonicalised. A new folder must be missing or empty; a folder with other
+files, a link, or another project's export is refused before any question.
+The manifest read back is untrusted (the folder may have been copied):
+at most 256 KiB and 1,024 entries, each path one of the three build files
+or `src/<plain name>` (letters, digits, `_`, `-`, `.`, not starting with a
+dot), unique ignoring case, hashes of 64 hex digits; a listed file is
+replaced or removed only if it is a regular file whose content still has
+the recorded hash, and no folder it writes into is a link. Each file is
+written through a temporary file and a rename.
+
+What a project controls in the build files: the program name (a checked
+stem), the standard and GNU-extension choice (enums), the configurations'
+switches (enums and booleans, mapped to the app's own flag lists) and the
+defines: a name is an identifier and a text value is first encoded as a
+C++ string (`StrLit`), so it has no raw newline or control character;
+`#`, `;` and `$` are refused for an export (`B2C-T1019`); CMake gets the
+define as a bracket argument and `make` as one single-quoted word with `$`
+doubled and `#` escaped. Machine-only flags never reach an export.
+
+Export is allowed in Restricted Mode: it writes files and runs nothing,
+and what it writes is the generator's own text. Whoever then runs `make`
+or `cmake` on it runs a restricted project's code outside the app's trust
+gate, as they would compile any C++ they were given. With Raw C++ and
+libraries (M4), an export will carry project text that the app does not
+encode; this is an open item.
+
+### Running in a terminal window, and the input file
+
+On Linux the terminal is the first of a fixed list found in `/usr/bin` or
+`/bin`, never through `PATH`; `x-terminal-emulator` is used only when it
+leads to a terminal that keeps its window in its own process. It runs
+`/bin/sh -c <constant script> blocks2cpp-run <folder> <status file>
+<program> <args…>`: the folder, the status file, the program and the
+project's arguments are positional parameters, never part of the script,
+and every listed terminal takes the words after its command option as the
+command's argv (a unit test passes `$(rm -rf ~)` through unchanged). The
+status file is in a new owner-only folder and is read as a number. Without
+a cgroup scope no terminal is used. On Windows the program is created with
+`CREATE_NEW_CONSOLE` directly (no `cmd.exe`), suspended, put in its Job
+Object and resumed. No new `unsafe` code was added since M2 (the
+`b2c-process` sites of the M2 table are the ones there are).
+
+`gnome-terminal`, used last, hands its window to `gnome-terminal-server`,
+so the program runs outside the run's scope and the run's environment;
+Stop then ends only the waiting client (TM-M3-3).
+
+### Trusted Types trial
+
+The E2E security jobs of nightly run 51230023694 at `ec63248` printed the
+table for the security specs (the M2 open item). On both systems all 13
+tests had the report-only policy active, and 12 saw **no violation**. The
+worker test saw 9, of `require-trusted-types-for` and `worker-src`: these
+are its own attacks (script in the page starting `blob:` and `data:`
+workers with plain strings), which the policies must refuse, so they are
+expected and are not app code. The M6 criterion should count violations of
+the app's own code only. The Windows table, as the job printed it (the
+Linux one is the same, row for row):
+
+| Test | Platform | Violations | Directives | Report-only policy active |
+| --- | --- | ---: | --- | --- |
+| runs no script and shows the text literally in every view | win32 | 0 | — | yes |
+| returns the project to Restricted Mode when a define changes in the file | win32 | 0 | — | yes |
+| returns the project to Restricted Mode when trust.json is edited outside the app | win32 | 0 | — | yes |
+| shows Restricted Mode again after Reload when a define changed outside the open project | win32 | 0 | — | yes |
+| refuses blob: and data: workers, and the preview worker runs under its own policy | win32 | 9 | require-trusted-types-for, worker-src | yes |
+| opens every file only in Restricted Mode, or not at all, and never starts a compiler | win32 | 0 | — | yes |
+| shows a rejected file as not opened and an accepted one in Restricted Mode, and F5 builds nothing | win32 | 0 | — | yes |
+| refuses build_start and run_start with restricted when called through the internal invoke | win32 | 0 | — | yes |
+| drops commands that are not on the allowlist before the backend sees them (3) | win32 | 0 | — | yes |
+| drops malformed messages of every command at the isolation hook (4) | win32 | 0 | — | yes |
+| refuses oversized payloads, out-of-range sizes and forged IDs at the hook or in the backend (4) | win32 | 0 | — | yes |
+| refuses messages sent around the isolation frame (3, 4) | win32 | 0 | — | yes |
+| keeps the window on the app and opens no other window | win32 | 0 | — | yes |
+
+### `unsafe` code and the weekly report
+
+No `unsafe` block was added since M2 (`git diff d4dfafb` of
+`crates/b2c-process` adds none; `b2c-core-wasm` still has only the glue
+`#[wasm_bindgen]` generates). The weekly `cargo-geiger` job at `22c2532`
+(run 50811386952) passed with a report for every crate, the first since
+TM-M2-3's fix on `main`; the counts are in its job summary only, which
+this review cannot read (TM-M3-2).
+
+### Dependencies
+
+No direct dependency was added since M2, in either ecosystem; versions
+moved (among them `tauri` 2.12.5, `tauri-plugin-dialog` 2.8.3, `rfd` 0.16.1
+for the plugin and 0.17.2 for the Windows trust dialog, `criterion` 0.8.2,
+`proptest` 1.12.0, `rand` 0.10; `happy-dom` 21 and `pixelmatch` 8 for
+tests). The lockfile went from 522 to 529 crates; the new transitive ones
+(`alloca`, `borsh`, `borsh-derive`, `cfg_aliases`, `chacha20`,
+`core_detect`, `page_size`, `static_vcruntime`) pass cargo-deny's
+allowlist. `rfd` 0.17.2 has the printf call of TM-M2-9 only in its GTK
+backend, which is not built for Windows; the Linux plugin's `rfd` is still
+pinned to 0.16.1 by the test of TM-M2-9. `serde_json`'s `unbounded_depth`
+is a feature of `b2c-core-wasm`'s and the fuzz crate's development
+dependencies only (and of `cargo_metadata` in Tauri's build tools), so
+neither the WebAssembly core nor the app's backend gets it. Across the 487
+npm packages, `pnpm licenses list` finds the licences of M2's list (MIT
+422, Apache-2.0 21, ISC 13, BSD-2-Clause 9, BSD-3-Clause 7, MPL-2.0 4, and
+the same single ones); the production set is MIT, Apache-2.0,
+`Apache-2.0 OR MIT`, BSD, ISC, MIT-0 and 0BSD.
+
+### Files and paths a program may touch (M3-D3)
+
+Decided by the owner (next-steps §3.3): a program may touch any path its
+blocks name, as the user who runs it; the editor offers relative paths
+under the project folder. This is 08 §8.14's first residual (a trusted
+program is fully privileged), unchanged: the blocks only read and write
+the file a block names, and none deletes, lists or creates folders until
+M4's filesystem pack and its threat review (07 §7.6.2).
+
+### Findings
+
+**TM-M3-1 (informational): the scope index's names were checked by count
+only.** Fixed in this review (`3568237`).
+
+- *What:* `ScopeIndex.parse` checked every index of the worker's scope
+  index against the list it points into, but read the list of names only
+  for its length. A name that is not a text made the parse fail with a
+  `TypeError` instead of the documented protocol error.
+- *Effect:* none beyond the error's kind: `scopeOf` catches any error, logs
+  it without project text and leaves the preview without a scope answer,
+  as for any unreadable index, and only a worker the page started can send
+  one.
+- *Fix:* `parse` refuses a list of names that holds anything but texts
+  (`a name is not a text`); two cases in
+  `packages/b2c-core-wasm/test/scopeIndex.test.ts` (it failed before the
+  fix).
+
+**TM-M3-2 (low): the weekly `cargo-geiger` reports are not kept anywhere
+durable.** Fixed in this review (`06e26ec`); the first weekly run with the
+fix is still to come.
+
+- *What:* TM-M2-3 made the job keep a report for every crate, but only in
+  the job summary, which expires with the run and cannot be read through
+  the API, the same gap TM-M2-4 closed for the Trusted Types tables. This
+  review can confirm that every crate was reported at `22c2532`, not what
+  the counts were.
+- *Fix:* the job uploads the reports as the artifact `geiger-reports`,
+  kept for 90 days, whether or not cargo-geiger failed for a crate.
+
+**TM-M3-3 (low): under `gnome-terminal` a program runs outside the app's
+containment, and the specification does not say so.** Open; for the
+coordinator and the owner.
+
+- *What:* decision W3-D9 (w3-export-run.md) uses `gnome-terminal --wait`
+  last, and `external.rs` documents that it hands the window to
+  `gnome-terminal-server`, so the program is neither in the run's cgroup
+  scope nor started with the run's environment. 07 §7.6.2 says instead that
+  "the terminal is in the run's cgroup scope, so Stop ends it and the
+  program", and 08 §8.14's list of residuals has no item for it.
+- *Scenario:* on a GNOME desktop with no other listed terminal, a student
+  turns on *Run in a terminal window* and runs a program that loops; *Stop*
+  ends the waiting `gnome-terminal` client and the console reports the run
+  ended, while the program keeps running in its window, outside the
+  scope's limits, until the window is closed. Only trusted
+  projects run, and the setting is the user's own.
+- *Proposed:* say it in 07 §7.6.2 and add it to 08 §8.14 item 3, or show
+  in the run status that the containment is the terminal's; accepted here
+  as R-10 until then.
+
+No finding of this review is a vulnerability that a project file, a
+clipboard payload or a web page can exploit.
+
+### Accepted residuals
+
+Carried from M2, re-checked at `87bda98`:
+
+- **R-1** (§8.12, T5 and T8): Tauri (2.12.5) still parses an IPC message
+  body before the handler checks its size. Holds.
+- **R-2** (§8.12, T8): the 11 argument-less commands can still be called
+  around the isolation frame; M3 added none. Holds; checked nightly (the
+  security spec *refuses messages sent around the isolation frame*, green
+  at `ec63248`).
+- **R-3** (§8.3.1, T2 and T8): `build_start` builds the document the
+  editor sends, so a *created here* handle could build a document copied
+  from a restricted project. M3 builds no Raw C++ and encodes defines, so
+  it still gains nothing. Must be decided before M4.
+- **R-4** (§8.12, T10): unchanged. Holds.
+- **R-5**: as in M2; `settings_update`'s new fields are booleans and enums,
+  and the new writes (`project_export_dialog`, `run_input_file`) each need
+  a native dialog. Holds.
+- **R-6** (§8.1): unchanged; the new status folder of a terminal run is
+  owner-only. Holds.
+- **R-7** (§8.14): unchanged; a terminal window is used only with a cgroup
+  scope, except as R-10 says. Holds.
+- **R-8** (§8.8): unchanged; the worker adds nothing a remote inspector
+  could not already reach. Holds.
+- **R-9** (T15): unchanged. Holds.
+
+New in M3:
+
+- **R-10** (§8.14, T12; TM-M3-3): a program run in a terminal window under
+  `gnome-terminal` is outside the run's scope, limits and environment, and
+  outlives *Stop* until its window is closed. Accepted with the owner's
+  W3-D9 until the specification states it.
+- **R-11** (§8.3, T2): export is allowed in Restricted Mode, so a
+  restricted project's C++ can be built outside the app by whoever runs
+  `make` or `cmake` on the export. Accepted for M3, where the export holds
+  only generated text and encoded defines.
+
+### Open items for the M4 review
+
+- R-3: decide whether `build_start` on a *created here* handle must ask for
+  trust, before Raw C++ blocks exist.
+- Pasting Raw C++ blocks into a trusted project, which the in-app edit rule
+  of §8.3 would then trust on the next save (carried from M2).
+- Export with Raw C++ and library packs (R-11): whether a restricted
+  project may be exported, and what the export's README says, once project
+  text reaches the build files or the sources unencoded.
+- TM-M3-3: the specification's text for `gnome-terminal`, or a change to
+  how it is used.
+- The first weekly `cargo-geiger` artifact (TM-M3-2), read into that entry.
+- A nightly run of the `quick_line` fuzz target (added after `ec63248`).
+- TM-M2-6, the npm licence gate, still open.
+- M4's filesystem pack and its threat review (M3-D3).
+
 ## M2: desktop editor MVP
 
 - **Date:** 2026-10-15.

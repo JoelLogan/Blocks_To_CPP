@@ -966,8 +966,10 @@ next lever (each hash's definition is in the spec, so it is a decision).
 ### 3.11 W6: the close-out
 
 Four of W6's parts are done on 2026-12-21, on `ccr-01f82d9b-v70u20` from
-`1f2ba17`; the threat-model review and a green nightly and weekly are the
-coordinator's, open.
+`1f2ba17`; a green nightly and weekly are the coordinator's, open. The
+threat-model review (W6b) is done on 2026-12-27, at `87bda98`: the
+[M3 entry](../security/threat-model-reviews.md#m3-language-breadth-i)
+(findings TM-M3-1 and TM-M3-2 fixed, TM-M3-3 open for the owner).
 
 **(a) Every M3-D1 assignment green.** The ten of
 [`tests/assignments/`](../../tests/assignments/README.md) are the ten of

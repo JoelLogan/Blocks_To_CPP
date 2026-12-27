@@ -335,6 +335,17 @@ jobs:
             exit 1
           fi
 
+      # The job summary expires with the run and cannot be read through the API, so the reports
+      # are kept as an artifact too, for the milestone's threat-model review (TM-M3-2).
+      - name: Upload the cargo-geiger reports
+        if: ${{ !cancelled() && steps.report.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: geiger-reports
+          path: ${{ runner.temp }}/geiger
+          if-no-files-found: ignore
+          retention-days: 90
+
       - name: Note a cargo-geiger failure
         if: ${{ steps.install.outcome == 'failure' || steps.report.outcome == 'failure' }}
         run: |
