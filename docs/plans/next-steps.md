@@ -1031,7 +1031,8 @@ M2 code measured 49, 57, 44, 26, 47 and 56 ms on its scheduled runs of
 58 ms, run 52137810077) and −28.0% (25 and 18 ms, run 52150537218). The
 drag has not regressed: the hosted Linux runners vary on it by more than
 the gate. The weekly's run on `c3c7361` found four mutants no test
-caught; new tests catch them (`e4fd0cb`). The Linux gate is unchanged (a regression that lasts fails 2 or 3 nights
+caught; new tests catch them (`e4fd0cb`), and the weekly passed on
+`e4fd0cb` (run 52139557075). The Linux gate is unchanged (a regression that lasts fails 2 or 3 nights
 in a row); M4's calibrated gate covers Linux's drag metric too.
 
 ### 3.11 W6: the close-out
