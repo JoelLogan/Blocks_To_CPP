@@ -337,6 +337,7 @@ impl<'d> Lowerer<'d> {
         };
         let name = self.raw_name(sym);
         self.begin_item(ItemCtx::Main);
+        self.item_at(&block.id);
         self.record_block(&block.id);
         self.add_headers(block, true);
         self.record_input(&block.id, "VALUE");

@@ -13,11 +13,11 @@ use b2c_model::{Block, ExprInput, Input, Token};
 use super::convert::Subject;
 use super::typed::Typed;
 use super::user_types::Output;
-use super::{FuncSig, Lowerer, ParamSig, field};
+use super::{FuncSig, Lowerer, ParamSig, field, lookup};
 use crate::access;
 use crate::codes;
 use crate::messages::{a_type, quoted, shown};
-use crate::parser::{self, ParseError, Syntax, SyntaxKind};
+use crate::parser::{self, ParseError, ParseErrorKind, Syntax, SyntaxKind};
 use crate::slot_messages;
 use crate::slots::BlockTyping;
 use crate::typing::{
@@ -926,6 +926,22 @@ impl Lowerer<'_> {
     fn report_parse_error(&mut self, error: &ParseError, ctx: &Slot<'_>) {
         let (code, message) = slot_messages::parse_error_message(error, ctx.tokens, &|sym| self.name_of(sym));
         let location = self.slot_origin(ctx, error.start, error.end).location();
+        // A name typed in the slot that no local declares (06 §6.14.11):
+        // once the lookup model is known, `B2C-E0216` if several
+        // definitions share it (`lookup.rs`).
+        if error.kind == ParseErrorKind::TextToken
+            && let Some(Token::Text(name)) = ctx.tokens.get(error.start)
+            && !self.scopes.has_local(name)
+            && !self.pending.iter().any(|pending| pending.name == *name)
+        {
+            self.typed_names.push(lookup::TypedName {
+                location: location.clone(),
+                block: ctx.block.clone(),
+                name: name.clone(),
+                module: self.module_index,
+                namespace: self.item_namespace.clone(),
+            });
+        }
         self.diags.error(code, location, message);
     }
 

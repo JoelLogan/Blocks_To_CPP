@@ -38,6 +38,10 @@ pub(crate) const NOT_SHARED_IN_HEADER: &str = "B2C-E0214";
 /// A type or user namespace whose name a nominated namespace declares where
 /// it is referred to (`list`, `pair`, `chrono`; 06 §6.14.7).
 pub(crate) const NOMINATED_NAME: &str = "B2C-E0215";
+/// A name typed in a slot that C++'s unqualified lookup finds several
+/// entities for (06 §6.14.11): stored as a `text` token, so the slot is a
+/// draft.
+pub(crate) const AMBIGUOUS_NAME: &str = "B2C-E0216";
 /// *namespace* blocks nested more deeply than `MAX_NAMESPACE_DEPTH`
 /// (w3-modules.md §2.10).
 pub(crate) const NAMESPACE_TOO_DEEP: &str = "B2C-E0219";

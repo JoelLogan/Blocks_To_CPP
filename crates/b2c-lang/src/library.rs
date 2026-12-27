@@ -80,6 +80,13 @@ pub(crate) fn function(name: &str) -> Option<(&'static str, LibFn)> {
     FUNCTIONS.iter().copied().find(|(function, _)| *function == name)
 }
 
+/// Whether `std::<name>` is a free function or type of the table: what a
+/// plain `name` typed in a slot finds where `std` is nominated.
+pub(crate) fn is_std_name(name: &str) -> bool {
+    let qualified = format!("std::{name}");
+    function(&qualified).is_some() || TYPES.contains(&qualified.as_str())
+}
+
 /// The member functions a slot may call after `.`, by their plain names,
 /// with the number of values each takes: `size`, `length`, `empty`,
 /// `front` and `top` none, `at` and `contains` one, `substr` two.

@@ -95,6 +95,23 @@ pub(super) struct UseBlock {
     nominee: UsedNamespace,
 }
 
+/// A name typed in a slot that no local declares, reported `B2C-E0441` at
+/// its `text` token while lowering: [`Lowerer::spell`] makes it
+/// `B2C-E0216` when several entities share it (06 §6.14.11).
+#[derive(Debug, Clone)]
+pub(super) struct TypedName {
+    /// Where the token is (the `B2C-E0441`'s location).
+    pub(super) location: Location,
+    /// The block whose slot holds it.
+    pub(super) block: BlockId,
+    /// The name.
+    pub(super) name: String,
+    /// The module's index.
+    pub(super) module: usize,
+    /// The namespace of the item it is in (the symbol that stands for it).
+    pub(super) namespace: Option<SymbolId>,
+}
+
 /// What a definition is, for lookup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DefKind {
@@ -485,6 +502,67 @@ impl<'p> Model<'p> {
         target.ns.is_none()
     }
 
+    /// The namespaces of the entities a name typed at a place may mean
+    /// (06 §6.14.11), each once (a function with its overloads), when there
+    /// are several, else none: plain lookup's in module `m` at a place in
+    /// the namespaces `ctx`, with the namespaces `nominated` (which also
+    /// holds `std` when the library table, `std`, has the name), where
+    /// the definitions visible are the scope query's (the module's own,
+    /// and those other modules share that no own definition of the same
+    /// namespaces and name hides). When lookup finds nothing, every
+    /// visible definition of the name counts: the lexer binds one alone,
+    /// as a block's menu lists it, but nothing tells several apart.
+    fn typed_candidates(
+        &self,
+        m: usize,
+        ctx: &[&'p SymbolId],
+        nominated: &Nominated<'p>,
+        name: &str,
+        std: bool,
+    ) -> (Vec<Option<&'p SymbolId>>, bool) {
+        let own = |ns: Option<&'p SymbolId>| {
+            self.by_name
+                .get(&(ns, name))
+                .into_iter()
+                .flatten()
+                .filter_map(|sym| self.defs.get(sym))
+                .any(|def| def.module == m)
+        };
+        let mut visible: BTreeSet<Option<&'p SymbolId>> = BTreeSet::new();
+        for def in self.defs.values() {
+            if def.name == name && (def.module == m || (def.shared && !own(def.ns))) {
+                visible.insert(def.ns);
+            }
+        }
+        let mut scopes: Vec<Option<&'p SymbolId>> = ctx.iter().rev().map(|ns| Some(*ns)).collect();
+        scopes.push(None);
+        for scope in scopes {
+            let mut found: Vec<Option<&'p SymbolId>> =
+                visible.iter().copied().filter(|ns| *ns == scope).collect();
+            let mut standard = false;
+            if scope.is_none() {
+                found.extend(
+                    nominated
+                        .user
+                        .iter()
+                        .map(|user| Some(*user))
+                        .filter(|ns| visible.contains(ns)),
+                );
+                standard = std;
+            }
+            if found.len() + usize::from(standard) >= 2 {
+                return (found, standard);
+            }
+            if !found.is_empty() || standard {
+                return (Vec::new(), false);
+            }
+        }
+        if visible.len() >= 2 {
+            return (visible.into_iter().collect(), false);
+        }
+        (Vec::new(), false)
+    }
+
     /// Whether a nominated namespace declares `target`'s name as something
     /// other than `target` (06 §6.14.2: a user function whose name is a
     /// nominated name is always qualified).
@@ -830,11 +908,72 @@ impl Lowerer<'_> {
     /// headers that directives need.
     pub(super) fn spell(&mut self, modules: &[Module], layout: &mut Layout) -> Spellings {
         let uses = std::mem::take(&mut self.use_blocks);
-        let (spellings, reports) = self.spell_with(modules, layout, &uses);
+        let (spellings, reports, ambiguous) = self.spell_with(modules, layout, &uses);
         for diagnostic in reports {
             self.diags.push(diagnostic);
         }
+        // `B2C-E0216` in place of each typed name's `B2C-E0441` (not those
+        // of the parked stacks' sandbox, whose problems are not kept).
+        for (location, message) in ambiguous {
+            for diagnostic in &mut self.diags.list {
+                if diagnostic.code.0 == codes::SLOT_DRAFT && diagnostic.primary == location {
+                    *diagnostic = Diagnostic::error(
+                        codes::AMBIGUOUS_NAME,
+                        DiagSource::Analyser,
+                        location.clone(),
+                        message.clone(),
+                    );
+                }
+            }
+        }
         spellings
+    }
+
+    /// The typed names that several entities share, with their
+    /// `B2C-E0216` messages, looked up where `places` says.
+    fn ambiguous_names<'p>(&'p self, model: &Model<'p>, places: &Places<'p>) -> Vec<(Location, String)> {
+        let textbook = self.document.project.options.using_namespace_std;
+        let mut out = Vec::new();
+        for typed in &self.typed_names {
+            let Some(nominated) = places.contexts.get(places.of(&typed.block, typed.module)) else {
+                continue;
+            };
+            let ctx = self.symbols.namespace_path(typed.namespace.as_ref());
+            // Textbook style counts in every file, as the editor's lexer
+            // sees it: which files include a standard header is not known
+            // while a name is typed.
+            let std = (nominated.std || textbook) && crate::library::is_std_name(&typed.name);
+            let (found, standard) = model.typed_candidates(typed.module, &ctx, nominated, &typed.name, std);
+            if found.len() + usize::from(standard) < 2 {
+                continue;
+            }
+            let mut spellings: Vec<String> = found
+                .into_iter()
+                .map(|ns| {
+                    let mut spelled = String::new();
+                    for id in self.symbols.namespace_path(ns) {
+                        if let Some(symbol) = self.symbols.get(id) {
+                            spelled.push_str(symbol.name.as_str());
+                        }
+                        spelled.push_str("::");
+                    }
+                    if ns.is_none() {
+                        spelled.push_str("::");
+                    }
+                    spelled.push_str(&typed.name);
+                    spelled
+                })
+                .collect();
+            spellings.sort();
+            if standard {
+                spellings.push(format!("std::{}", typed.name));
+            }
+            out.push((
+                typed.location.clone(),
+                crate::slot_messages::ambiguous_name_message(&typed.name, &spellings),
+            ));
+        }
+        out
     }
 
     /// [`Self::spell`], with the problems it finds returned.
@@ -843,7 +982,7 @@ impl Lowerer<'_> {
         modules: &'p [Module],
         layout: &mut Layout,
         uses: &BTreeMap<usize, Vec<UseBlock>>,
-    ) -> (Spellings, Vec<Diagnostic>) {
+    ) -> (Spellings, Vec<Diagnostic>, Vec<(Location, String)>) {
         let mut spellings = Spellings::default();
         let mut reports = Vec::new();
         let mut model = self.model(modules, layout);
@@ -853,7 +992,8 @@ impl Lowerer<'_> {
             // lookup may qualify a call.
             let places = Places::files(vec![Nominated::default(); modules.len()]);
             self.spell_references(&model, modules, &places, &mut spellings);
-            return (spellings, reports);
+            let ambiguous = self.ambiguous_names(&model, &places);
+            return (spellings, reports, ambiguous);
         }
         // Which code needs a standard header does not depend on the headers
         // a directive adds to a `.cpp`; which headers it includes does.
@@ -924,7 +1064,8 @@ impl Lowerer<'_> {
                 region.short = Some(self.short_names(model.year, &places.contexts[*context]));
             }
         }
-        (spellings, reports)
+        let ambiguous = self.ambiguous_names(&model, &places);
+        (spellings, reports, ambiguous)
     }
 
     /// The program's definitions and what each `.cpp` includes.

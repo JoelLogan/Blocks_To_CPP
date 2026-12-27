@@ -360,6 +360,13 @@ struct Lowerer<'d> {
     /// Whether a *use namespace … here* block was lowered, which opens a
     /// region for the lookup model (`lookup.rs`).
     statement_directives: bool,
+    /// The namespace of the item being lowered (the symbol that stands for
+    /// it), `None` at global scope: where a typed name is looked up.
+    item_namespace: Option<SymbolId>,
+    /// The names typed in slots that no local declares, each a `text`
+    /// token reported `B2C-E0441`: once the lookup model is known
+    /// (`lookup.rs`), those that several entities share are `B2C-E0216`.
+    typed_names: Vec<lookup::TypedName>,
 }
 
 /// A field part.
@@ -523,6 +530,8 @@ impl<'d> Lowerer<'d> {
             use_blocks: BTreeMap::new(),
             hidden: BTreeSet::new(),
             statement_directives: false,
+            item_namespace: None,
+            typed_names: Vec::new(),
         }
     }
 
@@ -817,9 +826,16 @@ impl<'d> Lowerer<'d> {
         Some(first.clone())
     }
 
+    /// Records that the item being lowered is the definition `block`, for
+    /// the namespace a typed name is looked up in.
+    fn item_at(&mut self, block: &BlockId) {
+        self.item_namespace = self.namespaces.member_of.get(block).cloned();
+    }
+
     /// Starts lowering a new item.
     fn begin_item(&mut self, item: ItemCtx) {
         self.item = item;
+        self.item_namespace = None;
         self.scopes.reset();
         self.pending.clear();
         self.breakable.clear();
@@ -894,6 +910,7 @@ impl<'d> Lowerer<'d> {
             name: sig.name.clone(),
             ret: sig.ret.clone(),
         });
+        self.item_at(&block.id);
         self.record_block(&block.id);
         self.add_headers(block, true);
         self.headers.decl.extend(sig.default_headers.decl.iter().copied());
@@ -1175,6 +1192,7 @@ impl<'d> Lowerer<'d> {
             name: sig.name.clone(),
             ret: sig.ret.clone(),
         });
+        self.item_at(&block.id);
         self.in_defaults = true;
         let mut by_row = vec![Type::Error; rows];
         for param in &sig.params {
