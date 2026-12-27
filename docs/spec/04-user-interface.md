@@ -389,7 +389,7 @@ under such headings after the module's own.
 | Where | What |
 | ------- | ------ |
 | On the block | A badge (✖ error, ⚠ warning, ℹ info) at the block's top-right corner. The block outline is tinted. Hovering shows the friendly message. |
-| On an expression slot | Squiggly underline under the offending token |
+| On an expression slot | Squiggly underline under the offending tokens, each diagnostic's messages in the slot's tooltip; while typing, the parser's problem at once ([03 §3.4](03-block-language.md#34-expression-slots)) |
 | Problems panel | A sortable list: severity, message, module, block path ("when program starts › repeat until › if"). Clicking selects the block. A block in a path is named by its friendly label with the current field values filled in; a type field reads as its menu shows it, a list or a struct or enum included ("when program starts › create list of Student variable"), and a type the document does not declare reads *unknown type*. |
 | Code panel | Gutter marker and underline |
 | Toolbar | ▶ Run is disabled with a tooltip ("2 errors – click to see the first") when analyser errors exist (configurable) |
@@ -454,7 +454,11 @@ the body that holds every reference, when one body does), `B2C-E0410` *Add
 a “return” block at the end* (for a result type with a start value),
 `B2C-W0508` *Add cases for List, Quit* (up to the switch's 64 parts),
 `B2C-E0405` *Add “when program starts”* and `B2C-E0403` *Give back a
-value*. No fix deletes blocks. A g++ error labelled as a bug in Blocks2Cpp
+value*. With expression slots (R13), `B2C-E0441` at a name typed in a slot
+that is within two edits (letters inserted, removed, changed or swapped) of
+exactly one symbol in scope offers *Use “score”*, which puts that symbol in
+its place; none is offered when two names are as close. No fix deletes
+blocks. A g++ error labelled as a bug in Blocks2Cpp
 offers *Copy bug report…* in its row (not on a row from an older build),
 which opens a dialog with the report as it will be copied and an unticked
 *Include my blocks and the generated C++*; *Copy* puts it on the clipboard
@@ -465,8 +469,9 @@ and nothing is sent anywhere
 published diagnostics reference in the web browser (`open_help_link`), and it
 says so: its tooltip and accessible description say that it opens the web
 browser, and `↗` marks it. Links to each code's entry and the bundled offline
-pages come in M5. Quick fixes and squiggles under slot tokens come with
-expression slots in M3, and *Change level…* with lint levels in M5.
+pages come in M5. Quick fixes and squiggles under slot tokens came with
+expression slots in M3 (above), and *Change level…* comes with lint levels
+in M5.
 
 **In M2** a canvas that cannot be read back as a project (a `B2C-E01xx`
 problem, such as blocks nested too deeply) does not go unnoticed: a banner
@@ -657,6 +662,13 @@ focus is outside the canvas (§4.1); the command palette, remapping, Find, Go
 to definition, Find references and Rename come in M5, and
 Quick Insert in M3. A checkbox is announced by its words and its state
 (*checkbox “share with other modules”, ticked*) in both label modes.
+**In M3** (R13) `Enter` on an expression slot, or a printable key but `M`
+and `T`, opens its editor; `Enter` or `Tab` ends the edit and `Escape`
+restores the slot ([03 §3.4](03-block-language.md#34-expression-slots)).
+The block menu key `Ctrl+Enter` on a slot opens the menu of the block it is
+in for that slot (with *Expand into blocks*), its first item highlighted; on any
+other block it is the block's own menu, with *Collapse to text* when it
+applies.
 Full screen-reader announcements for the workspace and
 the accessibility audit are M5 work. Copy, cut, paste and duplicate
 (`Ctrl+D`) use the validated clipboard format
@@ -696,6 +708,17 @@ console and selected text.
   [the M2 accessibility checklist](../manual-tests/m2-accessibility.md). The
   High Contrast themes, the checked colour-blind-safe palette, UI scaling,
   24 px splitter targets and non-drag alternatives come in M5.
+* **In M3** (R13) a slot's editor is labelled *Expression for A in
+  “add”* (the input's label and the block's friendly name, as the Problems
+  path names it), has `aria-invalid` while the slot has a problem and
+  `aria-describedby` pointing to its first message, and the editor's live
+  region says *Expression has an error: …* once per new message, when
+  typing pauses, not per keystroke. The token colours are at a contrast of
+  4.5:1 or more on the slot in both themes, and a problem is also
+  underlined and named. *Expand into blocks* and *Collapse to text* are
+  announced (*Expanded into 4 blocks*, *Collapsed to text*). Slot text is
+  C++ in both label modes, since it is C++
+  ([03 §3.4](03-block-language.md#34-expression-slots)).
 * **In M3** (wave W4) the *Appearance* setting (§4.12) chooses *Follow the
   system*, *Light* or *Dark*, and the whole window changes at once: the
   app, the blocks and the console, which is light in the light theme and
