@@ -11,6 +11,7 @@
 //!
 //! There is deliberately no `From<String>` for any of these types.
 
+use std::borrow::Cow;
 use std::fmt::{self, Write as _};
 
 use serde::{Deserialize, Serialize};
@@ -684,8 +685,14 @@ impl NumLit {
                         ty: ty.cpp_name(),
                     });
                 }
+                // The value is at most `i64::MAX`, and a 64-bit number is
+                // written faster than a 128-bit one (the same digits).
+                let repr = match u64::try_from(value) {
+                    Ok(small) => small.to_string(),
+                    Err(_) => value.to_string(),
+                };
                 Ok(Self {
-                    repr: value.to_string().into(),
+                    repr: repr.into(),
                     ty,
                 })
             }
@@ -777,8 +784,12 @@ impl NumLit {
 /// must stand between two digits of `radix`: not first or last, not next to
 /// another `'`, a base prefix (`0x'1`), a decimal point (`1.'5`) or an
 /// exponent (`1e'5`), all of which GCC rejects.
-fn strip_separators(text: &str, radix: u32) -> Option<String> {
+fn strip_separators(text: &str, radix: u32) -> Option<Cow<'_, str>> {
     let bytes = text.as_bytes();
+    // Most numbers have none: they are read as they are, without a copy.
+    if !bytes.contains(&b'\'') {
+        return Some(Cow::Borrowed(text));
+    }
     let is_digit = |index: Option<usize>| {
         index
             .and_then(|index| bytes.get(index))
@@ -789,7 +800,7 @@ fn strip_separators(text: &str, radix: u32) -> Option<String> {
             return None;
         }
     }
-    Some(text.replace('\'', ""))
+    Some(Cow::Owned(text.replace('\'', "")))
 }
 
 /// Parses a non-negative integer literal; `None` if it is not one.
