@@ -292,6 +292,11 @@ longer exist, and `-trigraphs` is on the extra-flags denylist.
 
 `NumLit` accepts only the C++ literal grammar (decimal, `0x`, `0b`, octal with
 an explicit dropdown; digit separators `'`; suffixes `u`, `l`, `ll`, `z`, `f`).
+**In M3** the suffixes and their combinations are read and checked, then
+refused (`E0310`, naming the type C++ would give and what to write), until
+the unsigned, `long`, `float` and `std::size_t` types exist (M4); *number*
+has no octal dropdown, so a leading zero is refused with its own message
+([03 §3.4](03-block-language.md#34-expression-slots)).
 It is range-checked against the target type; overflow is error `E0517`, and
 so is a constant calculation or *convert* to `int` whose result does not fit
 ([06 §6.6](06-compiler-pipeline.md#66-stage--types-flow-checks-and-lints)).
@@ -303,7 +308,20 @@ so is a constant calculation or *convert* to `int` whose result does not fit
 * Slot text is tokenised by our lexer and parsed by our grammar
   ([03 §3.4](03-block-language.md#34-expression-slots)). Any token outside the
   grammar is a parse error. Identifiers must resolve to known symbols. The
-  output is re-printed from the AST.
+  output is re-printed from the AST. The lexer runs in the editor and is
+  no trust boundary: the parser and the lowering check every token,
+  whatever made it (a file, the clipboard, the lexer), so a member name is
+  checked against the left operand's struct or the closed library table, a
+  library `kw` outside that table is an error, and a `text` token makes the
+  slot a draft, which is an error and never reaches the C++. Literals reach
+  the C++ only through `StrLit`, `CharLit` and `NumLit`, names through the
+  symbol table's identifiers, and operators and library names through
+  closed tables. A slot is at most 2,000 characters and 512 tokens, a Quick
+  Insert line 200 characters, and the core's `slot_parse` and `quick_line`
+  bound their request to 256 KiB before parsing it and never repeat what
+  they refuse; both have fuzz targets. Quick Insert keeps no typed text as
+  code: a block's fields come from the parsed answer and its slots are
+  tokens ([03 §3.14](03-block-language.md#314-quick-insert-type-to-block)).
 * Library-pack templates are lexed at pack load: no preprocessor, no
   comments, balanced brackets, no `;` in expression templates. Holes receive
   only emitted sub-expressions, parenthesised by precedence
