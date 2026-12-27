@@ -67,7 +67,11 @@ decision the user makes explicitly, once, per project.**
   save), and projects or folders the user explicitly trusts.
 * **Restricted Mode (everything else):** the user can open, view, edit and
   inspect the generated C++ (our own hardened generator only). **Build, Run,
-  Debug and Export-and-build are disabled.**
+  Debug and Export-and-build are disabled.** Export alone stays allowed: the
+  exported folder holds only generated text and encoded defines, and whoever
+  runs `make` or `cmake` on it builds outside the app's trust gate (residual
+  R-11 of the M3 threat-model review, to be looked at again once Raw C++ and
+  packs exist).
 * **Why gate building too:** g++ is not hardened against hostile source (see
   §8.1). Raw C++ could also exhaust resources or read local files into the
   binary at compile time (`#include`, `#embed`, `.incbin`).
@@ -649,7 +653,10 @@ write them to their summaries on both systems, with a column that says
 whether the policy was active. WebKitGTK may ignore the header, so the trial
 is meaningful on WebView2. Adding the header is logged at debug level
 (*"added the Trusted Types report-only policy"*, with the path), so a test can
-confirm the main document carries it without a backend command.
+confirm the main document carries it without a backend command. The
+preview worker's security test (§8.13) makes `blob:` and `data:` worker
+attacks on purpose, so its own violations are expected and are not counted
+against the "no Trusted Types violations" criterion.
 
 ## 8.9 Supply chain
 
@@ -829,6 +836,10 @@ CVE where applicable), and noted in the changelog.
    build and run when it quits normally, but it does not use
    `PR_SET_PDEATHSIG`, so after a crash a program can keep running. With
    cgroups, the next start of the app kills the `b2c-*` scopes whose owner has
-   died; without them, a process group can outlive the crash.
+   died; without them, a process group can outlive the crash. A program run
+   in a `gnome-terminal` window (the external terminal's last choice, 07
+   §7.6.2) runs in `gnome-terminal-server`, outside the run's scope, limits
+   and environment, and *Stop* ends only the waiting client (residual R-10
+   of the M3 threat-model review).
 4. **Same-user malware** can tamper with anything we store. This is outside
    any user-space application's control.

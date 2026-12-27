@@ -636,7 +636,10 @@ The backend checks these itself and never relies on the UI:
   script, so no shell parses them. The script runs the program, writes its
   exit status into a status file in a new owner-only folder and waits for
   Enter; the terminal is in the run's cgroup scope, so Stop ends it and the
-  program. The exit event reports the status from the file, or, without one
+  program. `gnome-terminal`, tried last, is the exception: it hands its
+  window to `gnome-terminal-server`, so the program runs outside the run's
+  scope, limits and environment, and Stop ends only the waiting client
+  (decision W3-D9; residual §8.14 item 3). The exit event reports the status from the file, or, without one
   (the window was closed first), that how the program ended is not known,
   as `stopped`. With process-group containment only, Stop could not reach
   the program, so no terminal is used. On Windows the program is created
