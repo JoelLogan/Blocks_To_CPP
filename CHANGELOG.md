@@ -775,6 +775,13 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
 
 ### Changed
 
+- The nightly benchmarks on Windows only report: a regression there warns
+  and keeps the history, but no longer fails the job (`bench-compare.py
+  compare --report-only`), because the hosted Windows runners vary more
+  than the 10% gate (the default branch's unchanged code failed it on 5 of
+  6 nights). Linux keeps the nightly gate, the pull request's A/B job
+  gates both systems, and a calibrated Windows gate is planned for M4
+  (spec 09 §9.2, 10 §M4).
 - A name typed in a slot binds what C++ would find there: a typed `max`
   is `std::max` in a function outside namespace `geo` whose only `max` is
   `geo::max`, where `std` is visible, and a typed `area` is the global one

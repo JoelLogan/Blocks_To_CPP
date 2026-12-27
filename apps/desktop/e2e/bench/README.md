@@ -326,7 +326,9 @@ python3 tools/bench-compare.py --self-test
   also over the gate in one of the 2 runs before it in the history, in 2 of the last 3 runs;
   otherwise the table says it is over the gate once, the last line names it, and the job shows a
   warning. Until a metric has 5 baselines, or for an ungated metric, the comparison is only
-  reported. Unusable input exits with status 2.
+  reported. With `--report-only` (the nightly's Windows job, 09 §9.2) a regression does not fail
+  either: the table and the history are the same, the summary says so, and the job shows a warning
+  naming the metrics that would have failed. Unusable input exits with status 2.
 - The table goes to standard output (as UTF-8 on every system) and, with `--summary`, to the job
   summary.
 - With `--update-history`, the run is added to the history with the gated metrics it found over

@@ -15,18 +15,19 @@
 # - e2e-security: the E2E security tests (docs/spec/08-security.md §8.13 "Nightly"), both systems;
 # - bench: the benchmarks (docs/spec/09-quality-and-delivery.md §9.2): criterion on the native
 #   pipeline and, through the E2E harness, cold start, the preview and edits at 1,000 blocks,
-#   selecting blocks at 1,000 blocks, the guessing game's selections and edits, a program's
-#   output in the console, dragging in a 5,000-block workspace, and copy, paste and duplicate at
-#   1,000 blocks (reported against N12's 100 ms, not gated). tools/bench-compare.py
-#   compares each metric's median (for webview.edit-1000.p95-all and
-#   webview.drag-5000.frame-p95-all, the p95 of all the run's edits or frame times) with the
-#   baseline (the last 5 scheduled runs on this system, kept in the Actions cache). A
-#   gated metric more than 10% worse is over the gate: it fails when it was also over the gate in
-#   one of the 2 scheduled runs before (2 of the last 3), and otherwise only warns; until 5 runs
-#   are kept it only reports. Every complete scheduled run is kept, also one that failed, so the
-#   baseline follows the runners. An entry of apps/desktop/e2e/bench/accepted.json, a new
-#   definition of a metric or an intended slowdown, restarts that metric's history instead of
-#   failing. Pull requests are gated by the A/B job (bench-ab-pr.yml).
+#   selecting blocks at 1,000 blocks, the guessing game's selections and edits, a program's output
+#   in the console, dragging in a 5,000-block workspace, and copy, paste and duplicate at 1,000
+#   blocks (reported against N12's 100 ms, not gated). tools/bench-compare.py compares each metric's
+#   median (for webview.edit-1000.p95-all and webview.drag-5000.frame-p95-all, the p95 of all the
+#   run's edits or frame times) with the baseline (the last 5 scheduled runs on this system, kept in
+#   the Actions cache). A gated metric more than 10% worse is over the gate: it fails when it was
+#   also over the gate in one of the 2 scheduled runs before (2 of the last 3), and otherwise only
+#   warns; until 5 runs are kept it only reports. On Windows a regression only warns (report only,
+#   09 §9.2: the hosted runners vary too much); the A/B job gates both systems. Every complete
+#   scheduled run is kept, also one that failed, so the baseline follows the runners. An entry of
+#   apps/desktop/e2e/bench/accepted.json, a new definition of a metric or an intended slowdown,
+#   restarts that metric's history instead of failing. Pull requests are gated by the A/B job
+#   (bench-ab-pr.yml).
 # The full OSV scan of the default branch runs daily in osv-scanner.yml and is not repeated here.
 name: Nightly
 
@@ -856,6 +857,10 @@ jobs:
             app: blocks2cpp-desktop.exe
             system: windows
             python: python
+            # Report only (09 §9.2, the owner's decision of 2026-12-27): the hosted Windows
+            # runners' speed varies too much from night to night for the gate (the default branch's
+            # unchanged code failed it on 5 of 6 nights); the A/B job still gates Windows.
+            report-only: true
     # One run at a time reads and writes a system's history.
     concurrency:
       group: bench-history-${{ matrix.system }}
@@ -1009,21 +1014,26 @@ jobs:
 
       # Fails on a gated metric more than 10% worse, once it has 5 baselines, when it was also over
       # the gate in one of the 2 runs before in the history; over the gate once, it warns. Otherwise
-      # it only reports. A metric the acceptance file newly lists (redefined or accepted) does not
-      # fail, and its history restarts with this run. The history file always gets this run, with
-      # the metrics it found over the gate (a re-run of the job takes the place of the attempt the
-      # history kept: the run ID is the same); whether it is kept is the next step's decision. This
-      # step's failure is the job's failure on a regression.
+      # it only reports. On Windows (the matrix's report-only) a regression only warns too, and the
+      # history is kept the same. A metric the acceptance file newly lists (redefined or accepted)
+      # does not fail, and its history restarts with this run. The history file always gets this
+      # run, with the metrics it found over the gate (a re-run of the job takes the place of the
+      # attempt the history kept: the run ID is the same); whether it is kept is the next step's
+      # decision. This step's failure is the job's failure on a regression.
       - name: Compare with the baseline
         if: ${{ !cancelled() }}
         id: compare
         shell: bash
+        env:
+          REPORT_ONLY: ${{ matrix.report-only && 'true' || 'false' }}
         run: |
+          report_only=()
+          if [ "$REPORT_ONLY" = true ]; then report_only=(--report-only); fi
           "$PYTHON" tools/bench-compare.py compare --os "$BENCH_SYSTEM" \
             --results-dir "$B2C_BENCH_OUT" --history "$HISTORY" \
             --accepted apps/desktop/e2e/bench/accepted.json \
             --update-history "$HISTORY" --run-id "$GITHUB_RUN_ID" --commit "$GITHUB_SHA" \
-            --summary "$GITHUB_STEP_SUMMARY"
+            --summary "$GITHUB_STEP_SUMMARY" "${report_only[@]}"
 
       # Only the scheduled run (always on the default branch) keeps its values as baselines, and
       # only a complete one: the native and webview benchmarks ran to the end, and the comparison

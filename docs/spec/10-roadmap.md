@@ -402,6 +402,13 @@ the getting-started guide describe the polished editor.
     task left in typing into a slot there, the drawing when typing pauses
     (about 0.6–1 s at the end of a 1,000-block `main`,
     [09 §9.2](09-quality-and-delivery.md#92-testing-strategy)).
+* From M3's close-out (wave W6, the owner's decision of 2026-12-27): a
+  nightly benchmark gate on Windows that the hosted runners' variance does
+  not trip. M3's nightly only reports there
+  ([09 §9.2](09-quality-and-delivery.md#92-testing-strategy)); M4 normalises
+  each Windows metric against a calibration benchmark measured in the same
+  run (or moves the job to a dedicated runner), shows on the default
+  branch's history that unchanged code passes, and then gates Windows again.
 * From M3's wave W2: *moved* parameters (with `move`), the generic member
   block (with the `std` pack's metadata), the file blocks that act on files
   no block opened (*delete file*, *create folder*, *for each file in

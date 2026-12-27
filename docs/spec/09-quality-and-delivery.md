@@ -88,7 +88,7 @@
 | **Visual diff** | WebDriver screenshots + pixelmatch | The canvas with a known project on both systems |
 | **Chrome visual diff** | WebDriver screenshots + pixelmatch | In the smallest window (800×560): the whole window, the open main menu over the editor, the toolbar's Debug/Release drop-down closed and hovered, the toolbox after each category, the console after two runs (scrolled up, and at the bottom panel's tallest); light and dark on both systems (Windows dark with the Appearance setting) |
 | **Security regression** | Custom harness | `tests/security/projects/*.b2c` with asserted outcomes ([08 §8.12](08-security.md#812-threat-summary)) |
-| **Performance** | `criterion` + scripted workspace benchmarks | Codegen p95 at 1k blocks, edits and selections at 1k blocks, drag frame time at 5k blocks, cold start; typed drags and the keyboard mover's listing at 1k blocks and the longest main-thread task of every E2E flow (reported). More than 10% regression fails CI on the nightly benchmark job and on a pull request's A/B job. |
+| **Performance** | `criterion` + scripted workspace benchmarks | Codegen p95 at 1k blocks, edits and selections at 1k blocks, drag frame time at 5k blocks, cold start; typed drags and the keyboard mover's listing at 1k blocks and the longest main-thread task of every E2E flow (reported). More than 10% regression fails CI on the nightly benchmark job (on Linux; on Windows it reports, §9.2) and on a pull request's A/B job. |
 | **Manual** | Per milestone | Screen readers (NVDA on Windows, Orca on Linux), high-contrast themes, real-world toolchain matrix (WinLibs, TDM, Scoop, Strawberry, distro GCCs), and sessions with first-time users where an exit criterion needs them; protocols and results in [`docs/manual-tests/`](../manual-tests/README.md) |
 
 **Coverage gates:** core compiler crates ≥ 90% lines, all Rust ≥ 80%, and
@@ -394,7 +394,16 @@ Details of each level as M2 sets them up:
   that lasts thus fails 2 or 3 nights and then becomes the baseline, so a
   red night is acted on when it comes (a fix, or an entry in
   `accepted.json`, below). Until 5 baselines exist the comparison is only
-  reported.
+  reported. **On Windows the nightly's comparison only reports** (the
+  owner's decision of 2026-12-27): a regression there prints the same
+  table, keeps the same history and raises a warning, but does not fail
+  the job. The hosted Windows runners vary more than the gate allows: the
+  default branch's unchanged code failed it on 5 of 6 nights (22–26
+  December 2026), its native benchmarks of unchanged code included (+31%
+  on one night), and an A/A run of identical builds on one runner differed
+  by 18%. Windows is still gated by the pull request's A/B job, and a gate
+  the nightly can trust on Windows (against a calibration benchmark of the
+  same run) is planned for M4 ([10 §M4](10-roadmap.md#m4-language-breadth-ii)).
   * Every E2E flow records its longest main-thread task (a heartbeat in the
     page, from the window's readiness until the test ends); the report never
     fails a test.
@@ -520,7 +529,7 @@ GitHub Actions workflows. All actions are SHA-pinned and least-privilege
 | `scorecard.yml` | Push to `main`, weekly, branch-protection changes | OpenSSF Scorecard (code scanning, see below) |
 | `workflow-audit.yml` | PR and push touching `.github/`; weekly and manual (adding online audits) | zizmor (auditor persona) |
 | `pages.yml` | PR and push touching `docs/`, `site/`, `LICENSE`, `SECURITY.md`, the Node/pnpm config or the workflow itself; manual | Build the specification website (fails on broken links or anchors, unpublished docs and raw HTML); deploy to GitHub Pages from the default branch |
-| `nightly.yml` | Daily, manual | `fuzz` (30 minutes per target, one job per target, with a kept corpus) · `links` (lychee over all Markdown) · `e2e-app` (the app under test, built once per OS for the jobs below) · `e2e` (both OSes, every flow and the visual diff) · `e2e-security` (both OSes, [08 §8.13](08-security.md#813-continuous-security-process)) · `bench` (both OSes, with the 10% gate over 2 of the last 3 scheduled runs and the acceptance file) |
+| `nightly.yml` | Daily, manual | `fuzz` (30 minutes per target, one job per target, with a kept corpus) · `links` (lychee over all Markdown) · `e2e-app` (the app under test, built once per OS for the jobs below) · `e2e` (both OSes, every flow and the visual diff) · `e2e-security` (both OSes, [08 §8.13](08-security.md#813-continuous-security-process)) · `bench` (both OSes, with the 10% gate over 2 of the last 3 scheduled runs and the acceptance file; on Windows report only, §9.2) |
 | `bench-ab-pr.yml` | The `bench-ab` label on a PR (and each push while it has the label) | `base` (the PR's merge commit is the head, its first parent the base) · `ab` (`bench-ab-run.yml`, every benchmark but cold start, both OSes) |
 | `bench-ab.yml` | Manual (base, benchmarks, systems) | `base` (the dispatched commit is the head; checks that the base is one of its ancestors, by default its merge base with the default branch) · `ab` (`bench-ab-run.yml`) |
 | `bench-ab-run.yml` | Called by the two above | `plan` (checks the inputs) · `app` (the app under test from the base and from the head, per OS) · `bench` (ubuntu, windows: the head's benchmarks against both builds in alternating runs on one runner, 10 samples each, each benchmark on its own, those the base cannot run skipped; compared at 10% with the head's acceptance file; §9.2) |
