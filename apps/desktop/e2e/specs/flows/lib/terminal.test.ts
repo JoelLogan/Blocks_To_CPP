@@ -26,7 +26,16 @@ describe('findLinuxTerminal', () => {
     expect(findLinuxTerminal(filesOf(['/usr/bin/xterm', '/usr/bin/konsole']))).toBe(
       '/usr/bin/konsole',
     );
-    expect(findLinuxTerminal(filesOf(['/usr/bin/gnome-terminal']))).toBe('/usr/bin/gnome-terminal');
+  });
+
+  it('never takes gnome-terminal, whose window is in gnome-terminal-server', () => {
+    expect(
+      findLinuxTerminal(filesOf(['/usr/bin/gnome-terminal', '/bin/gnome-terminal'])),
+    ).toBeNull();
+    const link = filesOf(['/usr/bin/x-terminal-emulator', '/usr/bin/gnome-terminal'], {
+      '/usr/bin/x-terminal-emulator': '/usr/bin/gnome-terminal',
+    });
+    expect(findLinuxTerminal(link)).toBeNull();
   });
 
   it('takes x-terminal-emulator only when it leads to a terminal that keeps its window', () => {

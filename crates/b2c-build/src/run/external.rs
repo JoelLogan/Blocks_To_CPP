@@ -15,9 +15,9 @@
 //!   ends it and the program, which the terminal starts in a session of its
 //!   own. Without a scope (process-group containment) Stop could reach the
 //!   terminal only, so no terminal is used there ([`ExternalTerminal::find`]
-//!   gives `None`). A terminal that hands its windows to a server process
-//!   (`gnome-terminal`, used last and with `--wait`) keeps the program
-//!   outside the scope too (W3-D9).
+//!   gives `None`). Every terminal used keeps its window, and so the
+//!   program, in its own process; `gnome-terminal` is not used, as it hands
+//!   the window to `gnome-terminal-server`, outside the scope (W3-D9).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -55,9 +55,16 @@ const TERMINAL_DIRS: [&str; 2] = ["/usr/bin", "/bin"];
 /// The terminals tried, in order, with the arguments that come before the
 /// command they run. `x-terminal-emulator` is Debian's choice of the
 /// user's terminal; it is used only when it leads to a terminal known to
-/// keep its window in its own process ([`LINKABLE_TERMINALS`]), as others
-/// (with a server process) come later with the flags that make them wait.
-const TERMINALS: [(&str, &[&str]); 8] = [
+/// keep its window in its own process ([`LINKABLE_TERMINALS`]). The others
+/// keep it there too, `konsole` and `xfce4-terminal` with the flags that
+/// make them.
+///
+/// `gnome-terminal` is deliberately not listed: it hands its window to
+/// `gnome-terminal-server`, so the program would run outside the run's
+/// cgroup scope, limits and environment, and Stop would end only the
+/// waiting client (W3-D9, the M3 review's TM-M3-3). A system with none of
+/// these has no terminal, and the console offers to run in the app.
+const TERMINALS: [(&str, &[&str]); 7] = [
     ("x-terminal-emulator", &["-e"]),
     ("konsole", &["--nofork", "-e"]),
     ("xfce4-terminal", &["--disable-server", "-x"]),
@@ -65,7 +72,6 @@ const TERMINALS: [(&str, &[&str]); 8] = [
     ("alacritty", &["-e"]),
     ("foot", &[]),
     ("xterm", &["-e"]),
-    ("gnome-terminal", &["--wait", "--"]),
 ];
 
 /// The terminals `x-terminal-emulator` may stand for: ones whose window
@@ -213,8 +219,7 @@ fn stands_for_a_linkable_terminal(program: &Path) -> bool {
 /// How a program in a terminal program ended, from the status [`SCRIPT`]
 /// wrote: its exit code, or, as the shell writes it, 128 + the number of the
 /// signal that ended it. `None` when the file is missing or not a number
-/// (the window was closed before the program ended, or a terminal handed it
-/// to a server process).
+/// (the window was closed before the program ended).
 pub(super) fn read_status(status_file: &Path) -> Option<b2c_process::ExitStatus> {
     let text = std::fs::read_to_string(status_file).ok()?;
     let code: i32 = text.trim().parse().ok()?;
@@ -282,6 +287,28 @@ mod tests {
         std::fs::create_dir_all(&other).unwrap();
         std::fs::write(other.join("xterm"), "").unwrap();
         assert_eq!(ExternalTerminal::find_in(&[&other]), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn gnome_terminal_is_never_chosen() {
+        // gnome-terminal hands its window to gnome-terminal-server, outside
+        // the run's scope (W3-D9): with it the only terminal in either
+        // folder, there is no terminal.
+        let dir = tempfile::tempdir().unwrap();
+        let usr_bin = dir.path().join("usr/bin");
+        let bin = dir.path().join("bin");
+        tool(&usr_bin.join("gnome-terminal"));
+        tool(&bin.join("gnome-terminal"));
+        assert_eq!(ExternalTerminal::find_in(&[&usr_bin, &bin]), None);
+        // Nor through x-terminal-emulator leading to it.
+        std::os::unix::fs::symlink(
+            usr_bin.join("gnome-terminal"),
+            usr_bin.join("x-terminal-emulator"),
+        )
+        .unwrap();
+        assert_eq!(ExternalTerminal::find_in(&[&usr_bin, &bin]), None);
+        assert!(TERMINALS.iter().all(|(name, _)| !name.contains("gnome")));
     }
 
     #[test]

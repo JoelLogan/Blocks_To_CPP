@@ -27,7 +27,10 @@ const PRESS_TIMEOUT_MS = 60_000;
 /** The folders the app looks for a terminal in (`TERMINAL_DIRS`). */
 export const LINUX_TERMINAL_DIRS: readonly string[] = ['/usr/bin', '/bin'];
 
-/** The terminals the app tries, in its order (`TERMINALS`). */
+/**
+ * The terminals the app tries, in its order (`TERMINALS`). `gnome-terminal` is not one: it hands
+ * its window to `gnome-terminal-server`, outside the run's cgroup scope (W3-D9).
+ */
 export const LINUX_TERMINALS: readonly string[] = [
   'x-terminal-emulator',
   'konsole',
@@ -36,7 +39,6 @@ export const LINUX_TERMINALS: readonly string[] = [
   'alacritty',
   'foot',
   'xterm',
-  'gnome-terminal',
 ];
 
 /** What `x-terminal-emulator` may stand for (`LINKABLE_TERMINALS`). */
