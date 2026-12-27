@@ -640,6 +640,18 @@ describe('lexSlot, names that several entities share (B2C-E0216)', () => {
     expect(lexSlot('max', withLocal).ambiguous).toBeUndefined();
   });
 
+  it('tells namespaces apart by their names, as the scope’s namespaceNames gives them', () => {
+    // `geo` opened again in a second block (`sym_geo2`), which the scope does not list.
+    const where = new Map([...WHERE, ['max_geo', 'sym_geo2']]);
+    const scope = at({
+      namespaceAt: 'sym_geo2',
+      stdVisible: true,
+      namespaceOf: (id) => where.get(id) ?? null,
+      namespaceNames: (id) => (id === 'sym_geo2' || id === 'sym_geo' ? ['geo'] : null),
+    });
+    expect(lexSlot('max geo::max', scope).tokens).toEqual([{ ref: 'max_geo' }, { ref: 'max_geo' }]);
+  });
+
   it('makes names that lookup does not reach ambiguous when several namespaces declare them', () => {
     const scope = at({}, only(['area_geo', 'area_shapes']));
     expect(lexSlot('area', scope).ambiguous?.[0]?.candidates.map((c) => c.spelling)).toEqual([

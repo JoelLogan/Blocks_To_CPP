@@ -50,6 +50,13 @@ export interface LexScope {
    * members are found with the global namespace's.
    */
   readonly nominated?: readonly string[];
+  /**
+   * The names of a namespace's path, outermost first (`['geo', 'inner']`), by any symbol ID of one
+   * of its *namespace* blocks, or null when it is not known. Without it (or for an ID it does not
+   * know) the path is read from the namespace symbols in `symbols`, which list each top-level
+   * namespace by one block only.
+   */
+  readonly namespaceNames?: (id: string) => readonly string[] | null;
 }
 
 /** An entity a plain name typed in a slot may mean (06 §6.14.11). */
@@ -575,11 +582,25 @@ export function ambiguousNameMessage(name: string, spellings: readonly string[])
   return `\`${name}\` could mean ${list}: ${which} visible here, so C++ can't tell which one you mean. Write the one you mean.`;
 }
 
-/** The names of a namespace's path, outermost first (`null`: the global namespace). */
-function namespacePath(id: string | null, byId: ReadonlyMap<string, SymbolInfo>): string[] {
+/**
+ * The names of a namespace's path, outermost first (`null`: the global namespace): the scope's
+ * `namespaceNames` when it knows the namespace, else by the namespace symbols the scope lists.
+ */
+function namespacePath(
+  id: string | null,
+  byId: ReadonlyMap<string, SymbolInfo>,
+  names?: LexScope['namespaceNames'],
+): string[] {
+  if (id === null) {
+    return [];
+  }
+  const known = names?.(id) ?? null;
+  if (known !== null && known.length > 0) {
+    return known.slice();
+  }
   const path: string[] = [];
   const seen = new Set<string>();
-  for (let at = id; at !== null && !seen.has(at);) {
+  for (let at: string | null = id; at !== null && !seen.has(at);) {
     seen.add(at);
     const space = byId.get(at);
     // A namespace the scope does not list: its ID stands for its name, apart from every other.
@@ -593,7 +614,10 @@ function namespacePath(id: string | null, byId: ReadonlyMap<string, SymbolInfo>)
 export function qualifiedSpelling(symbol: SymbolInfo, scope: LexScope): string {
   const byId = new Map(scope.symbols.map((info) => [info.id, info]));
   const namespaceOf = scope.namespaceOf;
-  const path = namespaceOf === undefined ? [] : namespacePath(namespaceOf(symbol.id), byId);
+  const path =
+    namespaceOf === undefined
+      ? []
+      : namespacePath(namespaceOf(symbol.id), byId, scope.namespaceNames);
   return path.length === 0 ? `::${symbol.name}` : `${path.join('::')}::${symbol.name}`;
 }
 
@@ -628,7 +652,10 @@ export function nameCandidates(word: string, scope: LexScope): NameCandidate[] {
     if (symbol.name !== word || !DEFINITION_KINDS.has(symbol.kind)) {
       continue;
     }
-    const path = namespaceOf === undefined ? [] : namespacePath(namespaceOf(symbol.id), byId);
+    const path =
+      namespaceOf === undefined
+        ? []
+        : namespacePath(namespaceOf(symbol.id), byId, scope.namespaceNames);
     const key = path.join('::');
     if (!groups.has(key)) {
       groups.set(key, { path, symbol });
@@ -647,9 +674,9 @@ export function nameCandidates(word: string, scope: LexScope): NameCandidate[] {
       .sort((a, b) => (a.spelling < b.spelling ? -1 : a.spelling > b.spelling ? 1 : 0));
   const library = `std::${word}`;
   const standard = scope.stdVisible && isLibraryName(library);
-  const enclosing = namespacePath(scope.namespaceAt ?? null, byId);
+  const enclosing = namespacePath(scope.namespaceAt ?? null, byId, scope.namespaceNames);
   const nominated = (scope.nominated ?? [])
-    .map((id) => namespacePath(id, byId))
+    .map((id) => namespacePath(id, byId, scope.namespaceNames))
     .filter((path) => path.length === 1)
     .map((path) => path.join('::'));
   for (let depth = enclosing.length; depth >= 0; depth--) {
@@ -788,15 +815,8 @@ class Resolver {
 
   /** Whether the namespace `id` (null: global scope) is the path of names `path`, outermost first. */
   private inNamespaces(id: string | null, path: readonly string[]): boolean {
-    let current = id;
-    for (let index = path.length - 1; index >= 0; index--) {
-      const space = current === null ? undefined : this.byId.get(current);
-      if (space?.kind !== 'namespace' || space.name !== path[index]) {
-        return false;
-      }
-      current = space.parent ?? null;
-    }
-    return current === null;
+    const found = namespacePath(id, this.byId, this.scope.namespaceNames);
+    return found.length === path.length && found.every((name, index) => name === path[index]);
   }
 
   /** A name after `.` or `->`: a field of the left operand's struct, or a library member. */

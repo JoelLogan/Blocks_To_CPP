@@ -80,6 +80,45 @@ function namespaceInDocument(index: DocumentIndex, blockId: string): string | nu
   return null;
 }
 
+/** The name a namespace block's declaration field holds, or null. */
+function declaredName(value: unknown): string | null {
+  return typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { name?: unknown }).name === 'string'
+    ? (value as { name: string }).name
+    : null;
+}
+
+/** The names of the namespace blocks around `block` and of `block` itself, outermost first. */
+function namesOnCanvas(block: Blockly.Block): string[] {
+  const names: string[] = [];
+  for (let at: Blockly.Block | null = block; at !== null; at = at.getSurroundParent()) {
+    if (at.type === NAMESPACE_BLOCK) {
+      const field = at.getField(NAMESPACE_NAME);
+      names.unshift(field instanceof B2cSymbolDeclField ? (field.getDecl()?.name ?? '') : '');
+    }
+  }
+  return names;
+}
+
+/** The names of the namespace blocks around block `blockId` of the document and its own. */
+function namesInDocument(index: DocumentIndex, blockId: string): string[] {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (let at: string | null = blockId; at !== null && !seen.has(at);) {
+    seen.add(at);
+    const place = index.blocks.get(at);
+    if (place === undefined) {
+      break;
+    }
+    if (place.block.type === NAMESPACE_BLOCK) {
+      names.unshift(declaredName(place.block.fields?.[NAMESPACE_NAME]) ?? '');
+    }
+    at = place.parent;
+  }
+  return names;
+}
+
 /** Whether a *use namespace* block names `std` and takes part in the program. */
 function usesStd(block: Blockly.Block): boolean {
   return block.getFieldValue(USE_FIELD) === STD_NAMESPACE_VALUE && block.isEnabled();
@@ -189,6 +228,28 @@ export function createSlotServices(deps: SlotServiceDeps): SlotServices {
         }
       }
       return [...found];
+    },
+    namespaceNames: (nsId) => {
+      const workspace = deps.workspace;
+      for (const block of workspace.getBlocksByType(NAMESPACE_BLOCK, false)) {
+        const field = block.getField(NAMESPACE_NAME);
+        if (field instanceof B2cSymbolDeclField && field.getDecl()?.sym === nsId) {
+          return namesOnCanvas(block);
+        }
+      }
+      const known = documentIndex();
+      if (known === null) {
+        return null;
+      }
+      for (const [id, place] of known.blocks) {
+        if (
+          place.block.type === NAMESPACE_BLOCK &&
+          declaredSym(place.block.fields?.[NAMESPACE_NAME]) === nsId
+        ) {
+          return namesInDocument(known, id);
+        }
+      }
+      return null;
     },
     namespaceOf: (symId) => {
       const declBlock = symbol(symId)?.declBlock;

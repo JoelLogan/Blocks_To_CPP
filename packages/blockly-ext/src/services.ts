@@ -230,6 +230,11 @@ export interface SlotServices {
    * (the lexer's `LexScope.nominated`).
    */
   nominatedAt?(blockId: string): readonly string[];
+  /**
+   * The names of the path of the namespace that a *namespace* block's symbol `nsId` declares,
+   * outermost first, or null (the lexer's `LexScope.namespaceNames`).
+   */
+  namespaceNames?(nsId: string): readonly string[] | null;
   /** The accessible name of the editor of input `input` of `parent`, or null for the default. */
   label?(parent: Blockly.Block, input: string): string | null;
   /** Says `text` in the editor's live region of `workspace`; whether it could. */
@@ -436,13 +441,14 @@ export function slotNamespaceOf(): ((symId: string) => string | null) | undefine
 }
 
 /**
- * What the lexer needs to know about the namespaces at block `blockId`: the namespace it is in and
- * the user namespaces nominated there ({@link SlotServices.namespaceAt}, `nominatedAt`), each
- * left out when there is no service or it fails.
+ * What the lexer needs to know about the namespaces at block `blockId`: the namespace it is in, the
+ * user namespaces nominated there and each namespace's names ({@link SlotServices.namespaceAt},
+ * `nominatedAt`, `namespaceNames`), each left out when there is no service or it fails.
  */
 export function slotNamespaces(blockId: string): {
   readonly namespaceAt?: string | null;
   readonly nominated?: readonly string[];
+  readonly namespaceNames?: (id: string) => readonly string[] | null;
 } {
   const services = slotServices();
   let namespaceAt: string | null | undefined;
@@ -461,9 +467,23 @@ export function slotNamespaces(blockId: string): {
   } catch {
     nominated = undefined;
   }
+  const namespaceNames =
+    services?.namespaceNames === undefined
+      ? undefined
+      : (id: string): readonly string[] | null => {
+          try {
+            const answer = services.namespaceNames?.(id);
+            return Array.isArray(answer) && answer.every((name) => typeof name === 'string')
+              ? answer
+              : null;
+          } catch {
+            return null;
+          }
+        };
   return {
     ...(namespaceAt === undefined ? {} : { namespaceAt }),
     ...(nominated === undefined ? {} : { nominated }),
+    ...(namespaceNames === undefined ? {} : { namespaceNames }),
   };
 }
 

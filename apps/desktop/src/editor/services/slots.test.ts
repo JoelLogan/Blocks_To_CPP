@@ -164,6 +164,8 @@ describe('the namespaces at a slot', () => {
     expect(slots.nominatedAt?.('after')).toEqual(['s_geo', 's_shapes']);
     workspace.getBlockById('file')?.setDisabledReason(true, 'manually_disabled');
     expect(slots.nominatedAt?.('after')).toEqual(['s_shapes']);
+    expect(slots.namespaceNames?.('s_geo')).toEqual(['geo']);
+    expect(slots.namespaceNames?.('s_unknown')).toBeNull();
   });
 });
 
