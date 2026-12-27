@@ -1423,6 +1423,14 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   editor closes, and the editor's box grows with the text meanwhile. At
   1,000 blocks the longest task per keystroke fell from ~750–800 ms to
   ~25 ms.
+- The analysis allocates less than half as often (R14): IDs share their
+  text, so a clone copies a pointer; a type check builds its message only
+  when it reports; the declaration pass keeps one stack of the lists
+  around a block; the lookup model's walk allocates no scratch per
+  expression; and number literals are read without copies. At 1,000
+  blocks one analysis takes ~29% fewer instructions (back at M2's count),
+  the native `pipeline/analyze` ~23% less time and `pipeline/preview` ~9%
+  less. The generated C++ and every diagnostic are unchanged.
 
 ### Removed
 

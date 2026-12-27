@@ -873,6 +873,90 @@ w4-appearance-expert.md. The scope query's shadowing of another module's
 shared definition (§3.9) is reworked (R8, `d58197f`), and the toolbox's too (R8b, `0a747fe`), and the type menus' (R8c, `1d17457`). The friendly g++ rules were recorded
 against GCC 13 only; GCC 11 and 14 are installed here, GCC 15 is not.
 
+#### R14: the analysis's allocations
+
+Owner approval of 2026-12-26, before the M3 pull request.
+
+**The finding.** In CI's same-machine A/B runs on Linux, the preview's
+`update()` at 1,000 blocks was 34–53% slower than at M2 (53–63 ms), over
+N4's target of < 50 ms (`webview.preview-1000.update-p95`, 01 §1.4,
+worker.md §9); the Windows A/B numbers were too noisy to use. The nightly's
+console, edit and drag flags on Windows were the runner's noise: the
+same-machine A/B showed no regression there, and an A/A run on identical
+code gave +18.4% on the Windows drag. The native benchmark showed the
+stage: `pipeline/analyze` 4.3–5.1 ms at M2 (`22c2532`) and 7.9–8.2 ms at
+`f80e3f6`, resolve +10%, generate +20%, load unchanged. callgrind
+(instruction counts, deterministic) put one `b2c_lang::lower::run` at
+~23.6 M instructions at M2 and ~33.6 M (+42%), most of it from W1's typed
+slots (2026-10-25, ADR-0017, ADR-0018) and the rest spread thinly over the
+later waves; inside it, `malloc` and `free` ~33%, `memcmp` ~13% (string
+keys of `BTreeMap` and `BTreeSet` lookups) and `memcpy` ~6%. Of the
+~72,400 allocations of one analysis, ~29,000 were clones of IDs.
+
+**What R14 changed**, each a commit with no behaviour change (the tests,
+the snapshots, the golden C++ and the diagnostics are the same):
+
+1. `433055c`: block, symbol, module and project IDs share their text
+   (`Arc<str>`), so a clone copies a pointer; the analysis gives each node
+   it builds its block's and module's IDs.
+2. `f757452`: a type check builds its message's words (the subject, both
+   types' phrases, the location, the variable's quoted name) only when it
+   reports.
+3. `ad85055`: the declaration pass (`collect`) keeps one stack of the
+   statement lists around a block, where each statement copied its path.
+4. `20ab796`: the lookup model's spelling walk allocates no scratch per
+   expression (`layout::user_types` answers a type that names no user type
+   without a walk; `expr_references` reuses one stack).
+5. `9cd7640`: a number literal is read without copies (no separator, no
+   copy; the value written as a `u64`, not with `i128`'s `Display`).
+
+**Before and after**, on the generated 1,000-block document of the native
+benchmark. Instructions (callgrind, per run of a stage, the plain
+document unless named): exact. Times: criterion medians of three
+alternating runs of each build on this container (which varies ~15%
+between runs; three earlier rounds, taken while a test run was ending,
+were discarded). The WebAssembly `update()`: the core's export called in
+Node 22 on the plain document's canonical text, 60 calls a run, the median
+of the last 50, three alternating runs.
+
+| Measure | `f80e3f6` | After R14 | Change |
+| --- | ---: | ---: | ---: |
+| `lower::run`, instructions | 33.56 M | 23.85 M | −28.9% |
+| `analyze_with` (with the analysis's drop), instructions | 37.52 M | 26.15 M | −30.3% |
+| `analyze_with`, W2's blocks of every kind, instructions | 33.67 M | 25.34 M | −24.7% |
+| Allocations in one analysis | 72,400 | 32,100 | −55.6% |
+| resolve, instructions | 14.58 M | 13.46 M | −7.7% |
+| generate, instructions | 23.89 M | 19.05 M | −20.3% |
+| preview (load to C++), instructions | 187.3 M | 167.2 M | −10.7% |
+| `pipeline/analyze`, criterion | 5.30 ms | 4.08 ms | −23.0% |
+| `pipeline/resolve`, criterion | 1.55 ms | 1.53 ms | −1.0% |
+| `pipeline/generate`, criterion | 2.64 ms | 2.22 ms | −15.8% |
+| `pipeline/preview`, criterion | 18.94 ms | 17.27 ms | −8.8% |
+| WebAssembly `update()`, Node 22 | 57.1 ms | 54.7 ms | −4.1% |
+| The core's module after wasm-opt -Oz | 1,794,594 | 1,796,867 | +2,273 bytes |
+
+Step by step, `lower::run` was 27.84 M after `433055c` (−17.0%), 26.12 M
+after `f757452`, 24.67 M after `ad85055`, 24.04 M after `20ab796` and
+23.85 M after `9cd7640`: the analysis is back at M2's instruction count.
+The webview benchmark itself was not run here (it needs two release builds
+of the app); the A/B job of the pull request measures it.
+
+**What is left.** In the analysis: the maps keyed by block ID that every
+block is recorded in (`ScopeIndex`'s positions, the slot types, the
+spelling's places), whose lookups are most of the remaining `memcmp`; the
+`String` of a `Part` that each origin and location copies; the `Vec` that
+`ExprKind::children` and `nesting::parts` return for each node. Each is
+0.5–2.5 M instructions of an analysis. Outside it, in `update()`: the
+analysis is ~11% of its native instructions now. Its two SHA-256 hashes,
+of the canonical text (`textHash`) and of the semantic serialisation
+(`contentHash`), with the two serialisations, are ~45%, and the load
+~23%; in WebAssembly the core's `canonical()` export (a load, the
+canonical text and both hashes, the text returned) takes ~39 ms in Node
+where `update()` takes ~55 ms. N4's < 50 ms
+needs work there: **for the owner**, a package that hashes the document
+once per update, or makes one serialisation serve both hashes, is the
+next lever (each hash's definition is in the spec, so it is a decision).
+
 ### 3.11 W6: the close-out
 
 Four of W6's parts are done on 2026-12-21, on `ccr-01f82d9b-v70u20` from
