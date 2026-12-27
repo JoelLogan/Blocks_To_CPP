@@ -253,15 +253,19 @@ token. Its rules:
 
 * **Names** follow the identifier rule (1 to 64 ASCII letters, digits and
   `_`, starting with a letter;
-  [08 §8.4.1](08-security.md#841-identifiers)). A plain name becomes a
-  `ref` to the first symbol of that name the scope lists (the innermost
-  first, so an inner name hides an outer one); a qualified one by its
-  namespaces (`geo::area`, `::count`) or as an enumerator
-  (`Color::red`). With no symbol, a name of the library table becomes one
-  `kw` holding its qualified C++ spelling (`{"kw": "std::sqrt"}`), typed
-  unqualified only where unqualified standard names are visible (Textbook
-  style, or a *use namespace std* that reaches the slot), as C++'s lookup
-  finds them. After `.`, a name is a `ref` to the field of that name of the
+  [08 §8.4.1](08-security.md#841-identifiers)). A plain name becomes what
+  C++'s lookup finds there
+  ([06 §6.14.11](06-compiler-pipeline.md#61411-names-typed-in-slots)): a
+  local of that name (an inner name hides an outer one), else a definition
+  of the innermost namespace around the slot that has the name, else one
+  of the global namespace, of a nominated namespace or, where unqualified
+  standard names are visible (Textbook style, or a *use namespace std*
+  that reaches the slot), a name of the library table, which becomes one
+  `kw` holding its qualified C++ spelling (`{"kw": "std::sqrt"}`). When
+  several entities remain there, the name stays `text` and the analysis
+  says `B2C-E0216`, with a quick fix per candidate. A qualified name is
+  found by its namespaces (`geo::area`, `::count`, `std::max`) or as an
+  enumerator (`Color::red`). After `.`, a name is a `ref` to the field of that name of the
   struct the left operand has (worked out from the types of a chain of
   names, fields, `[ ]` and calls), a `kw` of a library member
   (`{"kw": "size"}`), or `text`. `and`, `or` and `not` are `op` tokens;
