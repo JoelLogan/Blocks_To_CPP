@@ -1198,7 +1198,7 @@ Agreed, 2026-12-21: the owner decided §11 as recommended.
   before the M3 pull request (R13g, below).
 * R13 is complete.
 * **R13g, `B2C-E0216` for typed names: done on 2026-12-27** (`e62cd2e`,
-  `dcd6e42`). The core is 1,806,732 bytes after wasm-opt -Oz (1,796,867
+  `dcd6e42`, `40a0e58`). The core is 1,806,732 bytes after wasm-opt -Oz (1,796,867
   before, +9,865; gzip -9 699,861; budget 1,950,000). As built:
   * **The rule** (06 §6.14.11, the lookup of §6.14.2): a local of the name
     hides every definition; else the enclosing user namespaces from the
@@ -1239,7 +1239,13 @@ Agreed, 2026-12-21: the owner decided §11 as recommended.
     listed first). The scope index lists a namespace's members by their own
     name everywhere (06 §6.5), so the lexer needed the slot's namespace and
     the nominated ones: the slot services gain `namespaceAt` and
-    `nominatedAt`, read from the canvas as `stdVisible` is.
+    `nominatedAt`, read from the canvas as `stdVisible` is. The scope lists
+    each top-level namespace by one block and no nested one, so a third
+    service, `namespaceNames` (`40a0e58`), gives a namespace block's path
+    of names from the canvas or the document, and the lexer compares
+    namespaces by those names, for qualified names (`geo::area`) too: a
+    definition in a namespace opened again in a second block, or in a
+    nested one, was not found by its qualified name before.
   * **Short of C++:** Textbook style counts as nominating `std` in every
     file, on both sides (the lexer cannot know which files include a
     standard header); argument-dependent lookup of a typed call adds no

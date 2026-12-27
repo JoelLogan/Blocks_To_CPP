@@ -268,6 +268,48 @@ describe('ProblemsPanel', () => {
     await expectNoAxeViolations(screen.getByTestId('problems-panel'));
   });
 
+  it('offers each of a row’s fixes, the others reached with F2 and the arrow keys', () => {
+    const first = vi.fn(() => true);
+    const second = vi.fn(() => true);
+    const third = vi.fn(() => true);
+    renderPanel({
+      fixOf: (row) =>
+        row.key === 'b2'
+          ? [
+              { title: 'Use “::max”', apply: first },
+              { title: 'Use “geo::max”', apply: second },
+              { title: 'Use “std::max”', apply: third },
+            ]
+          : null,
+    });
+    const buttons = screen.getAllByRole('button', { name: /^Fix:/u });
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      'Fix: Use “::max”',
+      'Fix: Use “geo::max”',
+      'Fix: Use “std::max”',
+    ]);
+    const [main, middle, last] = buttons;
+    if (main === undefined || middle === undefined || last === undefined) {
+      throw new Error('three fixes');
+    }
+    // One Tab stop still: the others are the cell's widgets.
+    expect(middle.tabIndex).toBe(-1);
+    expect(last.tabIndex).toBe(-1);
+    act(() => {
+      main.focus();
+    });
+    fireEvent.keyDown(main, { key: 'F2' });
+    expect(document.activeElement).toBe(middle);
+    fireEvent.keyDown(middle, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(last);
+    fireEvent.keyDown(last, { key: 'Escape' });
+    expect(document.activeElement).toBe(main);
+    fireEvent.click(last);
+    expect(third).toHaveBeenCalledTimes(1);
+    expect(first).not.toHaveBeenCalled();
+    expect(second).not.toHaveBeenCalled();
+  });
+
   it('offers Copy bug report… with a generator bug’s compiler message', () => {
     const onCopyBugReport = vi.fn();
     renderPanel({ reportsBug: (row) => row.key === 'b4', onCopyBugReport });

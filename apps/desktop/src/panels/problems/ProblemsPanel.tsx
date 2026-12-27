@@ -45,8 +45,11 @@ export interface ProblemsPanelProps {
   onShowRaw: (item: ProblemItem) => void;
   /** The person asked for the diagnostics reference (it opens in the web browser). */
   onLearnMore: () => void;
-  /** The quick fix of a row, or `null` (none by default). */
-  fixOf?: (item: ProblemItem) => ProblemFix | null;
+  /**
+   * The quick fix of a row, or its fixes when it has several (one per candidate of `B2C-E0216`), or
+   * `null` (none by default).
+   */
+  fixOf?: (item: ProblemItem) => ProblemFix | readonly ProblemFix[] | null;
   /**
    * Whether a row offers *Copy bug report…* (a generator bug, 07 §7.5.3), shown with its
    * compiler message; none by default.
@@ -75,7 +78,9 @@ interface CellPosition {
  * Ctrl+Home and Ctrl+End, Page Up and Page Down; Enter or a click activates a row. Compiler, linker
  * and toolchain rows can reveal the original compiler text, and a generator bug's row then offers
  * *Copy bug report…* in its message cell: F2 there moves into it, Escape back to the cell (the
- * grid's widget-in-a-cell keys), so the grid keeps its one Tab stop. A row with a quick fix offers it in its *Details* cell (*Fix: …*). *Learn
+ * grid's widget-in-a-cell keys), so the grid keeps its one Tab stop. A row with a quick fix offers it in its *Details* cell (*Fix: …*); a row with several shows each, the first as the
+ * cell's control and the others as its widgets, which F2 reaches from it, the arrow keys move
+ * between and Escape leaves. *Learn
  * more* opens the diagnostics reference in the web browser, and says so.
  */
 export function ProblemsPanel({
@@ -249,7 +254,11 @@ export function ProblemsPanel({
                   } as const;
                 };
                 const { diagnostic } = item;
-                const fix = item.stale ? null : (fixOf?.(item) ?? null);
+                const offered = item.stale ? null : (fixOf?.(item) ?? null);
+                const fixes: readonly ProblemFix[] =
+                  offered === null ? [] : 'apply' in offered ? [offered] : offered;
+                const fix = fixes[0] ?? null;
+                const more = fixes.slice(1);
                 return (
                   <div
                     key={item.key}
@@ -319,11 +328,51 @@ export function ProblemsPanel({
                             fix.apply();
                           }}
                           onKeyDown={(event) => {
+                            // Into the cell's other fixes, as F2 reaches a message cell's widget.
+                            const next = event.currentTarget.nextElementSibling;
+                            if (event.key === 'F2' && next instanceof HTMLElement) {
+                              event.preventDefault();
+                              next.focus();
+                              return;
+                            }
                             onCellKeyDown(event, { row, col: DETAILS_COLUMN });
                           }}
                         >
                           {`Fix: ${fix.title}`}
                         </button>
+                        {more.map((other, index) => (
+                          <button
+                            key={`${String(index)}:${other.title}`}
+                            type="button"
+                            className="b2c-problems-fix"
+                            tabIndex={-1}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setFocus({ row, col: DETAILS_COLUMN });
+                              other.apply();
+                            }}
+                            onKeyDown={(event) => {
+                              const here = event.currentTarget;
+                              const to =
+                                event.key === 'ArrowRight' || event.key === 'ArrowDown'
+                                  ? here.nextElementSibling
+                                  : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+                                    ? here.previousElementSibling
+                                    : event.key === 'Escape'
+                                      ? here.parentElement?.firstElementChild
+                                      : null;
+                              if (to instanceof HTMLElement) {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                to.focus();
+                              } else if (event.key !== 'Enter' && event.key !== ' ') {
+                                event.stopPropagation();
+                              }
+                            }}
+                          >
+                            {`Fix: ${other.title}`}
+                          </button>
+                        ))}
                       </div>
                     ) : hasRawText(diagnostic) ? (
                       <div className="b2c-problems-cell" role="gridcell">
