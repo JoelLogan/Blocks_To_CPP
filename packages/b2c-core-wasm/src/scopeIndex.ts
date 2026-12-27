@@ -144,8 +144,8 @@ export class ScopeIndex {
    * Reads `scope_index()`'s text for `preview`, the update it came with.
    *
    * @throws CoreError (`protocol`) for an index that is not version 1, belongs to another
-   *   document (its content hash is not the preview's), or has a parent that is not smaller than
-   *   its node or an index out of range.
+   *   document (its content hash is not the preview's), or has a name that is not a text, a parent
+   *   that is not smaller than its node or an index out of range.
    */
   static parse(json: string, preview: PreviewResult): ScopeIndex {
     let value: unknown;
@@ -169,7 +169,11 @@ export class ScopeIndex {
     if (!modules.every((id) => typeof id === 'string')) {
       refuse('a module is not an ID');
     }
-    const names = arrayOf(data.names, 'names').length;
+    const nameList = arrayOf(data.names, 'names');
+    if (!nameList.every((name) => typeof name === 'string')) {
+      refuse('a name is not a text');
+    }
+    const names = nameList.length;
     const trail = arrayOf(data.trail, 'trail');
     if (trail.length % 3 !== 0) {
       refuse('the trail is cut short');
