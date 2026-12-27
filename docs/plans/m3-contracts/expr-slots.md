@@ -1225,9 +1225,14 @@ Agreed, 2026-12-21: the owner decided §11 as recommended.
     explanation are `B2C-E0216`'s, in the same words
     (`ambiguousNameMessage`, a test on each side holds them).
   * **Fixes:** one per candidate, *Use “::max”*, *Use “geo::max”*, *Use
-    “std::max”*, in the message's order, in Problems and the block's menu,
-    each one undo step that puts the candidate's `ref` (or library `kw`)
-    in. The slot then shows the reference in the spelling that finds it
+    “std::max”*, in the message's order, in Problems and the block's menu
+    (which shows up to three fixes of a block), each one undo step that
+    puts the candidate's `ref` (or library `kw`) in. Problems showed one
+    fix per row; its *Details* cell now shows each of a row's fixes
+    (`e0ae296`), the first as the cell's button and the others as the
+    cell's widgets, which F2 reaches, the arrow keys move between and
+    Escape leaves, as the message cell's *Copy bug report…* is reached
+    (04 §4.4). The slot then shows the reference in the spelling that finds it
     again (`slotText`), so editing the slot later keeps it.
   * **Beyond the brief:** a name that lookup finds nowhere but that several
     namespaces' members visible there share (`geo::area` and
