@@ -629,17 +629,16 @@ The backend checks these itself and never relies on the UI:
   is the first found, only in `/usr/bin` and `/bin`, of
   `x-terminal-emulator -e` (only when it leads to `xterm`, `uxterm`,
   `lxterm`, `kitty`, `alacritty`, `foot` or `urxvt`), `konsole --nofork -e`,
-  `xfce4-terminal --disable-server -x`, `kitty`, `alacritty -e`, `foot`,
-  `xterm -e` and `gnome-terminal --wait --`. It runs
+  `xfce4-terminal --disable-server -x`, `kitty`, `alacritty -e`, `foot`
+  and `xterm -e`. `gnome-terminal` is not used: it hands its window to
+  `gnome-terminal-server`, so the program would run outside the run's
+  scope, limits and environment (decision W3-D9). The terminal runs
   `/bin/sh -c <fixed script> b2c-run <status file> <program> <args…>`: the
   program and its arguments are positional parameters, never part of the
   script, so no shell parses them. The script runs the program, writes its
   exit status into a status file in a new owner-only folder and waits for
   Enter; the terminal is in the run's cgroup scope, so Stop ends it and the
-  program. `gnome-terminal`, tried last, is the exception: it hands its
-  window to `gnome-terminal-server`, so the program runs outside the run's
-  scope, limits and environment, and Stop ends only the waiting client
-  (decision W3-D9; residual §8.14 item 3). The exit event reports the status from the file, or, without one
+  program. The exit event reports the status from the file, or, without one
   (the window was closed first), that how the program ended is not known,
   as `stopped`. With process-group containment only, Stop could not reach
   the program, so no terminal is used. On Windows the program is created

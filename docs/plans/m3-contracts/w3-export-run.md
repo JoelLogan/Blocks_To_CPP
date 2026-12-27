@@ -158,11 +158,13 @@ and stay in it.
   `xterm`, `uxterm`, `lxterm`, `kitty`, `alacritty`, `foot` or `urxvt`,
   terminals that keep the window in the process started), then a fixed list
   (`konsole --nofork -e`, `xfce4-terminal --disable-server -x`, `kitty`,
-  `alacritty -e`, `foot`, `xterm -e`, and last `gnome-terminal --wait --`),
-  each found only in `/usr/bin` and `/bin` (never `PATH` or the project). The
-  terminal runs `/bin/sh -c <fixed script> b2c-run <status file> <program>
-  <args…>`: the program and its arguments are positional parameters, never
-  part of the script, so no argument is ever parsed by a shell. The script
+  `alacritty -e`, `foot`, `xterm -e`), each found only in `/usr/bin` and
+  `/bin` (never `PATH` or the project). `gnome-terminal` is not used
+  (W3-D9, as amended): it hands its window to `gnome-terminal-server`,
+  outside the run's scope. The terminal runs `/bin/sh -c <fixed script>
+  b2c-run <status file> <program> <args…>`: the program and its arguments
+  are positional parameters, never part of the script, so no argument is
+  ever parsed by a shell. The script
   runs the program, writes its exit status into the status file (in a new
   owner-only folder) and waits for Enter; when the working folder cannot be
   opened it says so in the window and writes no status. The terminal is in
@@ -170,9 +172,8 @@ and stay in it.
   start in a session of their own. With process-group containment only,
   Stop could reach the terminal but not the program, so no terminal is used
   there (`noExternalTerminal`). The exit event reports the program's status
-  from the file, or, when the file is missing (the window was closed first,
-  or a terminal handed the window to a server process; `gnome-terminal`
-  needs `--wait` for this reason), _how the program ended is not known_
+  from the file, or, when the file is missing (the window was closed
+  first), _how the program ended is not known_
   with the neutral `stopped` status, never the terminal's own.
 * **Windows:** the program is created with `CREATE_NEW_CONSOLE` (a `conhost`
   window, or the user's default terminal), suspended, put in its Job Object
@@ -397,7 +398,7 @@ format 2) is W2's and W4's; the dialog leaves room for it.
 | W3-D6 | Makefile defaults | Sanitizers in debug on Linux and hardening on, both switchable (`SANITIZE=0`, `HARDEN=0`) |
 | W3-D7 | Close-input on Windows with a partly typed line | Accept that the line arrives with a line break (Linux: without) |
 | W3-D8 | Project settings as a page or a modal dialog | A page, as built (the spec says dialog); a modal can follow if usability tests ask for one |
-| W3-D9 | Linux terminals with a server process (`gnome-terminal`) | Used last, with `--wait`; the program then runs outside the app's containment, which the contract states |
+| W3-D9 | Linux terminals with a server process (`gnome-terminal`) | Used last, with `--wait`; the program then runs outside the app's containment, which the contract states. **Amended by the owner on 2026-12-27: `gnome-terminal` is dropped** (the M3 threat-model review's TM-M3-3): Stop ended only the waiting client and the program ran outside the run's scope, limits and environment. Without another listed terminal the run gives `noExternalTerminal` and the console offers to run in the app |
 
 ## 13. Status
 

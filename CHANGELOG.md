@@ -1451,6 +1451,12 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   previews on the main thread. Every build previews in the worker; the main
   thread previews only until the worker has started, and in the fallback.
   The test hook's `previewThread()` no longer answers `off`.
+- `gnome-terminal` as the separate terminal window on Linux (the owner's
+  amended W3-D9, the M3 threat-model review's TM-M3-3): it hands its
+  window to `gnome-terminal-server`, so the program ran outside the run's
+  cgroup scope, limits and environment, and _Stop_ ended only the waiting
+  client. Every terminal still listed keeps the program in the run's
+  scope; with none of them the console offers to run in the app.
 
 ### Fixed
 

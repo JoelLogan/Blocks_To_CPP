@@ -378,7 +378,9 @@ apply to every project on this computer:
 - **Run on errors**: _Disable Run_ (the default) or _Show problems_.
 - **Where programs run**: _In the console_ (the default) or _In a separate
   terminal window_, which opens a terminal window for each run while the
-  Console tab says how it ended.
+  Console tab says how it ended. On Linux this needs one of `xterm`,
+  Konsole, Xfce Terminal, kitty, Alacritty or foot; GNOME Terminal is not
+  used, as _Stop_ could not end a program running in it.
 - **Console**: how many lines the console keeps (1,000 to 100,000).
 - **Toolchain**: a link to the compiler page.
 - **Build cache**: **Clear build cache** asks first, then deletes the

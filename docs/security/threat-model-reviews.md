@@ -368,8 +368,8 @@ fix is still to come.
   kept for 90 days, whether or not cargo-geiger failed for a crate.
 
 **TM-M3-3 (low): under `gnome-terminal` a program runs outside the app's
-containment, and the specification does not say so.** Open; for the
-coordinator and the owner.
+containment, and the specification does not say so.** Fixed on 2026-12-27
+(`12ff9b6`), by the owner's decision.
 
 - *What:* decision W3-D9 (w3-export-run.md) uses `gnome-terminal --wait`
   last, and `external.rs` documents that it hands the window to
@@ -386,6 +386,11 @@ coordinator and the owner.
 - *Proposed:* say it in 07 §7.6.2 and add it to 08 §8.14 item 3, or show
   in the run status that the containment is the terminal's; accepted here
   as R-10 until then.
+- *Fix:* the owner amended W3-D9 to drop `gnome-terminal`: `external.rs`
+  no longer lists it, so every terminal used keeps the program in the run's
+  scope, and a machine with none of the others gets `noExternalTerminal`; a
+  unit test checks it is never chosen (it failed before the fix), and 07
+  §7.6.2 says it is not used.
 
 No finding of this review is a vulnerability that a project file, a
 clipboard payload or a web page can exploit.
@@ -421,7 +426,8 @@ New in M3:
 - **R-10** (§8.14, T12; TM-M3-3): a program run in a terminal window under
   `gnome-terminal` is outside the run's scope, limits and environment, and
   outlives *Stop* until its window is closed. Accepted with the owner's
-  W3-D9 until the specification states it.
+  W3-D9 until the specification states it. Closed (2026-12-27): fixed with
+  TM-M3-3 in `12ff9b6`.
 - **R-11** (§8.3, T2): export is allowed in Restricted Mode, so a
   restricted project's C++ can be built outside the app by whoever runs
   `make` or `cmake` on the export. Accepted for M3, where the export holds
@@ -437,7 +443,7 @@ New in M3:
   project may be exported, and what the export's README says, once project
   text reaches the build files or the sources unencoded.
 - TM-M3-3: the specification's text for `gnome-terminal`, or a change to
-  how it is used.
+  how it is used (done: fixed in `12ff9b6`).
 - The first weekly `cargo-geiger` artifact (TM-M3-2), read into that entry.
 - A nightly run of the `quick_line` fuzz target (added after `ec63248`).
 - TM-M2-6, the npm licence gate, still open.

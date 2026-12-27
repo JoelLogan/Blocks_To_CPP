@@ -836,10 +836,6 @@ CVE where applicable), and noted in the changelog.
    build and run when it quits normally, but it does not use
    `PR_SET_PDEATHSIG`, so after a crash a program can keep running. With
    cgroups, the next start of the app kills the `b2c-*` scopes whose owner has
-   died; without them, a process group can outlive the crash. A program run
-   in a `gnome-terminal` window (the external terminal's last choice, 07
-   §7.6.2) runs in `gnome-terminal-server`, outside the run's scope, limits
-   and environment, and *Stop* ends only the waiting client (residual R-10
-   of the M3 threat-model review).
+   died; without them, a process group can outlive the crash.
 4. **Same-user malware** can tamper with anything we store. This is outside
    any user-space application's control.
