@@ -220,6 +220,16 @@ export interface SlotServices {
    * `LexScope.namespaceOf`).
    */
   namespaceOf?(symId: string): string | null;
+  /**
+   * The namespace symbol ID that block `blockId` is in (the innermost), or null at global scope
+   * (the lexer's `LexScope.namespaceAt`).
+   */
+  namespaceAt?(blockId: string): string | null;
+  /**
+   * The user namespaces (symbol IDs) that a *use namespace* block nominates at block `blockId`
+   * (the lexer's `LexScope.nominated`).
+   */
+  nominatedAt?(blockId: string): readonly string[];
   /** The accessible name of the editor of input `input` of `parent`, or null for the default. */
   label?(parent: Blockly.Block, input: string): string | null;
   /** Says `text` in the editor's live region of `workspace`; whether it could. */
@@ -422,6 +432,38 @@ export function slotNamespaceOf(): ((symId: string) => string | null) | undefine
     } catch {
       return null;
     }
+  };
+}
+
+/**
+ * What the lexer needs to know about the namespaces at block `blockId`: the namespace it is in and
+ * the user namespaces nominated there ({@link SlotServices.namespaceAt}, `nominatedAt`), each
+ * left out when there is no service or it fails.
+ */
+export function slotNamespaces(blockId: string): {
+  readonly namespaceAt?: string | null;
+  readonly nominated?: readonly string[];
+} {
+  const services = slotServices();
+  let namespaceAt: string | null | undefined;
+  let nominated: readonly string[] | undefined;
+  try {
+    const answer = services?.namespaceAt?.(blockId);
+    namespaceAt = typeof answer === 'string' ? answer : answer === null ? null : undefined;
+  } catch {
+    namespaceAt = undefined;
+  }
+  try {
+    const answer = services?.nominatedAt?.(blockId);
+    nominated = Array.isArray(answer)
+      ? answer.filter((id): id is string => typeof id === 'string')
+      : undefined;
+  } catch {
+    nominated = undefined;
+  }
+  return {
+    ...(namespaceAt === undefined ? {} : { namespaceAt }),
+    ...(nominated === undefined ? {} : { nominated }),
   };
 }
 

@@ -10,7 +10,7 @@ import type { TokenJson } from '../generated/catalog';
 import type { SymbolInfo } from '../services';
 import { spaceAt, tokenParts } from '../shadows/tokens';
 import { missingSymbolLabel } from '../fields/symbol-ref';
-import type { LexScope } from './lex';
+import { nameCandidates, qualifiedSpelling, type LexScope } from './lex';
 
 /** Slot text with the character range of each token in it. */
 export interface SlotText {
@@ -37,10 +37,26 @@ function escaped(value: string, quote: string): string {
   return out;
 }
 
+/**
+ * How a definition or local reads: its plain name where lookup finds it alone (06 §6.14.11), else
+ * the qualified spelling that picks it (`::max`, `geo::area`), so that it lexes back to itself.
+ */
+function nameText(symbol: SymbolInfo, scope: LexScope): string {
+  const candidates = nameCandidates(symbol.name, scope);
+  const [only] = candidates;
+  return candidates.length === 1 &&
+    only !== undefined &&
+    'ref' in only.token &&
+    only.token.ref === symbol.id
+    ? symbol.name
+    : qualifiedSpelling(symbol, scope);
+}
+
 /** How a reference reads: the name that finds its symbol in `scope`. */
 function refText(
   id: string,
   byId: ReadonlyMap<string, SymbolInfo>,
+  scope: LexScope,
   fallback: (id: string) => string | null,
 ): string {
   const symbol = byId.get(id);
@@ -50,10 +66,10 @@ function refText(
   if (symbol.kind === 'enumerator' && symbol.owner !== undefined) {
     const owner = byId.get(symbol.owner);
     if (owner !== undefined) {
-      return `${owner.name}::${symbol.name}`;
+      return `${nameText(owner, scope)}::${symbol.name}`;
     }
   }
-  return symbol.name;
+  return symbol.kind === 'field' ? symbol.name : nameText(symbol, scope);
 }
 
 /**
@@ -86,7 +102,7 @@ export function slotText(
         : kind === 'chr'
           ? `'${escaped(value, "'")}'`
           : kind === 'ref'
-            ? refText(value, byId, nameOf)
+            ? refText(value, byId, scope, nameOf)
             : value;
     spans.push([text.length, text.length + shown.length]);
     text += shown;

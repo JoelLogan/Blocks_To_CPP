@@ -11,6 +11,7 @@ export {
   editorLabel,
   openSlotEditor,
   setSlotTokens,
+  slotLexScope,
   type SlotValue,
 } from './edit';
 export { DRAFT_FIELD, MAX_TOOLTIP_CHARS } from './render';

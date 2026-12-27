@@ -2,7 +2,9 @@
  * What the expression-slot editor of blockly-ext asks of the app (docs/plans/m3-contracts/
  * expr-slots.md §2.2): the core's `slot_parse` (on the main instance, synchronously, like
  * `canonical`), whether standard names are visible at a slot, which namespace a definition is in
- * (so `geo::area` resolves), the editor's accessible name, and its announcements.
+ * (so `geo::area` resolves), which namespace a slot is in and which user namespaces are nominated
+ * there (for C++'s lookup of a typed name, `B2C-E0216`), the editor's accessible name, and its
+ * announcements.
  *
  * The namespace of a definition comes from the workspace (decided for R13b): the namespace block
  * around the symbol's declaring block, or, for a block of another module, around it in the open
@@ -83,6 +85,15 @@ function usesStd(block: Blockly.Block): boolean {
   return block.getFieldValue(USE_FIELD) === STD_NAMESPACE_VALUE && block.isEnabled();
 }
 
+/** The user namespace a *use namespace* block nominates (its symbol ID), if it takes part. */
+function usedUserNamespace(block: Blockly.Block): string | null {
+  const value: unknown = block.getFieldValue(USE_FIELD);
+  // Standard namespaces are written `::std`, `::std::chrono`; a user namespace by its symbol.
+  return block.isEnabled() && typeof value === 'string' && value !== '' && !value.startsWith('::')
+    ? value
+    : null;
+}
+
 /** The statement a value block is part of: itself, or the block its value goes into. */
 function statementOf(block: Blockly.Block): Blockly.Block {
   let at = block;
@@ -151,6 +162,33 @@ export function createSlotServices(deps: SlotServiceDeps): SlotServices {
         }
       }
       return false;
+    },
+    namespaceAt: (blockId) => {
+      const block = deps.workspace.getBlockById(blockId);
+      return block === null ? null : namespaceOnCanvas(block);
+    },
+    nominatedAt: (blockId) => {
+      const workspace = deps.workspace;
+      const found = new Set<string>();
+      for (const use of workspace.getBlocksByType(USE_IN_FILE, false)) {
+        const id = usedUserNamespace(use);
+        if (id !== null) {
+          found.add(id);
+        }
+      }
+      const block = workspace.getBlockById(blockId);
+      // Every block before the slot's statement, in its list and in the lists around it.
+      for (
+        let at = block === null ? null : statementOf(block).getPreviousBlock();
+        at !== null;
+        at = at.getPreviousBlock()
+      ) {
+        const id = at.type === USE_HERE ? usedUserNamespace(at) : null;
+        if (id !== null) {
+          found.add(id);
+        }
+      }
+      return [...found];
     },
     namespaceOf: (symId) => {
       const declBlock = symbol(symId)?.declBlock;

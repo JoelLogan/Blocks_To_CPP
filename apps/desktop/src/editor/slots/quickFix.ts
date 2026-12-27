@@ -1,13 +1,20 @@
 /**
- * The expression slots' quick fix (docs/spec/04-user-interface.md §4.4, docs/plans/m3-contracts/
- * expr-slots.md §2.2, decision EXP-13): a name typed in a slot that nothing in scope declares
- * (`B2C-E0441` at one `text` token) and that is within two edits of exactly one symbol in scope
- * offers *Use “score”*, which puts that symbol's reference in its place as one undo step. None is
- * offered when two names are as close.
+ * The expression slots' quick fixes (docs/spec/04-user-interface.md §4.4, docs/plans/m3-contracts/
+ * expr-slots.md §2.2, decision EXP-13; 06 §6.14.11): a name typed in a slot that nothing in scope
+ * declares (`B2C-E0441` at one `text` token) and that is within two edits of exactly one symbol in
+ * scope offers *Use “score”*, which puts that symbol's reference in its place as one undo step;
+ * none is offered when two names are as close. A name that several entities share there
+ * (`B2C-E0216`) offers one fix per candidate, *Use “::max”*, *Use “std::max”*, each putting
+ * that candidate's reference (or library name) in its place, which the slot then shows in that
+ * spelling.
  */
 import {
+  AMBIGUOUS_NAME_CODE,
+  nameCandidates,
   readExprShadow,
   setSlotTokens,
+  slotLexScope,
+  type LexScope,
   type SymbolInfo,
   type TokenJson,
 } from '@blocks2cpp/blockly-ext';
@@ -106,6 +113,11 @@ export interface SlotFixContext {
   readonly moduleId: string;
   /** The symbols visible at input `input` of block `blockId`. */
   readonly symbolsAt: (blockId: string, input: string) => readonly SymbolInfo[];
+  /**
+   * The scope the slot's lexer resolves names in at input `input` of `block` (by default the slot
+   * services' answer, as when typing there).
+   */
+  readonly scopeAt?: (block: Blockly.Block, input: string) => LexScope;
 }
 
 /** A slot fix: its stable ID, its title, and the change. */
@@ -119,6 +131,7 @@ export interface SlotQuickFix {
 function target(
   diagnostic: Diagnostic,
   context: SlotFixContext,
+  code: string = SLOT_DRAFT_CODE,
 ): {
   block: Blockly.BlockSvg;
   input: string;
@@ -130,7 +143,7 @@ function target(
   const id = diagnostic.primary.block;
   const module = diagnostic.primary.module;
   if (
-    diagnostic.code !== SLOT_DRAFT_CODE ||
+    diagnostic.code !== code ||
     typeof part !== 'object' ||
     part.kind !== 'tokens' ||
     part.end !== part.start + 1 ||
@@ -165,28 +178,63 @@ export function useNameFix(diagnostic: Diagnostic, context: SlotFixContext): Slo
   return {
     id: `${diagnostic.code}:${found.block.id}:${found.input}:${String(found.index)}`,
     title: `Use “${symbol.name}”`,
-    apply() {
-      const now = target(diagnostic, context);
-      if (now?.name !== found.name || now.index !== found.index) {
-        return false;
-      }
-      const tokens = now.tokens.map((token, index) =>
-        index === now.index ? { ref: symbol.id } : token,
-      );
-      const outer = Blockly.Events.getGroup();
-      if (outer === '') {
-        Blockly.Events.setGroup(true);
-      }
-      try {
-        return setSlotTokens(now.block, now.input, tokens) !== null;
-      } catch (error: unknown) {
-        console.error('The quick fix could not be applied', error);
-        return false;
-      } finally {
-        if (outer === '') {
-          Blockly.Events.setGroup(false);
-        }
-      }
-    },
+    apply: () => replaceName(diagnostic, context, SLOT_DRAFT_CODE, found, { ref: symbol.id }),
   };
+}
+
+/**
+ * Puts `token` in place of the name the diagnostic names, while the slot still holds it there, as
+ * one undo step; whether it did.
+ */
+function replaceName(
+  diagnostic: Diagnostic,
+  context: SlotFixContext,
+  code: string,
+  found: { readonly name: string; readonly index: number },
+  replacement: TokenJson,
+): boolean {
+  const now = target(diagnostic, context, code);
+  if (now?.name !== found.name || now.index !== found.index) {
+    return false;
+  }
+  const tokens = now.tokens.map((token, index) => (index === now.index ? replacement : token));
+  const outer = Blockly.Events.getGroup();
+  if (outer === '') {
+    Blockly.Events.setGroup(true);
+  }
+  try {
+    return setSlotTokens(now.block, now.input, tokens) !== null;
+  } catch (error: unknown) {
+    console.error('The quick fix could not be applied', error);
+    return false;
+  } finally {
+    if (outer === '') {
+      Blockly.Events.setGroup(false);
+    }
+  }
+}
+
+/**
+ * *Use “::max”*, *Use “std::max”*: one fix per entity a name typed in a slot may mean
+ * (`B2C-E0216`), in the message's order; none when the slot no longer holds the name or it is no
+ * longer ambiguous there.
+ */
+export function ambiguousNameFixes(
+  diagnostic: Diagnostic,
+  context: SlotFixContext,
+): SlotQuickFix[] {
+  const found = target(diagnostic, context, AMBIGUOUS_NAME_CODE);
+  if (found === null) {
+    return [];
+  }
+  const scope = (context.scopeAt ?? slotLexScope)(found.block, found.input);
+  const candidates = nameCandidates(found.name, scope);
+  if (candidates.length < 2) {
+    return [];
+  }
+  return candidates.map((candidate) => ({
+    id: `${diagnostic.code}:${found.block.id}:${found.input}:${String(found.index)}:${candidate.spelling}`,
+    title: `Use “${candidate.spelling}”`,
+    apply: () => replaceName(diagnostic, context, AMBIGUOUS_NAME_CODE, found, candidate.token),
+  }));
 }

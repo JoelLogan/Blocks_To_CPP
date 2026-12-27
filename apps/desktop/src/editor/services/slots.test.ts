@@ -117,6 +117,56 @@ describe('the namespace of a definition', () => {
   });
 });
 
+describe('the namespaces at a slot', () => {
+  it('are the namespace block around it, and the user namespaces that use namespace nominates', () => {
+    const workspace = canvas([
+      {
+        type: 'program.namespace',
+        id: 'ns',
+        fields: { NAME: { sym: 's_geo', name: 'geo' } },
+        inputs: {
+          DEFINITIONS: {
+            block: {
+              type: 'func.define',
+              id: 'area',
+              fields: { NAME: { sym: 's_area', name: 'area' } },
+              inputs: { BODY: { block: PRINT('inside') } },
+            },
+          },
+        },
+      },
+      {
+        type: 'program.main',
+        id: 'main',
+        inputs: {
+          BODY: {
+            block: {
+              ...PRINT('before'),
+              next: {
+                block: {
+                  type: 'program.use_namespace_here',
+                  id: 'here',
+                  fields: { NS: 's_shapes' },
+                  next: { block: PRINT('after') },
+                },
+              },
+            },
+          },
+        },
+      },
+      { type: 'program.use_namespace', id: 'file', fields: { NS: 's_geo' } },
+      { type: 'program.use_namespace', id: 'std', fields: { NS: '::std' } },
+    ]);
+    const slots = services(workspace);
+    expect(slots.namespaceAt?.('inside')).toBe('s_geo');
+    expect(slots.namespaceAt?.('after')).toBeNull();
+    expect(slots.nominatedAt?.('before')).toEqual(['s_geo']);
+    expect(slots.nominatedAt?.('after')).toEqual(['s_geo', 's_shapes']);
+    workspace.getBlockById('file')?.setDisabledReason(true, 'manually_disabled');
+    expect(slots.nominatedAt?.('after')).toEqual(['s_shapes']);
+  });
+});
+
 describe('the label and the parse', () => {
   it('label the editor by its input and block, and parse with the running core', () => {
     const workspace = canvas([PRINT('p')]);

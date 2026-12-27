@@ -39,6 +39,7 @@ export {
   resetEditorServices,
   setEditorServices,
   setToolboxSymbols,
+  slotNamespaces,
   toolboxSymbolGroups,
   type DialogService,
   type SlotServices,

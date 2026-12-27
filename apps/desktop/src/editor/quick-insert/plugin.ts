@@ -12,7 +12,7 @@
  * editor is attached, and an item acts on the canvas it was used on.
  */
 import type { SymbolInfo } from '@blocks2cpp/b2c-core-wasm';
-import { getEditorServices } from '@blocks2cpp/blockly-ext';
+import { getEditorServices, slotNamespaces } from '@blocks2cpp/blockly-ext';
 import * as Blockly from 'blockly/core';
 
 import type { EditorContext, EditorPlugin } from '../../app/editor-types';
@@ -139,6 +139,7 @@ function lineScope(
     symbols,
     stdVisible,
     mode,
+    ...slotNamespaces(blockId ?? ''),
     ...(services?.namespaceOf === undefined
       ? {}
       : {

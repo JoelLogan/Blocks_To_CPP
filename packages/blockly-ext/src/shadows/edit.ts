@@ -47,11 +47,19 @@ import {
   parseSlot,
   slotLabel,
   slotNamespaceOf,
+  slotNamespaces,
   slotStdVisible,
   symbolsAt,
   type SymbolInfo,
 } from '../services';
-import { lexSlot, MAX_SLOT_CHARS, type LexScope, type Lexed } from '../slots/lex';
+import {
+  AMBIGUOUS_NAME_CODE,
+  ambiguousNameMessage,
+  lexSlot,
+  MAX_SLOT_CHARS,
+  type LexScope,
+  type Lexed,
+} from '../slots/lex';
 import { slotText } from '../slots/spans';
 import { drawHeld, holdDrawing, liveSlotValue, setLiveSlotValue, type LiveSlotValue } from './live';
 import { renderTokens, type ExprShadowBlock } from './render';
@@ -361,13 +369,18 @@ function editorField(shadow: Blockly.Block): B2cTextInputBase | null {
   return field instanceof B2cTextInputBase ? field : null;
 }
 
-/** The scope the lexer resolves names in, at input `input` of `parent`. */
-function scopeAt(parent: Blockly.Block, input: string): LexScope {
+/**
+ * The scope the lexer resolves names in, at input `input` of `parent`: the symbols there, whether
+ * `std` is visible, where definitions are, the namespace the block is in and the namespaces
+ * nominated there (the slot services' answers).
+ */
+export function slotLexScope(parent: Blockly.Block, input: string): LexScope {
   const namespaceOf = slotNamespaceOf();
   return {
     symbols: symbolsAt(parent.id, input),
     stdVisible: slotStdVisible(parent.id, input),
     ...(namespaceOf === undefined ? {} : { namespaceOf }),
+    ...slotNamespaces(parent.id),
   };
 }
 
@@ -471,7 +484,7 @@ class SlotEditor implements InlineEditor {
     this.place = place;
     const read = readExprShadow(shadow);
     this.before = read ?? EMPTY_VALUE;
-    this.scope = scopeAt(place.parent, place.input);
+    this.scope = slotLexScope(place.parent, place.input);
     const byId = new Map<string, SymbolInfo>();
     for (const symbol of this.scope.symbols) {
       if (!byId.has(symbol.id)) {
@@ -652,16 +665,35 @@ class SlotEditor implements InlineEditor {
   private update(text: string, typed: boolean): void {
     const lexed = signedNumber(this.shadow, lexSlot(text, this.scope, 'slot'));
     const parse = parseSlot({ tokens: lexed.tokens, names: this.names(lexed.tokens) });
+    // A name that several entities share is `text`, which `slot_parse` calls unfinished: say what
+    // the analysis will say (`B2C-E0216`).
+    const shared =
+      parse === null || parse.ok
+        ? undefined
+        : lexed.ambiguous?.find(
+            (name) => name.index === parse.start && parse.end === parse.start + 1,
+          );
     this.problem =
       parse === null || parse.ok
         ? null
-        : {
-            start: parse.start,
-            end: parse.end,
-            code: parse.code,
-            message: parse.message,
-            severity: 'error',
-          };
+        : shared === undefined
+          ? {
+              start: parse.start,
+              end: parse.end,
+              code: parse.code,
+              message: parse.message,
+              severity: 'error',
+            }
+          : {
+              start: parse.start,
+              end: parse.end,
+              code: AMBIGUOUS_NAME_CODE,
+              message: ambiguousNameMessage(
+                shared.name,
+                shared.candidates.map((candidate) => candidate.spelling),
+              ),
+              severity: 'error',
+            };
     const draft = lexed.draft || (parse !== null && !parse.ok);
     if (typed) {
       const previous = this.live ?? liveSlotValue(this.shadow) ?? this.before;
