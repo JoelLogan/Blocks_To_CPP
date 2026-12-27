@@ -779,6 +779,11 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   _kept between_ when one of their values is a decimal. Before, the blocks
   never warned there and a slot's `std::max(a / 2, 1)` did, which converts
   nothing.
+- The specification describes expression slots, _Expand into blocks_,
+  _Collapse to text_ and Quick Insert's statements as built, and the
+  roadmap lists for M4 the slot forms, number types and _Insert as Raw C++_
+  left to it, and the Blockly 13 upgrade and the render patch, which move
+  after M3.
 - The specification gains goal N12 (interaction latency, met in M5); N4 is
   measured on the compiler core's update, and G3 says the preview follows
   within 100 ms of the last change. Places where the text described something

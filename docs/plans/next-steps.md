@@ -808,7 +808,13 @@ agent and a review):
      keystroke (Blockly 12 drew the whole stack above it, twice per
      keystroke); `webview.slot-typing-1000.max-task` fell from medians of
      748.5 and 798.5 ms to 24–26 ms, and the pause's one drawing (~0.6–1 s
-     at 1,000 blocks) is left to M3-2's render patch. Next: R13f.
+     at 1,000 blocks) is left to M3-2's render patch. R13f _Done on
+     2026-12-27_: the spec sections (03 §3.4, §3.7.4, §3.10, §3.14; 04
+     §4.4, §4.7, §4.8; 02 §2.6; 06 §6.4, §6.6, §6.14.11; 08 §8.4.4, §8.4.5;
+     09 §9.2) describe the slots as built, and the roadmap gives M4 the
+     forms, suffix types and _Insert as Raw C++_ left to it and moves M3-2
+     and M3-3 after M3. One gap found: `B2C-E0216` for typed names is not
+     built (expr-slots.md §12, R13f), for the owner. **R13 is done.**
 
 4. **A saving pass on the WebAssembly core** (owner decision of
    2026-11-24, with the budget raised to 2,100,000 bytes): measure what
