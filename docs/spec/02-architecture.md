@@ -237,7 +237,8 @@ connection checker reads the preview's block types. An answer is applied
 only onto the document it was read against, and none is applied while a
 block is dragged: the newest is held and applied when the drag ends. Copy,
 paste, duplicate, save, build and autosave call the core's main-thread
-instance, synchronously (§2.6).
+instance, synchronously (§2.6), and so do typing in a slot and Quick Insert,
+whose lexer runs in the editor with the scope index's symbols.
 
 ### 2.4.2 Building (IPC to the backend)
 
@@ -546,8 +547,11 @@ happen only in major releases, which means any `0.x` release until 1.0
   packaged under `workers/`, loaded from `'self'` and served with a policy of
   its own ([08 §8.8](08-security.md#88-webview-and-ipc-hardening)). The page
   keeps a second instance for the calls that must answer at once: loading a
-  project, the canonical text (save, build, autosave, the name checks) and
-  the clipboard. That instance also runs a project's first preview, so it
+  project, the canonical text (save, build, autosave, the name checks), the
+  clipboard, and the expression slots' `slot_parse` (one slot's tokens,
+  parsed on each keystroke) and Quick Insert's `quick_line` (one line's
+  tokens, read as a statement block), which need no document
+  ([06 §6.4](06-compiler-pipeline.md#64-stage--lowering-to-the-semantic-ast)). That instance also runs a project's first preview, so it
   never waits for the worker, which is started after it; and when the worker
   fails for good (three failed starts in a row, or a worker that cannot be
   created or sent the `Module`), the preview runs on it for the rest of the

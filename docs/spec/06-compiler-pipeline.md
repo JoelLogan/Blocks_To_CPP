@@ -196,7 +196,42 @@ the global sees the type its value gives it.
   later stages cannot tell a typed expression from a block-built one. A `num`
   token, like a number block, may start with one `-` or `+`, which lowering
   applies as a unary operator: a `NumLit` never carries a sign, and
-  `-2147483648` becomes `-2147483647 - 1`.
+  `-2147483648` becomes `-2147483647 - 1`. **In M3** (R13) the parser takes
+  the forms of [03 §3.4](03-block-language.md#34-expression-slots)'s
+  grammar, and each is lowered to the node the block that writes the same
+  C++ lowers to, with that block's checks: the bitwise operators and shifts
+  to new `BinaryOp`s (`BitOr`, `BitXor`, `BitAnd`, `Shl`, `Shr`) and
+  `UnaryOp::BitNot`, `[ ]` and `.at( )` to `Item` (or `Letter` on text),
+  `.` to `Field`, the members of the closed table to `Size`, `TextLength`,
+  `IsEmpty`, `Next`, `Contains` and `TextCall`, the library calls to
+  `MathCall`, `AsText` and `ToNumber`, `static_cast` to `Convert`, and a
+  brace list to `ListOf`. A field the struct does not have is
+  `B2C-E0444`, a member call outside the table `B2C-E0445`, and a number
+  with a suffix `E0310` (its type does not exist yet). The parse errors are
+  `E0440` (syntax, with a message for each form left to M4 or not
+  accepted), `E0441` (a `text` token or a draft that parses), `E0442` (more
+  than 512 tokens) and `E0443` (deeper than 64); their messages are written
+  by one function that the analysis and the two editor exports share, so a
+  slot, Problems and Quick Insert say the same words.
+* **The editor's exports** (`b2c-core-wasm`, on the main instance, with no
+  document): `slot_parse` reads `{"tokens", "names", "draft"}` (each `ref`
+  token's display name, in token order, for the messages) and answers
+  `{"ok": true, "tree"}`, the parsed tree with each node's kind (`num`,
+  `str`, `chr`, `bool`, `ref`, `call`, `unary`, `binary`, `cond`, `index`,
+  `member`, `method`, `lib`, `cast`, `list`), operator and token range, which
+  *Expand into blocks* builds from; or `{"ok": false, "code", "start",
+  "end", "message"}`, the first problem as the analysis reports it.
+  `quick_line` reads `{"tokens", "names", "std"}` (`std`: whether
+  unqualified standard names are visible where the block goes) and parses
+  one statement over the line's tokens, every expression in it with the
+  slot parser, answering `{"ok": true, "stmt"}` with the catalog block, its
+  dropdown, checkbox and type values, the token index of each reference
+  field's `ref`, each new name, each value input's slot as a token range
+  and the count of a repeated input, or a refusal of the same shape
+  ([03 §3.14](03-block-language.md#314-quick-insert-type-to-block)). Both
+  read their request with the loader's strict parser and hand-written
+  readers, bounded to 256 KiB before parsing, refuse unknown and repeated
+  keys and a `ref` that is no symbol ID, and never repeat a refused input.
 * **Library-pack blocks** lower to `Template` nodes that hold the parsed
   template and their argument `Expr`s ([03 §3.11.2](03-block-language.md#3112-template-lowering-library-blocks)).
 * **Typed blocks.** A block whose signature has patterns is typed in one
@@ -445,7 +480,9 @@ from the analysis kept by its last preview.
   counts as one, with a warning); `+` also joins text with text or a
   character, in either order, giving text, as C++'s `std::string` does, and
   text with anything else is `E0303`. `and`, `or` and `not` take `bool`s or
-  numbers. Any other operand, such as a list or a struct, is `E0302`.
+  numbers. The bitwise operators, the shifts and `~` of a slot take whole
+  numbers and characters. Any other operand, such as a list or a struct, is
+  `E0302`.
 * **Requirements.** The items of a set or priority queue and the keys of a
   map must be comparable: `B2C-E0313` where the type is written, and so
   must the items of a list *contains* searches. *print*, *join*, *as text*
@@ -464,7 +501,10 @@ from the analysis kept by its last preview.
   (the code of a literal that does not fit), and a decimal division by a
   constant 0 or a constant decimal result too large is `W0506` (`E0517`
   when the division's infinity or NaN goes straight into an `int` or
-  `char`, which C++ leaves undefined). The slots and *change* of a block
+  `char`, which C++ leaves undefined). A shift by a negative amount or by
+  32 or more is `E0517` under every standard; a negative number shifted
+  left, or a shift whose result needs more than 32 bits, only under C++17
+  (C++20 defines both). The slots and *change* of a block
   the catalog kept unchecked report nothing. An operand
   that C++ does not evaluate (after a constant left side of `&&` or `||`
   that decides, the branch of `?:` a constant condition does not choose) is
@@ -513,7 +553,11 @@ from the analysis kept by its last preview.
   `W0507`, and a switch on an enum without a default part that misses some
   of its values warns `W0508`, naming them.
 * **Lints:** a parked block (`W0505`, §6.4), integer division into a
-  floating-point context (`W0510`), `==` on floating-point values (`W0511`),
+  floating-point context (`W0510`; a math call is such a context when it
+  converts its values to decimals: always for `math.fn` and `math.fn_two`,
+  and for *absolute value*, *larger or smaller* and *kept between* when one
+  of their values is a decimal, the same for a block and its slot form, so
+  `std::sqrt(a / 2)` warns and `std::max(a / 2, 1)` does not), `==` on floating-point values (`W0511`),
   signed/unsigned comparison (`W0512`), `forever` without an exit (`I0513`),
   raw `new` without a matching owner (`W0515`), capturing locals by
   reference in a detached context (`W0516`), and the name-spelling notes of
@@ -1635,9 +1679,16 @@ the same namespaces.
 A recorded name is matched with its namespaces (`geo::area`), and of the
 visible entities of that name and kind the paste binds the only one of the
 target module, else the only one
-([05 §5.12](05-project-format.md#512-clipboard-format)). Typing names in
-slots, and `E0216`, come with typing in slots; until then no slot is
-resolved by name.
+([05 §5.12](05-project-format.md#512-clipboard-format)).
+
+**In M3** (R13) the editor's lexer resolves a name typed in a slot or a
+Quick Insert line against the symbols the scope index lists at that place
+(innermost first, hidden names left out), with a library name unqualified
+only where the lookup model makes `std` visible
+([03 §3.4](03-block-language.md#34-expression-slots)). Where several
+candidates remain it binds the first one listed, and a symbol before a
+library name of the same spelling, and reports nothing:
+`E0216` for typed names, and its quick fixes, are not built yet.
 
 ### 6.14.12 Turning Textbook style on and off; export
 
