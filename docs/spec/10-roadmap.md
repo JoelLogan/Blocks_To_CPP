@@ -260,7 +260,13 @@ the getting-started guide describe the polished editor.
 > record is in
 > [next steps §3.9](../plans/next-steps.md#39-w3-done-and-what-remains).
 
-* Expression slots and Quick Insert. Type picker. Collections, strings,
+* Expression slots and Quick Insert (typing in slots, *Expand into blocks*
+  and *Collapse to text*, and Quick Insert's statements read by the
+  compiler core's parser done 2026-12-21 to 2026-12-24 in R13,
+  [03 §3.4](03-block-language.md#34-expression-slots),
+  [§3.14](03-block-language.md#314-quick-insert-type-to-block); the forms
+  whose types come later and *Insert as Raw C++* moved to M4). Type
+  picker. Collections, strings,
   structs, enums, files, errors, random and time (the collection, text,
   struct, enum, file and error blocks, *wait* and *random decimal* done
   2026-10-28 in wave W2, [03 §3.7](03-block-language.md#37-block-catalog-by-category);
@@ -325,12 +331,10 @@ the getting-started guide describe the polished editor.
     section and a baseline has been measured (the refresh's precondition met
     in wave W2: the flyout keeps its unchanged blocks between showings, and
     the `declare-variable` benchmarks report its refresh);
-  * Blockly 13, continuous-toolbox 13 and xterm.js 6.1 with its add-ons,
-    after a spike that also checks which workarounds the
-    [upstream reports](../plans/upstream/README.md) let go; the
-    patched Blockly render management and a linear `getDescendants`, if
-    [ADR-0014](../adr/0014-extending-blockly.md) and the measurement allow
-    it;
+  * Blockly 13, continuous-toolbox 13 and xterm.js 6.1 (M3-3), and the
+    patched Blockly render management with a linear `getDescendants`
+    (M3-2): moved after M3 by wave W0's spike, to M4 with their conditions
+    (below);
   * lowering parked stacks for the scope query and block types
     ([ADR-0012](../adr/0012-parked-blocks.md));
   * the Appearance setting (System, Light, Dark) after a `[data-theme]`
@@ -353,6 +357,51 @@ the getting-started guide describe the polished editor.
 
 * Classes (inheritance, virtual, operators, special members), lambdas,
   memory and smart pointers, templates and constraints, concurrency.
+* From M3's expression slots (R13, owner decisions EXP-5, EXP-6 and EXP-10
+  of 2026-12-21, [contract §11](../plans/m3-contracts/expr-slots.md#11-decisions-for-the-owner));
+  until then a slot or a Quick Insert line explains each
+  ([03 §3.4](03-block-language.md#34-expression-slots)):
+  * `->`, unary `*` and `&`, `this` and `nullptr` in slots, which need the
+    pointer and reference types and the class blocks;
+  * `const_cast` and `dynamic_cast`, which need `const` and reference
+    types and class hierarchies (`static_cast` to the four basic types is
+    M3's);
+  * template arguments on a name (`f<int>(x)`, `std::max<int>(a, b)`),
+    which need templates and the `std` pack's metadata;
+  * `<=>`, which needs a type for its result (`std::strong_ordering` and
+    its kin) and a block that reads one;
+  * the number suffixes as types (`5u`, `10L`, `10LL`, `3uz`, `2.5f`), which
+    need `unsigned`, `long`, `long long`, `std::size_t` and `float` in the
+    IR and the type picker; until then they are read and refused
+    (`B2C-E0310`, [08 §8.4.4](08-security.md#844-numbers)), and octal
+    needs *number*'s dropdown;
+  * library names in slots beyond the M3 blocks' closed table, with the
+    `std` pack and the generic member block (a member call outside the
+    table is `B2C-E0445`);
+  * *Insert as Raw C++* in Quick Insert, with the Raw C++ blocks
+    ([03 §3.10](03-block-language.md#310-raw-c-blocks)).
+* From M3's performance and platform work (from the M2 polish wave), moved
+  after M3 by wave W0's spike
+  ([record](../plans/m3-spike-blockly13.md),
+  [W5 contract §1](../plans/m3-contracts/w5-performance.md#1-scope)):
+  * Blockly 13, continuous-toolbox 13 and xterm.js 6.1 with its add-ons
+    (M3-3). The spike was not clean (4 of 105 Linux E2E tests and 79 unit
+    tests failed, the slots drew differently, dragging at 5,000 blocks was
+    16.7 % slower, and Blockly 13's own keyboard navigation is a product
+    decision), so under decision M3-D7 the upgrade waits until after M3;
+    xterm.js 6.1 needs a stable release. It also checks which workarounds
+    the [upstream reports](../plans/upstream/README.md) let go.
+  * The patched Blockly render management and a linear `getDescendants`
+    (M3-2), under [ADR-0014](../adr/0014-extending-blockly.md)'s rules and
+    as the measurement allows: P-3's spike justified it (an edit at the end
+    of a 1,000-block program drew in 20 ms instead of 440 ms,
+    [the patch](../plans/upstream/blockly-render-management.md)); if
+    Blockly 13 comes first, the patch is made again against its render
+    management and measured again. It is what still keeps a paste or a
+    duplicate at 1,000 blocks over N12's 100 ms, and what shortens the one
+    task left in typing into a slot there, the drawing when typing pauses
+    (about 0.6–1 s at the end of a 1,000-block `main`,
+    [09 §9.2](09-quality-and-delivery.md#92-testing-strategy)).
 * From M3's wave W2: *moved* parameters (with `move`), the generic member
   block (with the `std` pack's metadata), the file blocks that act on files
   no block opened (*delete file*, *create folder*, *for each file in
@@ -450,7 +499,7 @@ drop glib 0.18 and its tracked advisory (`osv-scanner.toml`).
 
 | Risk | Likelihood | Impact | Mitigation |
 |------|------------|--------|------------|
-| Blockly performance in WebKitGTK on large workspaces | Medium | Medium | The first readings, taken locally on Linux under a virtual display without a GPU, are above N3 and N4: the preview task at 1,000 blocks about 120 ms at p95 (the native pipeline alone about 19 ms), and dragging at 5,000 blocks about 50 ms per frame at p95. CI's readings for dragging at 5,000 blocks (p95) are 40 ms on Linux and 914 ms on Windows. In the app (2026-10-10, debug backend, Linux without a GPU): selecting 1.2 s, an edit at the end of `main` 0.85 s, dragging a 1,000-block stack 14 s in all; a toolbox rebuild 0.13–0.17 s at 40 blocks. Benchmarked on 2026-10-12/13 (debug backend, end-to-end frontend build, after the preview churn was reduced): the longest task after a click at 1,000 blocks about 1.2 s (the toolbox's rebuild about 0.55 s of it), an edit until the page settles with the C++ panel shown about 1.4 s at p95, the preview task about 100 ms at p95 (120 ms before P-2). Mitigation: gated benchmarks with A/B runs ([09 §9.2](09-quality-and-delivery.md#92-testing-strategy)); a patched and upstreamed render management and a linear `getDescendants` (M3, if the measurement justifies the patch under [ADR-0014](../adr/0014-extending-blockly.md)); the preview in a Web Worker ([02 §2.6](02-architecture.md#26-process-model-and-concurrency), M3); per-function views (M5). Also per-module canvases and collapse/virtualisation. Fallback: recommend splitting modules. |
+| Blockly performance in WebKitGTK on large workspaces | Medium | Medium | The first readings, taken locally on Linux under a virtual display without a GPU, are above N3 and N4: the preview task at 1,000 blocks about 120 ms at p95 (the native pipeline alone about 19 ms), and dragging at 5,000 blocks about 50 ms per frame at p95. CI's readings for dragging at 5,000 blocks (p95) are 40 ms on Linux and 914 ms on Windows. In the app (2026-10-10, debug backend, Linux without a GPU): selecting 1.2 s, an edit at the end of `main` 0.85 s, dragging a 1,000-block stack 14 s in all; a toolbox rebuild 0.13–0.17 s at 40 blocks. Benchmarked on 2026-10-12/13 (debug backend, end-to-end frontend build, after the preview churn was reduced): the longest task after a click at 1,000 blocks about 1.2 s (the toolbox's rebuild about 0.55 s of it), an edit until the page settles with the C++ panel shown about 1.4 s at p95, the preview task about 100 ms at p95 (120 ms before P-2). Mitigation: gated benchmarks with A/B runs ([09 §9.2](09-quality-and-delivery.md#92-testing-strategy)); a patched and upstreamed render management and a linear `getDescendants` (moved after M3, to M4, as the measurement justifies the patch under [ADR-0014](../adr/0014-extending-blockly.md)); the preview in a Web Worker ([02 §2.6](02-architecture.md#26-process-model-and-concurrency), M3); per-function views (M5). Also per-module canvases and collapse/virtualisation. Fallback: recommend splitting modules. |
 | Rendering differences between WebView2 and WebKitGTK | Medium | Low | E2E on both, a visual-diff test of the core canvas, avoid cutting-edge CSS |
 | Type-checker false positives frustrate users | Medium | High | Gradual typing; only report certain errors; defer to g++; a differential test oracle |
 | Windows toolchain variety (broken PATHs, mixed runtimes) | High | Medium | Strong probing, health checks, clear guided setup, a wide manual test matrix |
