@@ -422,7 +422,17 @@ pub(crate) fn stale_generated_files(dir: &Path, project: &GeneratedProject) -> V
 /// Fails when a stale file cannot be deleted.
 pub(crate) fn prune_generated(dir: &Path, project: &GeneratedProject) -> Result<bool, BuildDirError> {
     let stale = stale_generated_files(dir, project);
-    for path in &stale {
+    remove_stale(&stale)?;
+    Ok(!stale.is_empty())
+}
+
+/// Deletes the files `paths` names; one already gone (deleted between the
+/// listing and its deletion) is not an error.
+///
+/// # Errors
+/// Fails when a file cannot be deleted for any other reason.
+fn remove_stale(paths: &[PathBuf]) -> Result<(), BuildDirError> {
+    for path in paths {
         match fs::remove_file(path) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -435,7 +445,7 @@ pub(crate) fn prune_generated(dir: &Path, project: &GeneratedProject) -> Result<
             }
         }
     }
-    Ok(!stale.is_empty())
+    Ok(())
 }
 
 /// Creates (or reuses) `<cache_root>/sandbox/<project folder>/`, the working
@@ -786,6 +796,29 @@ mod tests {
         // Nothing more to delete: no change.
         assert!(!prune_generated(dir, &project).unwrap());
         assert!(stale_generated_files(&dir.join("missing"), &project).is_empty());
+    }
+
+    /// A stale file that is already gone is skipped; one that cannot be
+    /// deleted for another reason (here a folder) fails, naming it.
+    #[test]
+    fn removing_stale_files_skips_missing_ones_only() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let old = dir.join("old.cpp");
+        fs::write(&old, "// old").unwrap();
+        remove_stale(&[dir.join("gone.cpp"), old.clone()]).unwrap();
+        assert!(!old.exists());
+
+        let folder = dir.join("folder.cpp");
+        fs::create_dir(&folder).unwrap();
+        match remove_stale(std::slice::from_ref(&folder)) {
+            Err(BuildDirError::Io { action, path, .. }) => {
+                assert_eq!(action, "delete the old generated file");
+                assert_eq!(path, folder);
+            }
+            other => panic!("expected an I/O error, got {other:?}"),
+        }
+        assert!(folder.is_dir());
     }
 
     /// Windows device names (any case) are refused as generated file stems

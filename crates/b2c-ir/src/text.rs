@@ -1312,6 +1312,9 @@ mod tests {
         assert_eq!(whole("10Zu"), s("10", "std::size_t"));
         assert_eq!(whole("0xFFu"), s("0xFF", "unsigned int"));
         assert_eq!(whole("0x1fL"), s("0x1f", "long"));
+        // A hexadecimal `e` or `E` is a digit, not an exponent.
+        assert_eq!(whole("0x1eu"), s("0x1e", "unsigned int"));
+        assert_eq!(whole("0X1Eu"), s("0X1E", "unsigned int"));
         assert_eq!(whole("0b101ull"), s("0b101", "unsigned long long"));
         assert_eq!(whole("1'000u"), s("1'000", "unsigned int"));
         // Too large for an `int`, but a valid `unsigned long`.
