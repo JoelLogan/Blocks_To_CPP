@@ -1182,8 +1182,8 @@ does not build waits for M4: the rules for classes, Raw C++ (§6.14.9:
 blocks yet; `E0514`, since M3 emits no function body into a header (it has
 no templates and no lambdas); the `I0524` rename offer; the
 background probe of a newer toolchain (§6.14.8); and Textbook style's
-preview (§6.14.12). Typed names in slots and `E0216` (§6.14.11) come with
-typing in slots.
+preview (§6.14.12). Typed names in slots and `E0216` (§6.14.11) are built
+with typing in slots (R13, R13g).
 
 ### 6.14.1 Terms
 
@@ -1681,14 +1681,33 @@ visible entities of that name and kind the paste binds the only one of the
 target module, else the only one
 ([05 §5.12](05-project-format.md#512-clipboard-format)).
 
-**In M3** (R13) the editor's lexer resolves a name typed in a slot or a
-Quick Insert line against the symbols the scope index lists at that place
-(innermost first, hidden names left out), with a library name unqualified
-only where the lookup model makes `std` visible
-([03 §3.4](03-block-language.md#34-expression-slots)). Where several
-candidates remain it binds the first one listed, and a symbol before a
-library name of the same spelling, and reports nothing:
-`E0216` for typed names, and its quick fixes, are not built yet.
+**In M3** (R13, R13g) the editor's lexer resolves a plain name typed in a
+slot or a Quick Insert line by this lookup over the symbols the scope index
+lists at that place (hidden names left out), knowing the namespace the
+slot is in and the user namespaces nominated there: a local of the name
+hides every definition; otherwise the enclosing user namespaces are
+searched from the innermost out, then the global namespace together with
+the nominated user namespaces and, where `std` is visible
+([03 §3.4](03-block-language.md#34-expression-slots)), the library
+table's `std::` name, and lookup stops at the first that has the name. A
+function with its overloads is one candidate. One candidate binds the
+name; two or more keep it as a `text` token, so the slot is a draft, and
+the analysis, which runs the same lookup with the lookup model's regions,
+reports `E0216` at that token instead of `E0441`, naming the candidates by
+the spellings that pick them (`::max`, user namespaces in order, then
+`std::max`); the slot's own message and Quick Insert say the same. Each
+candidate is a quick fix, *Use “::max”*, in Problems and the block's menu,
+one undo step. A name that lookup finds nowhere but that several
+namespaces' members visible there share (`geo::area` and `shapes::area`,
+typed outside both) is `E0216` too; one such member alone is bound, as a
+block's menu lists it, and its reference is written `geo::area`. Textbook
+style counts as nominating `std` in every file here, since which files
+include a standard header is not known while a name is typed. A reference
+is shown in a slot's text in the spelling that finds it again. Not built:
+argument-dependent lookup of a typed call (its candidates are not counted;
+the generated call is qualified as §6.14.6 says), ambiguity of a qualified
+name's first part (`Color::red` with two enums `Color`), and namespaces
+and types of the name as rivals of a value.
 
 ### 6.14.12 Turning Textbook style on and off; export
 
