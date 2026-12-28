@@ -775,6 +775,10 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
 
 ### Changed
 
+- A dependency's security fix may now come in before it is 7 days old (spec 08 §8.9, the owner's
+  decision of 2026-12-28): the smallest fixing release, with every other supply-chain check, an
+  exact `minimumReleaseAgeExclude` entry in npm, and a note in the dependency guide. First used
+  for `field-offset` 0.3.8 (through GTK), which fixes the unsound variance 0.3.6 was yanked for.
 - Cold start (+12.2%) and the longest task after a selection at 1,000
   blocks (+13.8%) are accepted as slower than at M2: M3's page has 9.9%
   more elements (the slots' drawing and the toolbox's 13 categories), and

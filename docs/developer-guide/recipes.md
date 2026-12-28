@@ -31,7 +31,9 @@ needs its own permission).
 
 ## Adding a dependency
 
-1. Check it against the policy: an exact version at least 7 days old, no weaker publishing
+1. Check it against the policy: an exact version at least 7 days old (a security fix may be
+   younger, under [08 §8.9](../spec/08-security.md#89-supply-chain)'s *Security fixes before 7
+   days*), no weaker publishing
    provenance than its earlier versions, no install scripts, and for npm no git or tarball
    sub-dependencies ([packages/README.md](../../packages/README.md),
    [08 §8.9](../spec/08-security.md#89-supply-chain)).

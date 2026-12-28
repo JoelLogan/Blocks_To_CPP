@@ -1,5 +1,6 @@
 # Keeps pinned GitHub Actions, Cargo and npm dependencies current (docs/spec/08-security.md §8.9).
-# Updates wait 7 days after release, matching the pnpm minimumReleaseAge policy.
+# Updates wait 7 days after release, matching the pnpm minimumReleaseAge policy; security updates
+# skip the wait, as §8.9's security-fix exception allows.
 #
 # Minor and patch updates are grouped per ecosystem, so one pull request a week brings each
 # ecosystem up to date; a major update gets a pull request of its own, so a breaking change
