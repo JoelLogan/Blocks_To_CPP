@@ -8,7 +8,20 @@ version = 2
 # Known-vulnerable or unmaintained crates fail the check; yanked versions too.
 yanked = "deny"
 unmaintained = "workspace"
-ignore = []
+ignore = [
+  # field-offset 0.3.6 (through gtk 0.18, Tauri's Linux webview) was yanked
+  # with 0.3.7 when 0.3.8 came out on 2026-12-27. 0.3.8 makes FieldOffset
+  # invariant in both types: it was covariant in the field's type, so safe
+  # code could shorten a lifetime and store, through `apply_mut`, a reference
+  # that outlives its referent. Reaching that takes code that converts a
+  # FieldOffset to other lifetimes; gtk takes the offsets of its 'static
+  # class structs, and no crate of ours uses field-offset (checked
+  # 2026-12-28). The workspace checks with 0.3.8 (blocks2cpp-desktop, all
+  # targets and features, on the pinned toolchain). 0.3.8 is held by
+  # the 7-day release age until 2027-01-03: update then and remove this entry
+  # (dated follow-up in docs/plans/next-steps.md).
+  { crate = "field-offset@0.3.6", reason = "Yanked for an unsound variance that needs a FieldOffset converted to other lifetimes, which gtk's 'static class structs never are. 0.3.8 is held by the 7-day release age until 2027-01-03." },
+]
 
 [licenses]
 version = 2
