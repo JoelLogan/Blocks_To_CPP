@@ -18,6 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use b2c_ir::CollectBTree;
 use b2c_ir::text::{CharLit, StrLit, is_invisible};
 use b2c_model::Token;
 use b2c_model::limits::MAX_EXPR_TOKENS;
@@ -76,7 +77,7 @@ pub struct ToolboxCategory {
 #[serde(rename_all = "snake_case")]
 pub enum DynamicCategory {
     /// A getter for each variable, and the blocks that change a variable
-    /// (*set* and *change*) with one already chosen (04 §4.2).
+    /// (*set*, *change* and *flip*) with one already chosen (04 §4.2).
     Variables,
     /// Under *Your functions*: a call block for every function of the module
     /// shown.
@@ -87,7 +88,7 @@ impl DynamicCategory {
     /// The catalog blocks this kind adds (the only way to reach them).
     pub const fn blocks(self) -> &'static [&'static str] {
         match self {
-            Self::Variables => &["var.get", "var.set", "var.change"],
+            Self::Variables => &["var.get", "var.set", "var.change", "var.flip"],
             Self::Functions => &["func.call", "func.call_stmt"],
         }
     }
@@ -295,7 +296,7 @@ impl Checker {
         if toolbox.categories.is_empty() {
             checker.problem(None, None, String::from("the toolbox has no categories"));
         }
-        let category_names: BTreeSet<&str> = toolbox.categories.iter().map(|c| c.name.as_str()).collect();
+        let category_names: BTreeSet<&str> = toolbox.categories.iter().map(|c| c.name.as_str()).collect_set();
         // The first entry of each block: (category, position).
         let mut first_entries: BTreeMap<&str, (Category, usize)> = BTreeMap::new();
         let mut previous: Option<Category> = None;
@@ -409,9 +410,8 @@ fn check_category(category: &ToolboxCategory, catalog: &Catalog) -> Vec<String> 
             }
         }
     }
-    if category.entries.is_empty() && category.dynamic.is_none() {
-        problems.push(String::from("the category has no entries"));
-    }
+    // A category without entries is valid: the editor leaves it out until a
+    // package of milestone M3's second wave fills it (w2.md §2.1).
     if category.entries.len() > MAX_TOOLBOX_ENTRIES {
         problems.push(format!(
             "the category has {} entries, more than the limit of {MAX_TOOLBOX_ENTRIES}",
@@ -500,7 +500,8 @@ fn check_preset(def: &BlockDef, preset: &Preset, problems: &mut Vec<String>) {
                 ));
                 None
             }
-            (ExtraKind::Flag, Some(PresetExtra::Flag(_)) | None) | (ExtraKind::Params, None) => None,
+            (ExtraKind::Flag, Some(PresetExtra::Flag(_)) | None)
+            | (ExtraKind::Params | ExtraKind::Fields | ExtraKind::Values, None) => None,
             (ExtraKind::Flag, Some(PresetExtra::Count(_))) => {
                 problems.push(format!(
                     "the preset value of {} must be true or false",
@@ -508,8 +509,8 @@ fn check_preset(def: &BlockDef, preset: &Preset, problems: &mut Vec<String>) {
                 ));
                 None
             }
-            (ExtraKind::Params, Some(_)) => {
-                problems.push(format!("the parameters {} cannot be preset", extra.name));
+            (ExtraKind::Params | ExtraKind::Fields | ExtraKind::Values, Some(_)) => {
+                problems.push(format!("the rows of {} cannot be preset", extra.name));
                 None
             }
         };
@@ -587,12 +588,28 @@ mod tests {
         let (toolbox, problems) = build(CORE_TOOLBOX, core());
         assert_eq!(problems, []);
         assert_eq!(toolbox, Toolbox::load(CORE_TOOLBOX, core()).unwrap());
+        // Every category in toolbox order, W2's four too while they are
+        // still empty (w2.md §2.1).
         let ids: Vec<Category> = toolbox.categories.iter().map(|c| c.id).collect();
         assert_eq!(ids, Category::ALL);
         let reachable = toolbox.reachable_blocks();
         let all: BTreeSet<&str> = core().blocks.keys().map(String::as_str).collect();
         assert_eq!(reachable, all);
-        assert_eq!(reachable.len(), 31);
+    }
+
+    #[test]
+    fn a_category_may_have_no_entries() {
+        let text = "[[category]]\nid = \"program\"\nname = \"Program\"\nicon = \"P\"\ncolour = \"program\"\n\n\
+                    [[category]]\nid = \"errors\"\nname = \"Errors\"\nicon = \"⚠\"\ncolour = \"errors\"\n";
+        let (toolbox, problems) = build(text, &Catalog::new("1.3.0", std::collections::BTreeMap::new()));
+        assert_eq!(problems, []);
+        assert_eq!(toolbox.categories.len(), 2);
+        assert!(
+            toolbox
+                .categories
+                .iter()
+                .all(|category| category.entries.is_empty())
+        );
     }
 
     #[test]
@@ -649,7 +666,7 @@ block = "math.number"
         assert_eq!(problems[1].entry, None);
         // Then every block that cannot be reached (math.number's category
         // was left out, but the toolbox still names it).
-        assert_eq!(problems.len(), 2 + 31 - 2);
+        assert_eq!(problems.len(), 2 + core().blocks.len() - 2);
 
         let (toolbox, problems) = build("[[category]]\nid = \"nope\"\n", core());
         assert_eq!(toolbox, Toolbox::default());

@@ -42,6 +42,6 @@ inline std::string ask_line(const std::string& prompt = "") {
 int main() {
     std::string name{};
     name = b2c::ask_line("What is your name? ");
-    std::cout << std::string("Hello, ") + name + "!" << '\n';
+    std::cout << "Hello, " + name + "!" << '\n';
     return 0;
 }

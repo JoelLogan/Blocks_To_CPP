@@ -20,6 +20,8 @@
  *   e2e/specs/flows/tray-delete.e2e.ts. `Ctrl+Z` brings the block back even when it is pressed
  *   before Blockly has recorded the drop for undo (./undo.ts).
  * - An undo asked for just before a drag starts does nothing once the drag has started.
+ * - A preview answer that comes while a block is dragged is held, and applied when the session
+ *   releases it at the drag's end (`PreviewPipeline.release`, worker.md §6), not before.
  * - The feedback: the dragged blocks are faded, and over the toolbox the whole toolbox (the
  *   category column and the flyout) is tinted, with the category names still readable.
  * - A drop on the canvas is settled in the drag's event group (`handleBlockDrops`): a *set*
@@ -27,16 +29,17 @@
  *   one Undo takes the drop back, and the drop runs one preview (04 §4.2). A *set* whose variable
  *   was chosen in the toolbox keeps it, with the start value of its type.
  */
-import type { BdmDocument, UpdateResult } from '@blocks2cpp/b2c-core-wasm';
+import type { BdmDocument } from '@blocks2cpp/b2c-core-wasm';
 import { b2cDarkTheme, b2cLightTheme, readExprShadow } from '@blocks2cpp/blockly-ext';
 import * as Blockly from 'blockly/core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import appCss from '../../app/app.css?raw';
 import { contrastOf, declarationsOf, parseRules, themeTokens } from '../../app/layout/cssAudit';
 import { useAppStore } from '../../app/store';
 import { editorInjectOptions } from '../EditorWorkspace';
-import type { PreviewService } from '../preview/service';
+import { PreviewPipeline } from '../preview/pipeline';
+import type { PreviewAnswer, PreviewService } from '../preview/service';
 import { createToolboxPlugin, toolboxInjectOptions } from '../toolbox';
 import {
   B2cBlockDragger,
@@ -97,7 +100,7 @@ const POINTER = {
 } as const;
 
 /** A shown editor canvas with the editor's block dragger, holding the guessing game. */
-async function guessingGame(): Promise<TestSession> {
+async function guessingGame(service?: PreviewService): Promise<TestSession> {
   const wasm = present(core, 'core');
   const workspace = renderedWorkspace({
     plugins: { blockDragger: B2cBlockDragger },
@@ -106,7 +109,7 @@ async function guessingGame(): Promise<TestSession> {
   setViewSize(workspace, 1000, 700);
   Blockly.svgResize(workspace);
   const doc = loadText(wasm, present(EXAMPLE_PROJECTS['guessing_game.b2c'], 'guessing game'));
-  running = startSession(wasm, doc, { workspace });
+  running = startSession(wasm, doc, service === undefined ? { workspace } : { workspace, service });
   await running.session.flush();
   await Blockly.renderManagement.finishQueuedRenders();
   return running;
@@ -287,6 +290,64 @@ describe.skipIf(core === null)('saving during a drag', () => {
     expect(svg.getTopBlocks(false)).not.toContain(loose);
 
     expect(readTopBlocks(svg).map((node) => node.id)).toEqual(['b011', 'loose1']);
+  });
+});
+
+describe.skipIf(core === null)('a preview answer that comes during a drag', () => {
+  withoutSmil();
+
+  it('is held until the session releases it at the drag’s end (worker.md §6)', async () => {
+    const wasm = present(core, 'core');
+    // Answers come when the test lets them, as the worker's do: after the run read the canvas.
+    const gate: { open: boolean; waiting: (() => void)[] } = { open: true, waiting: [] };
+    const service: PreviewService = {
+      thread: () => 'main',
+      update: (json, options) =>
+        new Promise<PreviewAnswer>((resolve) => {
+          const answer = () => {
+            resolve({
+              result: wasm.update(json, options),
+              scope: null,
+              timing: { startedAt: 0, updateMs: 0, indexMs: 0 },
+            });
+          };
+          if (gate.open) {
+            answer();
+          } else {
+            gate.waiting.push(answer);
+          }
+        }),
+      recover: () => Promise.resolve(),
+    };
+    const { workspace } = await guessingGame(service);
+    const svg = workspace as Blockly.WorkspaceSvg;
+    const release = vi.spyOn(PreviewPipeline.prototype, 'release');
+    const before = useAppStore.getState().analysis.preview;
+    gate.open = false;
+    // An edit whose run reads the canvas and waits for its answer.
+    present(svg.getBlockById('b004'), 'b004').setFieldValue(false, 'NEWLINE');
+    await vi.waitFor(() => {
+      expect(gate.waiting).toHaveLength(1);
+    });
+
+    startDrag(present(svg.getBlockById('b010'), 'b010'));
+    expect(svg.isDragging()).toBe(true);
+    gate.waiting.shift()?.();
+    // Frames pass while the block is dragged: the answer is held.
+    await eventsDelivered();
+    await eventsDelivered();
+    expect(useAppStore.getState().analysis.preview).toBe(before);
+    expect(release).not.toHaveBeenCalled();
+
+    // The drop: the session releases the held answer once the drag has ended, without waiting
+    // for an animation frame.
+    drop();
+    expect(svg.isDragging()).toBe(false);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(useAppStore.getState().analysis.preview).not.toBe(before);
+    release.mockRestore();
   });
 });
 
@@ -741,24 +802,32 @@ describe.skipIf(core === null)('a drop on a delete area', () => {
 
 /**
  * Blockly ripples a connection it makes with an SVG animation; happy-dom has no SMIL, so in the
- * tests of the `describe` that calls this, the animation's `beginElement` is a no-op.
+ * tests of the `describe` that calls this, the animation's `beginElement` is a no-op. It stays one
+ * until the `describe` ends, not each test: a drop still running when a test ends (one that timed
+ * out) must not reach a missing `beginElement` and fail the run with an unhandled error.
  */
 function withoutSmil(): void {
   const svgElement = SVGElement.prototype as SVGElement & { beginElement?: () => void };
   const hadBeginElement = typeof svgElement.beginElement === 'function';
 
-  beforeEach(() => {
+  beforeAll(() => {
     if (!hadBeginElement) {
       svgElement.beginElement = () => undefined;
     }
   });
 
-  afterEach(() => {
+  afterAll(() => {
     if (!hadBeginElement) {
       delete svgElement.beginElement;
     }
   });
 }
+
+/**
+ * The time a test with the real core and a rendered toolbox may take: each takes 2.5 to 4 s alone,
+ * and more when the suite runs in parallel, over Vitest's default of 5 s.
+ */
+const TOOLBOX_TEST_TIMEOUT = 30_000;
 
 /** Blockly's own snapping configuration, which the editor never changes outside a move. */
 const BLOCKLY_SNAPPING = {
@@ -1139,29 +1208,37 @@ describe('the delete-area feedback', () => {
     );
   });
 
-  it('marks the editor’s category column and flyout while a block over them would be deleted', () => {
-    const workspace = renderedWorkspace(editorInjectOptions(Blockly.Themes.Zelos));
-    const toolbox = present(workspace.getToolbox(), 'toolbox');
-    if (!(toolbox instanceof Blockly.Toolbox)) {
-      throw new Error('the editor has no Blockly toolbox');
-    }
-    const block = Blockly.serialization.blocks.append(
-      { type: 'control.forever' },
-      workspace,
-    ) as Blockly.BlockSvg;
-    const injection = workspace.getInjectionDiv();
-    expect(injection.querySelector(TINTED)).toBeNull();
-    expect(injection.querySelector(COLUMN_TINTED)).toBeNull();
+  // It draws the whole flyout once: with W2's control and file blocks, 4.7 s alone with two
+  // workers and 7.1 s in the whole suite on a busy machine, over Vitest's default of 5 s.
+  it(
+    'marks the editor’s category column and flyout while a block over them would be deleted',
+    {
+      timeout: TOOLBOX_TEST_TIMEOUT,
+    },
+    () => {
+      const workspace = renderedWorkspace(editorInjectOptions(Blockly.Themes.Zelos));
+      const toolbox = present(workspace.getToolbox(), 'toolbox');
+      if (!(toolbox instanceof Blockly.Toolbox)) {
+        throw new Error('the editor has no Blockly toolbox');
+      }
+      const block = Blockly.serialization.blocks.append(
+        { type: 'control.forever' },
+        workspace,
+      ) as Blockly.BlockSvg;
+      const injection = workspace.getInjectionDiv();
+      expect(injection.querySelector(TINTED)).toBeNull();
+      expect(injection.querySelector(COLUMN_TINTED)).toBeNull();
 
-    // What Blockly's dragger does while a block is dragged over the toolbox.
-    expect(toolbox.wouldDelete(block)).toBe(true);
-    toolbox.onDragEnter(block);
-    expect(injection.querySelector(TINTED)).not.toBeNull();
-    expect(injection.querySelector(COLUMN_TINTED)).not.toBeNull();
-    toolbox.onDragExit(block);
-    expect(injection.querySelector(TINTED)).toBeNull();
-    expect(injection.querySelector(COLUMN_TINTED)).toBeNull();
-  });
+      // What Blockly's dragger does while a block is dragged over the toolbox.
+      expect(toolbox.wouldDelete(block)).toBe(true);
+      toolbox.onDragEnter(block);
+      expect(injection.querySelector(TINTED)).not.toBeNull();
+      expect(injection.querySelector(COLUMN_TINTED)).not.toBeNull();
+      toolbox.onDragExit(block);
+      expect(injection.querySelector(TINTED)).toBeNull();
+      expect(injection.querySelector(COLUMN_TINTED)).toBeNull();
+    },
+  );
 });
 
 describe.skipIf(core === null)('a block dropped on the canvas', () => {
@@ -1271,10 +1348,16 @@ function countingPreviews(): PreviewService & { readonly runs: () => number } {
   let runs = 0;
   return {
     runs: () => runs,
-    update(json, options): Promise<UpdateResult> {
+    thread: () => 'main',
+    update(json, options): Promise<PreviewAnswer> {
       runs += 1;
-      return Promise.resolve(wasm.update(json, options));
+      return Promise.resolve({
+        result: wasm.update(json, options),
+        scope: null,
+        timing: { startedAt: 0, updateMs: 0, indexMs: 0 },
+      });
     },
+    recover: () => Promise.resolve(),
   };
 }
 
@@ -1378,88 +1461,92 @@ async function dragFromFlyout(
   return created;
 }
 
-describe.skipIf(core === null)('a block dragged from the toolbox', () => {
-  withoutSmil();
+describe.skipIf(core === null)(
+  'a block dragged from the toolbox',
+  { timeout: TOOLBOX_TEST_TIMEOUT },
+  () => {
+    withoutSmil();
 
-  afterEach(() => {
-    const workspace = running?.workspace;
-    if (workspace instanceof Blockly.WorkspaceSvg) {
-      workspace.cancelCurrentGesture();
-    }
-  });
+    afterEach(() => {
+      const workspace = running?.workspace;
+      if (workspace instanceof Blockly.WorkspaceSvg) {
+        workspace.cancelCurrentGesture();
+      }
+    });
 
-  it('is a set preset to main’s guess that takes a variable of greet, in one drop and one preview', async () => {
-    const { svg, flyout, previews } = await withToolbox();
-    const preset = flyoutBlock(flyout, 'var.set');
-    expect(preset.getFieldValue('VAR')).toBe('s_guess');
-    await eventsDelivered();
-    svg.clearUndo();
-    const runs = previews.runs();
+    it('is a set preset to main’s guess that takes a variable of greet, in one drop and one preview', async () => {
+      const { svg, flyout, previews } = await withToolbox();
+      const preset = flyoutBlock(flyout, 'var.set');
+      expect(preset.getFieldValue('VAR')).toBe('s_guess');
+      await eventsDelivered();
+      svg.clearUndo();
+      const runs = previews.runs();
 
-    const set = await dragFromFlyout(
-      svg,
-      preset,
-      'previous',
-      present(svg.getBlockById('b_count')?.nextConnection, 'below create count'),
-    );
-    expect(set.getPreviousBlock()?.id).toBe('b_count');
-    // In greet, count and times are visible (and fit): count comes first by name.
-    expect(set.getFieldValue('VAR')).toBe('s_count');
-    await running?.session.flush();
-    await eventsDelivered();
-    // One preview for the drop and its new variable.
-    expect(previews.runs() - runs).toBe(1);
-    const diagnostics = useAppStore.getState().analysis.preview?.diagnostics ?? [];
-    expect(diagnostics.filter((diagnostic) => diagnostic.primary.block === set.id)).toEqual([]);
+      const set = await dragFromFlyout(
+        svg,
+        preset,
+        'previous',
+        present(svg.getBlockById('b_count')?.nextConnection, 'below create count'),
+      );
+      expect(set.getPreviousBlock()?.id).toBe('b_count');
+      // In greet, count and times are visible (and fit): count comes first by name.
+      expect(set.getFieldValue('VAR')).toBe('s_count');
+      await running?.session.flush();
+      await eventsDelivered();
+      // One preview for the drop and its new variable.
+      expect(previews.runs() - runs).toBe(1);
+      const diagnostics = useAppStore.getState().analysis.preview?.diagnostics ?? [];
+      expect(diagnostics.filter((diagnostic) => diagnostic.primary.block === set.id)).toEqual([]);
 
-    // One Undo takes the drop back: the block is gone, greet's body as it was.
-    svg.undo(false);
-    await eventsDelivered();
-    expect(svg.getBlockById(set.id)).toBeNull();
-    expect(svg.getBlockById('b_count')?.getNextBlock()).toBeNull();
-  });
+      // One Undo takes the drop back: the block is gone, greet's body as it was.
+      svg.undo(false);
+      await eventsDelivered();
+      expect(svg.getBlockById(set.id)).toBeNull();
+      expect(svg.getBlockById('b_count')?.getNextBlock()).toBeNull();
+    });
 
-  it('is a set whose variable was chosen in the toolbox, with that variable’s start value', async () => {
-    const { svg, flyout } = await withToolbox();
-    const preset = flyoutBlock(flyout, 'var.set');
-    expect(preset.getFieldValue('VAR')).toBe('s_guess');
-    // In the toolbox, word (a text) is chosen in the menu of set, preset to guess with 0.
-    preset.getField('VAR')?.setValue('s_word');
-    await eventsDelivered();
-    const set = await dragFromFlyout(
-      svg,
-      preset,
-      'previous',
-      present(svg.getBlockById('b_word')?.nextConnection, 'below create word'),
-    );
-    expect(set.getPreviousBlock()?.id).toBe('b_word');
-    expect(set.getFieldValue('VAR')).toBe('s_word');
-    expect(readExprShadow(present(set.getInputTargetBlock('VALUE'), 'value'))?.tokens).toEqual([
-      { str: '' },
-    ]);
-    await running?.session.flush();
-    // `word = ""`: no B2C-E0301 (text needed, a whole number given) holding Run back.
-    const diagnostics = useAppStore.getState().analysis.preview?.diagnostics ?? [];
-    expect(diagnostics.filter((diagnostic) => diagnostic.primary.block === set.id)).toEqual([]);
-  });
+    it('is a set whose variable was chosen in the toolbox, with that variable’s start value', async () => {
+      const { svg, flyout } = await withToolbox();
+      const preset = flyoutBlock(flyout, 'var.set');
+      expect(preset.getFieldValue('VAR')).toBe('s_guess');
+      // In the toolbox, word (a text) is chosen in the menu of set, preset to guess with 0.
+      preset.getField('VAR')?.setValue('s_word');
+      await eventsDelivered();
+      const set = await dragFromFlyout(
+        svg,
+        preset,
+        'previous',
+        present(svg.getBlockById('b_word')?.nextConnection, 'below create word'),
+      );
+      expect(set.getPreviousBlock()?.id).toBe('b_word');
+      expect(set.getFieldValue('VAR')).toBe('s_word');
+      expect(readExprShadow(present(set.getInputTargetBlock('VALUE'), 'value'))?.tokens).toEqual([
+        { str: '' },
+      ]);
+      await running?.session.flush();
+      // `word = ""`: no B2C-E0301 (text needed, a whole number given) holding Run back.
+      const diagnostics = useAppStore.getState().analysis.preview?.diagnostics ?? [];
+      expect(diagnostics.filter((diagnostic) => diagnostic.primary.block === set.id)).toEqual([]);
+    });
 
-  it('is a getter of greet’s times that keeps it in main, where it is B2C-E0203', async () => {
-    const { svg, flyout } = await withToolbox();
-    const getter = flyoutBlock(flyout, 'var.get', 's_times');
-    // The print of main (b004): its text slot.
-    const print = present(svg.getBlockById('b004'), 'b004');
-    const dropped = await dragFromFlyout(
-      svg,
-      getter,
-      'output',
-      present(print.getInput('ITEM0')?.connection as Blockly.RenderedConnection, 'ITEM0'),
-    );
-    expect(dropped.getParent()?.id).toBe('b004');
-    expect(dropped.getFieldValue('VAR')).toBe('s_times');
-    await running?.session.flush();
-    const codes = (useAppStore.getState().analysis.preview?.diagnostics ?? [])
-      .filter((diagnostic) => diagnostic.primary.block === dropped.id)
-      .map((diagnostic) => diagnostic.code);
-    expect(codes).toEqual(['B2C-E0203']);
-  });
-});
+    it('is a getter of greet’s times that keeps it in main, where it is B2C-E0203', async () => {
+      const { svg, flyout } = await withToolbox();
+      const getter = flyoutBlock(flyout, 'var.get', 's_times');
+      // The print of main (b004): its text slot.
+      const print = present(svg.getBlockById('b004'), 'b004');
+      const dropped = await dragFromFlyout(
+        svg,
+        getter,
+        'output',
+        present(print.getInput('ITEM0')?.connection as Blockly.RenderedConnection, 'ITEM0'),
+      );
+      expect(dropped.getParent()?.id).toBe('b004');
+      expect(dropped.getFieldValue('VAR')).toBe('s_times');
+      await running?.session.flush();
+      const codes = (useAppStore.getState().analysis.preview?.diagnostics ?? [])
+        .filter((diagnostic) => diagnostic.primary.block === dropped.id)
+        .map((diagnostic) => diagnostic.code);
+      expect(codes).toEqual(['B2C-E0203']);
+    });
+  },
+);

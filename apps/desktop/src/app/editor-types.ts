@@ -4,9 +4,10 @@
  * through it. Editor plugins (the toolbox, diagnostics, the clipboard) receive an
  * {@link EditorContext} when the workspace exists and return their clean-up function.
  */
-import type { BdmDocument, CoreWasm } from '@blocks2cpp/b2c-core-wasm';
+import type { BdmDocument, BdmProject, CoreWasm } from '@blocks2cpp/b2c-core-wasm';
 import type * as Blockly from 'blockly/core';
 
+import type { KeptModule } from '../features/project/modules/operations';
 import type { useAppStore } from './store';
 
 /** Options for selecting a block. */
@@ -15,11 +16,27 @@ export interface SelectBlockOptions {
   center?: boolean;
 }
 
+/**
+ * The project settings of the project settings page (05 §5.3): the language, the generator
+ * options, the build configurations and defines, and the run arguments and working folder.
+ */
+export type ProjectSettings = Pick<BdmProject, 'language' | 'options' | 'build' | 'run'>;
+
 /** The project's own data that the editor changes outside the canvas (05 §5.3). */
 export interface ProjectInfo {
   /** The project's display name, already checked (04 §4.1: 1–100 characters on one line). */
   name: string;
+  /** New project settings, already checked; absent leaves them as they are. */
+  settings?: ProjectSettings;
 }
+
+/**
+ * What a module edit came to (docs/plans/m3-contracts/w3-modules.md §1.2): `done`; `unchecked`,
+ * refused because the shown canvas holds a change that cannot be read back (the banner, 04 §4.2);
+ * `busy`, nothing changed because a block is being dragged or no project is shown; `refused`, the
+ * project's modules do not allow it (a 257th module, deleting the only one, an unknown module).
+ */
+export type ModuleEditOutcome = 'done' | 'unchecked' | 'busy' | 'refused';
 
 /** What the rest of the app may do with the block editor. */
 export interface EditorHandle {
@@ -47,6 +64,21 @@ export interface EditorHandle {
   undo(): void;
   /** Redoes the last undone change on the canvas; not during a drag, and as {@link undo} acts. */
   redo(): void;
+  /**
+   * Module edits (w3-modules.md §1.2, §6 W3M-D6): edits of the project, made from the canvas as it
+   * is and previewed at once, not on the canvas's Undo. Names must have been checked
+   * (features/project/modules/names.ts). Adding shows the new module, and restoring the restored
+   * one; deleting the shown module shows its neighbour and keeps the deleted one for
+   * {@link restoreModule}.
+   */
+  addModule(id: string, name: string): ModuleEditOutcome;
+  renameModule(id: string, name: string): ModuleEditOutcome;
+  deleteModule(id: string): {
+    readonly outcome: ModuleEditOutcome;
+    readonly kept: KeptModule | null;
+  };
+  restoreModule(kept: KeptModule): ModuleEditOutcome;
+  moveModule(id: string, delta: -1 | 1): ModuleEditOutcome;
   /** The Blockly workspace itself. */
   workspace: Blockly.WorkspaceSvg;
 }

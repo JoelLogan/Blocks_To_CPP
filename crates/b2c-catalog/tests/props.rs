@@ -82,7 +82,7 @@ fn texts() -> Vec<String> {
                 .flat_map(|f| {
                     f.options
                         .iter()
-                        .map(|[_, v]| v.clone())
+                        .map(|option| option.value.clone())
                         .chain(f.types.iter().cloned())
                 })
                 .collect()
@@ -237,13 +237,14 @@ fn document_with(blocks: Vec<Block>) -> Document {
 /// lacks, as `"<block type>.<name>"`, or `None`. A name or reference field
 /// (`symbol_decl`, `symbol_ref`) is not required here: the editor saves an
 /// unchosen variable as an absent field, and resolve leaves it to the analyser
-/// (ADR-0012), so a clean result may lack one.
+/// (ADR-0012), so a clean result may lack one. A repeated field or input is
+/// numbered (`ERROR0` of *try*), so its bare name is never there.
 fn missing_required(document: &Document) -> Option<String> {
     let mut stack: Vec<&Block> = document.modules[0].workspace.blocks.iter().collect();
     while let Some(block) = stack.pop() {
         let def = &core_catalog().blocks[&block.block_type];
         let named = |kind: FieldKind| matches!(kind, FieldKind::SymbolDecl | FieldKind::SymbolRef);
-        for field in def.field.iter().filter(|f| !named(f.kind)) {
+        for field in def.field.iter().filter(|f| !named(f.kind) && f.repeat.is_none()) {
             if !block.fields.contains_key(&field.name) {
                 return Some(format!("{}.{}", block.block_type, field.name));
             }
@@ -312,7 +313,9 @@ proptest! {
         // Filling defaults only ever adds; nothing present is changed.
         prop_assert_eq!(document.modules[0].workspace.blocks.len(), completed.modules[0].workspace.blocks.len());
         for diagnostic in &diagnostics {
-            prop_assert!(diagnostic.code.0.starts_with("B2C-E06"));
+            // The stage's own codes, and `B2C-E0703` for a block that needs
+            // a newer standard than the project's.
+            prop_assert!(diagnostic.code.0.starts_with("B2C-E06") || diagnostic.code.0 == "B2C-E0703");
         }
     }
 

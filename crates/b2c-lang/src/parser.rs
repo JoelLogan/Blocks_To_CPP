@@ -1,4 +1,4 @@
-//! The expression-slot parser (spec §3.4, milestone M1 subset).
+//! The expression-slot parser (spec §3.4, the forms of milestone M3).
 //!
 //! A slot holds a flat token list. This module turns it into a [`Syntax`]
 //! tree with precedence climbing; it knows nothing about symbols or types (the
@@ -6,19 +6,31 @@
 //! precedence:
 //!
 //! ```ebnf
+//! slot           = init ;
+//! init           = brace_list | expr ;
+//! brace_list     = "{" [ init { "," init } ] "}" ;
 //! expr           = logical_or [ "?" expr ":" expr ] ;
 //! logical_or     = logical_and { ( "||" | "or" ) logical_and } ;
-//! logical_and    = equality { ( "&&" | "and" ) equality } ;
+//! logical_and    = bit_or { ( "&&" | "and" ) bit_or } ;
+//! bit_or         = bit_xor { "|" bit_xor } ;
+//! bit_xor        = bit_and { "^" bit_and } ;
+//! bit_and        = equality { "&" equality } ;
 //! equality       = relational { ( "==" | "!=" ) relational } ;
-//! relational     = additive { ( "<" | "<=" | ">" | ">=" ) additive } ;
+//! relational     = shift { ( "<" | "<=" | ">" | ">=" ) shift } ;
+//! shift          = additive { ( "<<" | ">>" ) additive } ;
 //! additive       = multiplicative { ( "+" | "-" ) multiplicative } ;
 //! multiplicative = unary { ( "*" | "/" | "%" ) unary } ;
-//! unary          = ( "!" | "not" | "-" | "+" ) unary | primary ;
-//! primary        = num | str | chr | "true" | "false" | ref [ call_args ] | "(" expr ")" ;
-//! call_args      = "(" [ expr { "," expr } ] ")" ;
+//! unary          = ( "!" | "not" | "-" | "+" | "~" ) unary | postfix ;
+//! postfix        = primary { "[" expr "]" | "." ref | "." member call_args } ;
+//! primary        = num | str | chr | "true" | "false" | ref [ call_args ] | library call_args
+//!                | "static_cast" "<" type ">" "(" expr ")" | "(" expr ")" ;
+//! call_args      = "(" [ init { "," init } ] ")" ;
 //! ```
 //!
-//! Binary operators are left-associative and the conditional is
+//! A `member` and a `library` function are `kw` tokens of the closed
+//! library table (`crate::library`), a field a `ref` token, and a cast's
+//! `type` one `kw` or `ref` token. Binary operators
+//! are left-associative and the conditional is
 //! right-associative, as in C++. Two limits keep every later stage safe:
 //!
 //! * Nesting (parentheses, unary operators, call arguments and conditional
@@ -122,6 +134,51 @@ pub(crate) enum SyntaxKind<'t> {
         /// Right operand.
         rhs: Box<Syntax<'t>>,
     },
+    /// A free function of the library table, `std::sqrt(x)`; its name is
+    /// the node's first token.
+    Lib {
+        /// Its qualified name, from the table.
+        name: &'static str,
+        /// What it stands for.
+        function: crate::library::LibFn,
+        /// Arguments in order.
+        args: Vec<Syntax<'t>>,
+    },
+    /// `static_cast<ty>(value)`.
+    Cast {
+        /// The type's token (a `kw`, or a `ref` to a user type).
+        ty: &'t Token,
+        /// The value converted.
+        value: Box<Syntax<'t>>,
+    },
+    /// A brace list `{a, b}`, typed by its place.
+    List {
+        /// The items in order.
+        items: Vec<Syntax<'t>>,
+    },
+    /// `object[index]`.
+    Index {
+        /// The collection or text.
+        object: Box<Syntax<'t>>,
+        /// The position or key.
+        index: Box<Syntax<'t>>,
+    },
+    /// `object.field`; the field is the node's last token.
+    Member {
+        /// The struct value.
+        object: Box<Syntax<'t>>,
+        /// The field's symbol.
+        field: &'t SymbolId,
+    },
+    /// `object.name(args)`, a member function of the library table.
+    Method {
+        /// The value it is called on.
+        object: Box<Syntax<'t>>,
+        /// The member's name, from the table.
+        name: &'static str,
+        /// Arguments in order.
+        args: Vec<Syntax<'t>>,
+    },
     /// `cond ? then_value : else_value`.
     Conditional {
         /// Condition.
@@ -141,7 +198,7 @@ pub(crate) enum ParseErrorKind {
     /// Nested more than [`MAX_EXPR_DEPTH`] levels, or more than
     /// [`MAX_EXPR_DEPTH`] levels of operators and calls.
     TooDeep,
-    /// The slot is marked as an unfinished draft.
+    /// The slot is marked as an unfinished draft, and parses.
     Draft,
     /// The slot holds unparsed text.
     TextToken,
@@ -167,6 +224,23 @@ pub(crate) enum ParseErrorKind {
     UnsupportedOp,
     /// A keyword other than `true` or `false`.
     UnsupportedKeyword,
+    /// A `[` without its `]`.
+    UnclosedBracket,
+    /// A `]` without its `[`.
+    UnmatchedBracket,
+    /// A `.` not followed by a field or a member function.
+    NoMember,
+    /// A member function of the table without `(`.
+    MissingCall,
+    /// A member function outside the library table.
+    UnknownMember,
+    /// `static_cast` not followed by `<type>(`.
+    CastSyntax,
+    /// A `{` without its `}`.
+    UnclosedBrace,
+    /// A form slots do not take where a value is expected: unary `*` and
+    /// `&` (pointers are M4's), a lambda's `[`.
+    Refused,
 }
 
 /// A parse error and the token range it points at.
@@ -181,7 +255,10 @@ pub(crate) struct ParseError {
 }
 
 /// Parses a slot's tokens. An empty list is [`ParseErrorKind::Incomplete`]
-/// with an empty range (callers report empty slots as missing values).
+/// with an empty range (callers report empty slots as missing values). A
+/// `text` token is [`ParseErrorKind::TextToken`] before anything else; a
+/// draft is parsed like any slot, and is [`ParseErrorKind::Draft`] over the
+/// whole slot only when it parses.
 pub(crate) fn parse(tokens: &[Token], draft: bool) -> Result<Syntax<'_>, ParseError> {
     let whole = |kind| ParseError {
         kind,
@@ -201,40 +278,57 @@ pub(crate) fn parse(tokens: &[Token], draft: bool) -> Result<Syntax<'_>, ParseEr
             end: i + 1,
         });
     }
-    if draft {
-        return Err(whole(ParseErrorKind::Draft));
-    }
     let mut parser = Parser { tokens, pos: 0 };
-    let expr = parser.expr(0)?;
+    let expr = parser.init_expr(0)?;
+    if parser.pos < tokens.len() && matches!(expr.kind, SyntaxKind::List { .. }) {
+        // `{1} + 2`: a brace list is no operand (explained at its `{`).
+        return Err(Parser::error(ParseErrorKind::UnsupportedOp, 0));
+    }
     if parser.pos < tokens.len() {
         return Err(parser.unexpected(Expected::End));
+    }
+    // A draft is parsed too (expr-slots.md, decision EXP-3): its first
+    // problem is reported as it is, and a draft that parses is unfinished.
+    if draft {
+        return Err(whole(ParseErrorKind::Draft));
     }
     Ok(expr)
 }
 
-/// Binary operators with their precedence (higher binds tighter).
+/// Binary operators with their precedence (higher binds tighter), as in
+/// C++: the bitwise operators bind looser than the comparisons, and the
+/// shifts tighter than them.
 fn binary_op(op: &str) -> Option<(BinaryOp, u8)> {
     Some(match op {
         "||" | "or" => (BinaryOp::Or, 1),
         "&&" | "and" => (BinaryOp::And, 2),
-        "==" => (BinaryOp::Eq, 3),
-        "!=" => (BinaryOp::Ne, 3),
-        "<" => (BinaryOp::Lt, 4),
-        "<=" => (BinaryOp::Le, 4),
-        ">" => (BinaryOp::Gt, 4),
-        ">=" => (BinaryOp::Ge, 4),
-        "+" => (BinaryOp::Add, 5),
-        "-" => (BinaryOp::Sub, 5),
-        "*" => (BinaryOp::Mul, 6),
-        "/" => (BinaryOp::Div, 6),
-        "%" => (BinaryOp::Mod, 6),
+        "|" => (BinaryOp::BitOr, 3),
+        "^" => (BinaryOp::BitXor, 4),
+        "&" => (BinaryOp::BitAnd, 5),
+        "==" => (BinaryOp::Eq, 6),
+        "!=" => (BinaryOp::Ne, 6),
+        "<" => (BinaryOp::Lt, 7),
+        "<=" => (BinaryOp::Le, 7),
+        ">" => (BinaryOp::Gt, 7),
+        ">=" => (BinaryOp::Ge, 7),
+        "<<" => (BinaryOp::Shl, 8),
+        ">>" => (BinaryOp::Shr, 8),
+        "+" => (BinaryOp::Add, 9),
+        "-" => (BinaryOp::Sub, 9),
+        "*" => (BinaryOp::Mul, 10),
+        "/" => (BinaryOp::Div, 10),
+        "%" => (BinaryOp::Mod, 10),
         _ => return None,
     })
 }
 
-/// Every operator and punctuation token the M1 grammar uses.
+/// Every operator and punctuation token the grammar uses.
 pub(crate) fn is_supported_op(op: &str) -> bool {
-    binary_op(op).is_some() || matches!(op, "!" | "not" | "(" | ")" | "," | "?" | ":")
+    binary_op(op).is_some()
+        || matches!(
+            op,
+            "!" | "not" | "~" | "(" | ")" | "," | "?" | ":" | "[" | "]" | "."
+        )
 }
 
 /// What the parser expected when it found something else.
@@ -248,6 +342,10 @@ enum Expected {
     Colon(usize),
     /// `,` or `)` in the argument list opened at this index.
     ArgSeparator(usize),
+    /// The `]` closing the `[` at this index.
+    CloseBracket(usize),
+    /// `,` or `}` in the brace list opened at this index.
+    BraceSeparator(usize),
     /// The end of the slot.
     End,
 }
@@ -301,6 +399,41 @@ impl<'t> Parser<'t> {
         Syntax::node(kind, span, levels, question)
     }
 
+    /// An expression where C++ also takes a brace list (`init = brace_list
+    /// | expr`): a whole slot, a call's argument, an item of a brace list.
+    fn init_expr(&mut self, depth: usize) -> Result<Syntax<'t>, ParseError> {
+        if self.peek_op() != Some("{") {
+            return self.expr(depth);
+        }
+        // `brace_list = "{" [ init { "," init } ] "}"`.
+        let open = self.pos;
+        self.pos += 1;
+        let mut items = Vec::new();
+        if self.peek_op() == Some("}") {
+            self.pos += 1;
+        } else {
+            loop {
+                if depth >= MAX_EXPR_DEPTH {
+                    return Err(Self::error(
+                        ParseErrorKind::TooDeep,
+                        self.pos.min(self.tokens.len() - 1),
+                    ));
+                }
+                items.push(self.init_expr(depth + 1)?);
+                match self.peek_op() {
+                    Some(",") => self.pos += 1,
+                    Some("}") => {
+                        self.pos += 1;
+                        break;
+                    }
+                    _ => return Err(self.unexpected(Expected::BraceSeparator(open))),
+                }
+            }
+        }
+        let levels = items.iter().map(|item| item.levels).max().unwrap_or(0);
+        Syntax::node(SyntaxKind::List { items }, (open, self.pos), levels, open)
+    }
+
     /// An expression one nesting level deeper.
     fn nested_expr(&mut self, depth: usize) -> Result<Syntax<'t>, ParseError> {
         if depth >= MAX_EXPR_DEPTH {
@@ -334,13 +467,14 @@ impl<'t> Parser<'t> {
         Ok(lhs)
     }
 
-    /// `unary = ( "!" | "not" | "-" | "+" ) unary | primary`.
+    /// `unary = ( "!" | "not" | "-" | "+" | "~" ) unary | primary`.
     fn unary(&mut self, depth: usize) -> Result<Syntax<'t>, ParseError> {
         let op = match self.peek_op() {
             Some("!" | "not") => UnaryOp::Not,
             Some("-") => UnaryOp::Neg,
             Some("+") => UnaryOp::Plus,
-            _ => return self.primary(depth),
+            Some("~") => UnaryOp::BitNot,
+            _ => return self.postfix(depth),
         };
         let start = self.pos;
         if depth >= MAX_EXPR_DEPTH {
@@ -357,6 +491,70 @@ impl<'t> Parser<'t> {
         Syntax::node(kind, span, levels, start)
     }
 
+    /// `postfix = primary { "[" expr "]" | "." ref | "." member call_args }`.
+    fn postfix(&mut self, depth: usize) -> Result<Syntax<'t>, ParseError> {
+        let mut object = self.primary(depth)?;
+        loop {
+            let at = self.pos;
+            match self.peek_op() {
+                Some("[") => {
+                    self.pos += 1;
+                    let index = self.nested_expr(depth)?;
+                    if self.peek_op() != Some("]") {
+                        return Err(self.unexpected(Expected::CloseBracket(at)));
+                    }
+                    self.pos += 1;
+                    let span = (object.start, self.pos);
+                    let levels = object.levels.max(index.levels);
+                    let kind = SyntaxKind::Index {
+                        object: Box::new(object),
+                        index: Box::new(index),
+                    };
+                    object = Syntax::node(kind, span, levels, at)?;
+                }
+                Some(".") => {
+                    let start = object.start;
+                    let name = at + 1;
+                    let (kind, levels) = match self.tokens.get(name) {
+                        Some(Token::Ref(field)) => {
+                            self.pos = name + 1;
+                            let levels = object.levels;
+                            (
+                                SyntaxKind::Member {
+                                    object: Box::new(object),
+                                    field,
+                                },
+                                levels,
+                            )
+                        }
+                        Some(Token::Kw(word)) => {
+                            let Some((member, _)) = crate::library::member(word) else {
+                                return Err(Self::error(ParseErrorKind::UnknownMember, name));
+                            };
+                            if self.tokens.get(name + 1) != Some(&Token::Op(String::from("("))) {
+                                return Err(Self::error(ParseErrorKind::MissingCall, name));
+                            }
+                            self.pos = name + 1;
+                            let args = self.call_args(depth)?;
+                            let levels = args.iter().map(|arg| arg.levels).fold(object.levels, usize::max);
+                            (
+                                SyntaxKind::Method {
+                                    object: Box::new(object),
+                                    name: member,
+                                    args,
+                                },
+                                levels,
+                            )
+                        }
+                        _ => return Err(Self::error(ParseErrorKind::NoMember, at)),
+                    };
+                    object = Syntax::node(kind, (start, self.pos), levels, at)?;
+                }
+                _ => return Ok(object),
+            }
+        }
+    }
+
     fn primary(&mut self, depth: usize) -> Result<Syntax<'t>, ParseError> {
         let at = self.pos;
         let Some(token) = self.peek() else {
@@ -368,7 +566,27 @@ impl<'t> Parser<'t> {
             Token::Chr(text) => SyntaxKind::Char(text),
             Token::Kw(kw) if kw == "true" => SyntaxKind::Bool(true),
             Token::Kw(kw) if kw == "false" => SyntaxKind::Bool(false),
-            Token::Kw(_) => return Err(Self::error(ParseErrorKind::UnsupportedKeyword, at)),
+            Token::Kw(kw) if kw == "static_cast" => return self.cast(depth),
+            Token::Kw(kw) => {
+                let Some((name, function)) = crate::library::function(kw) else {
+                    return Err(Self::error(ParseErrorKind::UnsupportedKeyword, at));
+                };
+                if self.tokens.get(at + 1) != Some(&Token::Op(String::from("("))) {
+                    // `std::max<double>(…)`: template arguments are M4's.
+                    let template = self.tokens.get(at + 1) == Some(&Token::Op(String::from("<")))
+                        && matches!(self.tokens.get(at + 2), Some(Token::Kw(_)));
+                    return Err(if template {
+                        Self::error(ParseErrorKind::UnsupportedKeyword, at + 2)
+                    } else {
+                        Self::error(ParseErrorKind::MissingCall, at)
+                    });
+                }
+                self.pos = at + 1;
+                let args = self.call_args(depth)?;
+                let levels = args.iter().map(|arg| arg.levels).max().unwrap_or(0);
+                let kind = SyntaxKind::Lib { name, function, args };
+                return Syntax::node(kind, (at, self.pos), levels, at);
+            }
             Token::Ref(sym) => {
                 if self.tokens.get(at + 1) == Some(&Token::Op(String::from("("))) {
                     return self.call(sym, depth);
@@ -380,6 +598,33 @@ impl<'t> Parser<'t> {
         };
         self.pos += 1;
         Ok(Syntax::leaf(kind, at))
+    }
+
+    /// `static_cast "<" type ">" "(" expr ")"`, the type one `kw` or `ref`
+    /// token (the lowering checks which).
+    fn cast(&mut self, depth: usize) -> Result<Syntax<'t>, ParseError> {
+        let start = self.pos;
+        let op = |at: usize, op: &str| matches!(self.tokens.get(at), Some(Token::Op(o)) if o == op);
+        let ty = match self.tokens.get(start + 2) {
+            Some(ty @ (Token::Kw(_) | Token::Ref(_))) if op(start + 1, "<") && op(start + 3, ">") => ty,
+            _ => return Err(Self::error(ParseErrorKind::CastSyntax, start)),
+        };
+        let open = start + 4;
+        if !op(open, "(") {
+            return Err(Self::error(ParseErrorKind::CastSyntax, start));
+        }
+        self.pos = open + 1;
+        let value = self.nested_expr(depth)?;
+        if self.peek_op() != Some(")") {
+            return Err(self.unexpected(Expected::Close(open)));
+        }
+        self.pos += 1;
+        let levels = value.levels;
+        let kind = SyntaxKind::Cast {
+            ty,
+            value: Box::new(value),
+        };
+        Syntax::node(kind, (start, self.pos), levels, start)
     }
 
     fn parenthesized(&mut self, depth: usize) -> Result<Syntax<'t>, ParseError> {
@@ -397,24 +642,8 @@ impl<'t> Parser<'t> {
 
     fn call(&mut self, callee: &'t SymbolId, depth: usize) -> Result<Syntax<'t>, ParseError> {
         let start = self.pos;
-        let open = start + 1;
-        self.pos = open + 1;
-        let mut args = Vec::new();
-        if self.peek_op() == Some(")") {
-            self.pos += 1;
-        } else {
-            loop {
-                args.push(self.nested_expr(depth)?);
-                match self.peek_op() {
-                    Some(",") => self.pos += 1,
-                    Some(")") => {
-                        self.pos += 1;
-                        break;
-                    }
-                    _ => return Err(self.unexpected(Expected::ArgSeparator(open))),
-                }
-            }
-        }
+        self.pos = start + 1;
+        let args = self.call_args(depth)?;
         let levels = args.iter().map(|arg| arg.levels).max().unwrap_or(0);
         Syntax::node(
             SyntaxKind::Call { callee, args },
@@ -422,6 +651,35 @@ impl<'t> Parser<'t> {
             levels,
             start,
         )
+    }
+
+    /// `call_args = "(" [ expr { "," expr } ] ")"`, from the `(` at the
+    /// current position.
+    fn call_args(&mut self, depth: usize) -> Result<Vec<Syntax<'t>>, ParseError> {
+        let open = self.pos;
+        self.pos = open + 1;
+        let mut args = Vec::new();
+        if self.peek_op() == Some(")") {
+            self.pos += 1;
+            return Ok(args);
+        }
+        loop {
+            if depth >= MAX_EXPR_DEPTH {
+                return Err(Self::error(
+                    ParseErrorKind::TooDeep,
+                    self.pos.min(self.tokens.len() - 1),
+                ));
+            }
+            args.push(self.init_expr(depth + 1)?);
+            match self.peek_op() {
+                Some(",") => self.pos += 1,
+                Some(")") => {
+                    self.pos += 1;
+                    return Ok(args);
+                }
+                _ => return Err(self.unexpected(Expected::ArgSeparator(open))),
+            }
+        }
     }
 
     /// Explains why the token at the current position does not fit.
@@ -432,6 +690,8 @@ impl<'t> Parser<'t> {
             // Ran out of tokens.
             return match expected {
                 Expected::Close(open) | Expected::ArgSeparator(open) => Self::error(K::UnclosedParen, open),
+                Expected::CloseBracket(open) => Self::error(K::UnclosedBracket, open),
+                Expected::BraceSeparator(open) => Self::error(K::UnclosedBrace, open),
                 Expected::Colon(question) => Self::error(K::MissingColon, question),
                 Expected::Value | Expected::End => {
                     Self::error(K::Incomplete, self.tokens.len().saturating_sub(1))
@@ -441,9 +701,17 @@ impl<'t> Parser<'t> {
         let kind = match token {
             Token::Op(op) if !is_supported_op(op) => K::UnsupportedOp,
             Token::Op(op) => match (op.as_str(), expected) {
+                ("*" | "&" | "[", Expected::Value) => K::Refused,
                 (_, Expected::Value) => K::ExpectedValue,
                 ("(", _) => K::NotCallable,
                 (")", Expected::End) => K::UnmatchedClose,
+                ("]", Expected::End) => K::UnmatchedBracket,
+                (_, Expected::CloseBracket(open)) if op == ")" || op == "," => {
+                    return Self::error(K::UnclosedBracket, open);
+                }
+                (_, Expected::BraceSeparator(open)) if op == ")" || op == "]" => {
+                    return Self::error(K::UnclosedBrace, open);
+                }
                 (")" | ",", Expected::Colon(question)) => return Self::error(K::MissingColon, question),
                 (":", _) => K::StrayColon,
                 (",", _) => K::StrayComma,
@@ -544,7 +812,157 @@ mod tests {
             } => {
                 format!("({} ? {} : {})", show(cond), show(then_value), show(else_value))
             }
+            SyntaxKind::Lib { name, args, .. } => {
+                format!("{name}({})", args.iter().map(show).collect::<Vec<_>>().join(", "))
+            }
+            SyntaxKind::Cast { ty, value } => {
+                let ty = match ty {
+                    Token::Kw(kw) => kw.clone(),
+                    other => format!("{other:?}"),
+                };
+                format!("cast<{ty}>({})", show(value))
+            }
+            SyntaxKind::List { items } => {
+                format!("{{{}}}", items.iter().map(show).collect::<Vec<_>>().join(", "))
+            }
+            SyntaxKind::Index { object, index } => format!("{}[{}]", show(object), show(index)),
+            SyntaxKind::Member { object, field } => {
+                format!("{}.{}", show(object), field.as_str().trim_start_matches("sym_"))
+            }
+            SyntaxKind::Method { object, name, args } => format!(
+                "{}.{name}({})",
+                show(object),
+                args.iter().map(show).collect::<Vec<_>>().join(", ")
+            ),
         }
+    }
+
+    /// [`toks`], with the word after `.` a keyword when it is a member of
+    /// the library table or starts with `$` (then without it).
+    fn members(src: &str) -> Vec<Token> {
+        let mut tokens = toks(src);
+        for i in 1..tokens.len() {
+            if tokens[i - 1] != Token::Op(String::from(".")) {
+                continue;
+            }
+            let word = match &tokens[i] {
+                Token::Ref(sym) => sym.as_str().trim_start_matches("sym_").to_owned(),
+                Token::Text(text) => text.clone(),
+                _ => continue,
+            };
+            if crate::library::member(&word).is_some() || matches!(tokens[i], Token::Text(_)) {
+                tokens[i] = Token::Kw(word);
+            }
+        }
+        tokens
+    }
+
+    #[test]
+    fn brace_lists() {
+        use ParseErrorKind as K;
+        assert_eq!(ok("{1, a + 2, f(3)}"), "{1, (a Add 2), f(3)}");
+        assert_eq!(ok("{}"), "{}");
+        assert_eq!(ok("{{1, 2}, {}}"), "{{1, 2}, {}}");
+        assert_eq!(ok("f({1}, {a, b})"), "f({1}, {a, b})");
+        assert_eq!(err("{1, 2"), (K::UnclosedBrace, 0, 1));
+        assert_eq!(err("{1 2}"), (K::MissingOperator, 2, 3));
+        assert_eq!(err("{1, 2)"), (K::UnclosedBrace, 0, 1));
+        // Only where C++ takes a brace list.
+        assert_eq!(err("1 + {2}"), (K::UnsupportedOp, 2, 3));
+        assert_eq!(err("{1} + 2"), (K::UnsupportedOp, 0, 1));
+        assert_eq!(err("(a ? {1} : {2})"), (K::UnsupportedOp, 3, 4));
+        // Each level of braces is a level of the tree.
+        let deep = format!("{}1{}", "{".repeat(MAX_EXPR_DEPTH), "}".repeat(MAX_EXPR_DEPTH));
+        assert_eq!(parse(&toks(&deep), false).map(|t| t.levels), Ok(MAX_EXPR_DEPTH));
+        let deep = format!(
+            "{}1{}",
+            "{".repeat(MAX_EXPR_DEPTH + 1),
+            "}".repeat(MAX_EXPR_DEPTH + 1)
+        );
+        assert_eq!(parse(&toks(&deep), false).map_err(|e| e.kind), Err(K::TooDeep));
+    }
+
+    #[test]
+    fn library_calls_and_casts() {
+        use ParseErrorKind as K;
+        let kw = |word: &str| Token::Kw(word.to_owned());
+        let err = |tokens: &[Token]| {
+            parse(tokens, false)
+                .map(|_| ())
+                .map_err(|e| (e.kind, e.start, e.end))
+        };
+        let mut tokens = toks("$sqrt(x + 1) * $max(a, 2)");
+        tokens[0] = kw("std::sqrt");
+        tokens[7] = kw("std::max");
+        let tree = parse(&tokens, false).expect("parses");
+        assert_eq!(show(&tree), "(std::sqrt((x Add 1)) Mul std::max(a, 2))");
+        let mut tokens = toks("$c<$t>(x) + 1");
+        tokens[0] = kw("static_cast");
+        tokens[2] = kw("int");
+        let tree = parse(&tokens, false).expect("parses");
+        assert_eq!(show(&tree), "(cast<int>(x) Add 1)");
+        assert_eq!((tree.start, tree.end), (0, 9));
+        let mut tokens = toks("$sqrt + 1");
+        tokens[0] = kw("std::sqrt");
+        assert_eq!(err(&tokens), Err((K::MissingCall, 0, 1)));
+        let mut tokens = toks("$cout(1)");
+        tokens[0] = kw("std::cout");
+        assert_eq!(err(&tokens), Err((K::UnsupportedKeyword, 0, 1)));
+        for src in ["$c(x)", "$c<$t(x)", "$c<$t>x", "$c<1>(x)"] {
+            let mut tokens = toks(src);
+            tokens[0] = kw("static_cast");
+            if let Some(token @ Token::Text(_)) = tokens.get_mut(2) {
+                *token = kw("int");
+            }
+            assert_eq!(err(&tokens), Err((K::CastSyntax, 0, 1)), "{src}");
+        }
+        let mut tokens = toks("$c<$t>(x");
+        tokens[0] = kw("static_cast");
+        tokens[2] = kw("int");
+        assert_eq!(err(&tokens), Err((K::UnclosedParen, 4, 5)));
+    }
+
+    #[test]
+    fn postfix_forms() {
+        use ParseErrorKind as K;
+        let ok = |src: &str| {
+            let tokens = members(src);
+            let tree = parse(&tokens, false).unwrap_or_else(|e| panic!("{src}: {e:?}"));
+            assert_eq!((tree.start, tree.end), (0, tokens.len()), "{src}: span");
+            show(&tree)
+        };
+        assert_eq!(ok("v[i + 1]"), "v[(i Add 1)]");
+        assert_eq!(ok("m[k][0]"), "m[k][0]");
+        assert_eq!(ok("-v[0] * 2"), "((Neg v[0]) Mul 2)");
+        assert_eq!(ok("p.x + q.y"), "(p.x Add q.y)");
+        assert_eq!(ok("ps[0].x"), "ps[0].x");
+        assert_eq!(ok("f(a).x"), "f(a).x");
+        assert_eq!(ok("v.size() - 1"), "(v.size() Sub 1)");
+        assert_eq!(ok("s.substr(1, n)"), "s.substr(1, n)");
+        assert_eq!(ok("p.items.at(i).size()"), "p.items.at(i).size()");
+        assert_eq!(ok("!v.empty()"), "(Not v.empty())");
+        let err = |src: &str| {
+            let tokens = members(src);
+            let e = parse(&tokens, false).expect_err(src);
+            (e.kind, e.start, e.end)
+        };
+        assert_eq!(err("v[0"), (K::UnclosedBracket, 1, 2));
+        assert_eq!(err("v[0)"), (K::UnclosedBracket, 1, 2));
+        assert_eq!(err("v[0]]"), (K::UnmatchedBracket, 4, 5));
+        assert_eq!(err("v[]"), (K::ExpectedValue, 2, 3));
+        assert_eq!(err("p . 5"), (K::NoMember, 1, 2));
+        assert_eq!(err("p ."), (K::NoMember, 1, 2));
+        assert_eq!(err("v.size"), (K::MissingCall, 2, 3));
+        assert_eq!(err("v.$reserve(3)"), (K::UnknownMember, 2, 3));
+        assert_eq!(err("p.x(1)"), (K::NotCallable, 3, 4));
+        // Each postfix is a level of the tree.
+        let chain = format!("v{}", "[0]".repeat(MAX_EXPR_DEPTH));
+        assert_eq!(parse(&toks(&chain), false).map(|t| t.levels), Ok(MAX_EXPR_DEPTH));
+        let chain = format!("v{}", "[0]".repeat(MAX_EXPR_DEPTH + 1));
+        assert_eq!(
+            parse(&toks(&chain), false).map_err(|e| e.kind),
+            Err(ParseErrorKind::TooDeep)
+        );
     }
 
     fn ok(src: &str) -> String {
@@ -573,6 +991,18 @@ mod tests {
         assert_eq!(ok("a && b || c && d"), "((a And b) Or (c And d))");
         assert_eq!(ok("a or b and not c"), "(a Or (b And (Not c)))");
         assert_eq!(ok("a <= b && c >= d"), "((a Le b) And (c Ge d))");
+    }
+
+    #[test]
+    fn bitwise_precedence() {
+        assert_eq!(ok("a | b ^ c & d"), "(a BitOr (b BitXor (c BitAnd d)))");
+        assert_eq!(ok("a & b == c"), "(a BitAnd (b Eq c))");
+        assert_eq!(ok("a << 1 < b"), "((a Shl 1) Lt b)");
+        assert_eq!(ok("a + 1 << b - 2"), "((a Add 1) Shl (b Sub 2))");
+        assert_eq!(ok("a >> b >> c"), "((a Shr b) Shr c)");
+        assert_eq!(ok("a && b | c"), "(a And (b BitOr c))");
+        assert_eq!(ok("~a & ~-b"), "((BitNot a) BitAnd (BitNot (Neg b)))");
+        assert_eq!(ok("a | b || c"), "((a BitOr b) Or c)");
     }
 
     #[test]
@@ -647,12 +1077,13 @@ mod tests {
         assert_eq!(err("f(,)"), (K::ExpectedValue, 2, 3));
         assert_eq!(err("5(3)"), (K::NotCallable, 1, 2));
         assert_eq!(err("(a)(b)"), (K::NotCallable, 3, 4));
-        assert_eq!(err("* a"), (K::ExpectedValue, 0, 1));
+        assert_eq!(err("* a"), (K::Refused, 0, 1));
+        assert_eq!(err("a + & b"), (K::Refused, 2, 3));
+        assert_eq!(err("[x] (1)"), (K::Refused, 0, 1));
+        assert_eq!(err("/ a"), (K::ExpectedValue, 0, 1));
         assert_eq!(err(")"), (K::ExpectedValue, 0, 1));
-        assert_eq!(err("a << b"), (K::UnsupportedOp, 1, 2));
         assert_eq!(err("a = b"), (K::UnsupportedOp, 1, 2));
         assert_eq!(err("a++"), (K::UnsupportedOp, 1, 2));
-        assert_eq!(err("~a"), (K::UnsupportedOp, 0, 1));
         assert_eq!(err("nullptr"), (K::UnsupportedKeyword, 0, 1));
         assert_eq!(err("a == nullptr"), (K::UnsupportedKeyword, 2, 3));
         assert_eq!(err("a nullptr"), (K::UnsupportedKeyword, 1, 2));
@@ -668,10 +1099,16 @@ mod tests {
             parse(&tokens, false).map_err(|e| (e.kind, e.start, e.end)),
             Err((ParseErrorKind::TextToken, 2, 3))
         );
+        // A draft is parsed: its first problem, or unfinished when it parses.
         let tokens = toks("a +");
         assert_eq!(
             parse(&tokens, true).map_err(|e| (e.kind, e.start, e.end)),
-            Err((ParseErrorKind::Draft, 0, 2))
+            Err((ParseErrorKind::Incomplete, 1, 2))
+        );
+        let tokens = toks("a + 1");
+        assert_eq!(
+            parse(&tokens, true).map_err(|e| (e.kind, e.start, e.end)),
+            Err((ParseErrorKind::Draft, 0, 3))
         );
         let tokens = toks("a");
         assert!(parse(&tokens, true).is_err());

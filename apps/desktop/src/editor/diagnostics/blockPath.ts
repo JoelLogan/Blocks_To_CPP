@@ -2,7 +2,7 @@
  * Block paths for the Problems panel (docs/spec/04-user-interface.md §4.4, M2 decision "Block paths
  * in Problems"): each level from the top-level block down to the diagnostic's block, named by a
  * short label: the program block's label (`when program starts`), the function's name for a
- * definition, and for other blocks the friendly label up to its first placeholder with the current
+ * definition, `struct Student` and `enum Level` for a struct's and an enum's, and for other blocks the friendly label up to its first placeholder with the current
  * dropdown text filled in (`when program starts › repeat until › if`).
  *
  * A label that would be empty because the block's friendly label starts with a placeholder
@@ -19,6 +19,9 @@ import type { BlockDefJson } from '@blocks2cpp/blockly-ext';
 
 import { placeholderFor, visibleInvisibles } from '../../panels/shared/invisibles';
 import { type PathCatalog, pathCatalog } from './catalog';
+
+/** The `extra` keys whose rows declare symbols (w2.md §2.1; `ROW_EXTRA_KEYS` of the sync). */
+const ROW_EXTRA_KEYS: readonly string[] = ['params', 'fields', 'values'];
 
 /** What separates the levels of a block path. */
 export const PATH_SEPARATOR = ' › ';
@@ -75,7 +78,10 @@ function reference(value: unknown): string | null {
   return isObject(value) && typeof value['ref'] === 'string' ? value['ref'] : null;
 }
 
-/** Records the symbols a block declares: its declaration fields and its parameter rows. */
+/**
+ * Records the symbols a block declares: its declaration fields and the rows of its row extras
+ * (`params`, `fields`, `values`, docs/plans/m3-contracts/w2.md §2.1).
+ */
 function collectNames(block: BdmBlock, names: Map<string, string>): void {
   for (const value of Object.values(block.fields ?? {})) {
     const declared = declaration(value);
@@ -83,9 +89,12 @@ function collectNames(block: BdmBlock, names: Map<string, string>): void {
       names.set(declared.sym, declared.name);
     }
   }
-  const params = block.extra?.['params'];
-  if (Array.isArray(params)) {
-    for (const row of params) {
+  for (const key of ROW_EXTRA_KEYS) {
+    const rows = block.extra?.[key];
+    if (!Array.isArray(rows)) {
+      continue;
+    }
+    for (const row of rows) {
       const declared = declaration(row);
       if (declared !== null) {
         names.set(declared.sym, declared.name);
@@ -188,27 +197,33 @@ function templateParts(template: string): TemplatePart[] {
   return parts;
 }
 
-/** The text a dropdown or type field shows for its value, or null for other kinds of argument. */
+/**
+ * The text a dropdown or type field shows for its value, or null for other kinds of argument. A
+ * type field's value is a name or, for a template or a user type, its term (`{"std::vector":
+ * {"ref": id}}` reads `list of Student`, the user type named from `names`).
+ */
 function choiceText(
   catalog: PathCatalog,
   def: BlockDefJson,
   name: string,
   value: FieldValue | undefined,
+  names: ReadonlyMap<string, string>,
 ): string | null {
   const field = def.fields.find((candidate) => candidate.name === name);
   if (field === undefined) {
     return null;
   }
   const current = value ?? field.default;
+  if (field.kind === 'type') {
+    const text = current === null ? null : catalog.typeName(current, names);
+    return text === null ? null : shown(text);
+  }
   if (typeof current !== 'string') {
     return null;
   }
   if (field.kind === 'dropdown') {
     const option = field.options.find(([, optionValue]) => optionValue === current);
     return option === undefined ? shown(current) : option[0];
-  }
-  if (field.kind === 'type') {
-    return shown(catalog.typeName(current));
   }
   return null;
 }
@@ -222,7 +237,7 @@ function fieldText(
   names: ReadonlyMap<string, string>,
 ): string {
   const value = block.fields?.[name];
-  const choice = choiceText(catalog, def, name, value);
+  const choice = choiceText(catalog, def, name, value, names);
   if (choice !== null) {
     return choice;
   }
@@ -246,7 +261,8 @@ function fieldText(
   if (field.kind === 'checkbox') {
     return '';
   }
-  return typeof field.default === 'string' ? shown(field.default) : '…';
+  // A value the label cannot show is not the default's either.
+  return value === undefined && typeof field.default === 'string' ? shown(field.default) : '…';
 }
 
 /** Collapses runs of spaces and of `…` placeholders, and trims. */
@@ -258,7 +274,12 @@ function tidy(text: string): string {
 }
 
 /** The label up to its first placeholder that is not a dropdown or a type. */
-function labelPrefix(catalog: PathCatalog, def: BlockDefJson, block: BdmBlock): string {
+function labelPrefix(
+  catalog: PathCatalog,
+  def: BlockDefJson,
+  block: BdmBlock,
+  names: ReadonlyMap<string, string>,
+): string {
   let text = '';
   for (const part of templateParts(def.label.friendly)) {
     if ('text' in part) {
@@ -268,7 +289,7 @@ function labelPrefix(catalog: PathCatalog, def: BlockDefJson, block: BdmBlock): 
     if ('repeat' in part) {
       break;
     }
-    const choice = choiceText(catalog, def, part.arg, block.fields?.[part.arg]);
+    const choice = choiceText(catalog, def, part.arg, block.fields?.[part.arg], names);
     if (choice === null) {
       break;
     }
@@ -298,32 +319,73 @@ function labelFilled(
   return tidy(text);
 }
 
+/** The word before a struct's or an enum's name in its label (`struct Student`). */
+const DEFINITION_WORDS: Readonly<Record<string, string>> = Object.freeze({
+  'type.struct': 'struct',
+  'type.enum': 'enum',
+});
+
+/** A block's label, and whether it already holds the name the block declares. */
+export interface BlockLabel {
+  readonly text: string;
+  /**
+   * The label names the block's own declaration: a function's or a struct's name, or a label that
+   * starts with a placeholder and so is filled in whole. A screen reader adds the declared name to
+   * any other label (`create int variable` and `guess`).
+   */
+  readonly named: boolean;
+}
+
 /**
- * The short label of one block for a block path: `when program starts`, a function's name, or the friendly label
- * up to its first placeholder with dropdown text filled in (`repeat until`). Without a catalog
- * (`catalog` defaults to the one the editor provided), or for a type the catalog does not have, it
- * is the block's type.
+ * The short label of one block for a block path: `when program starts`, a function's name,
+ * `struct Student` or `enum Level` for those definitions (top-level, like a function's), or the
+ * friendly label up to its first placeholder with dropdown text filled in (`repeat until`).
+ * Without a catalog (`catalog` defaults to the one the editor provided), or for a type the catalog
+ * does not have, it is the block's type.
  */
 export function blockLabel(
   block: BdmBlock,
   names: ReadonlyMap<string, string>,
   catalog: PathCatalog | null = pathCatalog(),
 ): string {
+  return blockLabelOf(block, names, catalog).text;
+}
+
+/** {@link blockLabel}, and whether it holds the declared name ({@link BlockLabel}). */
+export function blockLabelOf(
+  block: BdmBlock,
+  names: ReadonlyMap<string, string>,
+  catalog: PathCatalog | null = pathCatalog(),
+): BlockLabel {
   if (block.type === 'program.main') {
     // The program block's label; `main()` with C++ labels (M3).
-    return PROGRAM_LABEL;
+    return { text: PROGRAM_LABEL, named: false };
   }
   if (block.type === 'func.define') {
     const declared = declaration(block.fields?.['NAME']);
-    return declared === null ? 'function' : shown(declared.name, MAX_LABEL_CHARS);
+    return declared === null
+      ? { text: 'function', named: false }
+      : { text: shown(declared.name, MAX_LABEL_CHARS), named: true };
+  }
+  const word = Object.hasOwn(DEFINITION_WORDS, block.type)
+    ? DEFINITION_WORDS[block.type]
+    : undefined;
+  if (word !== undefined) {
+    const declared = declaration(block.fields?.['NAME']);
+    return declared === null
+      ? { text: word, named: false }
+      : { text: shorten(`${word} ${shown(declared.name)}`, MAX_LABEL_CHARS), named: true };
   }
   const def = catalog?.block(block.type);
   if (catalog === null || def === undefined) {
-    return shown(block.type, MAX_LABEL_CHARS);
+    return { text: shown(block.type, MAX_LABEL_CHARS), named: false };
   }
-  const prefix = labelPrefix(catalog, def, block);
+  const prefix = labelPrefix(catalog, def, block, names);
   const label = prefix === '' ? labelFilled(catalog, def, block, names) : prefix;
-  return shorten(label === '' ? def.id : label, MAX_LABEL_CHARS);
+  return {
+    text: shorten(label === '' ? def.id : label, MAX_LABEL_CHARS),
+    named: prefix === '' && label !== '',
+  };
 }
 
 /**

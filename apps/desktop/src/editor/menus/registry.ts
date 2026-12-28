@@ -11,11 +11,17 @@
  * - The block menu's *Delete* (`blockDelete`) keeps Blockly's action but counts the same way.
  * - *Clean up blocks*, Undo, Redo, Collapse and Expand stay Blockly's own (Undo and Redo wait for
  *   Blockly's events: ../sync/undo.ts).
+ * - *item of* and *set item* get the item *Use unchecked `[]`* (the unchecked `[]` index,
+ *   docs/plans/m3-contracts/w4-editor-tools.md §7), which toggles their field `CHECKED` as one undo
+ *   step and is ticked (✓) while the block uses `[]`. It is gated as advanced
+ *   (`option:coll.item.CHECKED=false`: offered with *Show advanced blocks*); turning it off again
+ *   is always offered.
  *
  * The registry is global, while each editor has its own canvas: the changes are made when the
  * first editor attaches and Blockly's items are put back when the last one detaches. A menu goes
  * to the editor of the canvas it was opened on.
  */
+import { optionOffered, toggleUncheckedIndex, uncheckedIndex } from '@blocks2cpp/blockly-ext';
 import * as Blockly from 'blockly/core';
 
 import {
@@ -25,6 +31,12 @@ import {
   longestChainFrom,
 } from '../clipboard/chains';
 import { descendantsOf } from '../sync/traverse';
+
+/** The ID of the block menu's item *Use unchecked `[]`*. */
+export const UNCHECKED_INDEX_ID = 'b2c_unchecked_index';
+
+/** The words of the block menu's item that toggles the unchecked `[]` index (w4 §7). */
+export const UNCHECKED_INDEX_TEXT = 'Use unchecked []';
 
 /** The IDs of Blockly's items that the editor removes or replaces. */
 export const MENU_ITEM_IDS = {
@@ -192,6 +204,46 @@ function deleteBlockItem(original: ActionItem): ActionItem {
   };
 }
 
+/**
+ * The block menu's *Use unchecked `[]`*: on a block with the unchecked `[]` index (*item of*, *set
+ * item*), ticked while the block uses `[]`, toggling its field `CHECKED`.
+ */
+function uncheckedIndexItem(): ActionItem {
+  const stateOf = (scope: Blockly.ContextMenuRegistry.Scope) => {
+    const block = scope.block;
+    if (block === undefined || targetOf(block.workspace) === null) {
+      return null;
+    }
+    return uncheckedIndex(block);
+  };
+  return {
+    id: UNCHECKED_INDEX_ID,
+    scopeType: Blockly.ContextMenuRegistry.ScopeType.BLOCK,
+    weight: 4,
+    displayText: (scope) => {
+      const state = stateOf(scope);
+      return state === null ? '' : `${state.on ? '✓ ' : ''}${UNCHECKED_INDEX_TEXT}`;
+    },
+    preconditionFn: (scope) => {
+      const state = stateOf(scope);
+      const block = scope.block;
+      if (state === null || block === undefined) {
+        return 'hidden';
+      }
+      // Back to `.at()` is always offered; `[]` only where the gate allows it (advanced).
+      if (!state.on && !optionOffered(block, 'CHECKED', state.next)) {
+        return 'hidden';
+      }
+      return block.isEditable() ? 'enabled' : 'disabled';
+    },
+    callback: (scope) => {
+      if (stateOf(scope) !== null && scope.block !== undefined) {
+        toggleUncheckedIndex(scope.block);
+      }
+    },
+  };
+}
+
 /** The registry's action item `id`, or `null`. */
 function actionItem(id: string): ActionItem | null {
   const item = Blockly.ContextMenuRegistry.registry.getItem(id);
@@ -215,9 +267,13 @@ function adjustBlocklyItems(): () => void {
     menu.unregister(MENU_ITEM_IDS.deleteBlock);
     menu.register(deleteBlockItem(deleteBlock));
   }
+  if (menu.getItem(UNCHECKED_INDEX_ID) !== null) {
+    menu.unregister(UNCHECKED_INDEX_ID);
+  }
+  menu.register(uncheckedIndexItem());
 
   return () => {
-    for (const id of [MENU_ITEM_IDS.deleteAll, MENU_ITEM_IDS.deleteBlock]) {
+    for (const id of [MENU_ITEM_IDS.deleteAll, MENU_ITEM_IDS.deleteBlock, UNCHECKED_INDEX_ID]) {
       if (menu.getItem(id) !== null) {
         menu.unregister(id);
       }

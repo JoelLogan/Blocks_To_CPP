@@ -4,8 +4,33 @@ expression: text
 ---
 average.b2c:
   (no value blocks)
+bank_menu.b2c:
+  b004: {"ref":"s_Action"}
+  b006: {"ref":"s_Action"}
+  b008: {"ref":"s_Action"}
+  b010: {"ref":"s_Action"}
+  b012: {"ref":"s_Action"}
+  b016: {"ref":"s_Action"}
+  b026: {"ref":"s_Action"}
+  b029: {"ref":"s_Action"}
+  b033: "bool"
+  b037: {"ref":"s_Action"}
+  b041: "bool"
+  b043: "bool"
+  b047: {"ref":"s_Action"}
+  b049: {"ref":"s_Action"}
+  b051: {"ref":"s_Action"}
+  b053: {"ref":"s_Action"}
+  b054: "bool"
 countdown.b2c:
   (no value blocks)
+dice_statistics.b2c:
+  b013: "int"
+  b015: "int"
+  b016: "int"
+  b024: "bool"
+  b025: "int"
+  b028: "int"
 exit_code.b2c:
   (no value blocks)
 factorial.b2c:
@@ -17,27 +42,140 @@ fizzbuzz.b2c:
   b005: "bool"
   b007: "int"
   b008: "bool"
+grade_average.b2c:
+  b015: "bool"
+  b021: "int"
+  b029: "double"
+  b030: "double"
+  b031: "double"
+  b032: "int"
+  b039: "int"
+gradebook.b2c:
+  b003: {"std::vector":{"ref":"s_Student"}}
+  b009: {"ref":"s_Student"}
+  b104: "int"
+  b105: "int"
+  b107: {"ref":"s_Grade"}
+  b109: {"ref":"s_Grade"}
+  b112: {"ref":"s_Grade"}
+  b202: "std::string"
+  b203: "int"
+  b205: {"ref":"s_Grade"}
+  b206: {"ref":"s_Grade"}
+  b208: {"ref":"s_Grade"}
+  b210: {"ref":"s_Grade"}
+  b213: "bool"
+  b214: "int"
+  b218: "int"
 greeting.b2c:
-  b003: "string"
+  b003: "std::string"
 guessing_game.b2c:
   b001: "int"
 hello_world.b2c:
   (no value blocks)
+input_validation.b2c:
+  b003: "int"
+  b008: "std::string"
+  b020: "int"
+  b025: "std::string"
+inventory.b2c:
+  b102: "std::string"
+matrix_sum.b2c:
+  b015: "std::string"
+  b027: "int"
+  b029: "int"
+  b031: "int"
+  b032: "int"
+  b033: "int"
 max_of_three.b2c:
   (no value blocks)
+palindrome.b2c:
+  b004: "int"
+  b005: "int"
+  b007: "std::string"
+  b008: "char"
+  b013: "std::string"
+  b016: "std::string"
+  b018: "bool"
+  b019: "std::string"
+  b031: "std::string"
+  b033: "bool"
 primes.b2c:
   (no value blocks)
+shapes.b2c:
+  b012: "int"
+  b013: "int"
+  b014: "int"
+  b015: "int"
+  b016: "int"
+  b201: "int"
+  b202: "int"
+  b203: "int"
+  b204: "int"
+  b214: "int"
+  b215: "int"
+  b216: {"ref":"s_Shape"}
+  b218: "std::string"
+  b219: {"ref":"s_Colour"}
+  b401: {"std::vector":{"ref":"s_Shape"}}
+  b403: {"ref":"s_Shape"}
+  b404: {"ref":"s_Colour"}
+  b406: {"ref":"s_Shape"}
+  b407: {"ref":"s_Colour"}
+  b409: {"ref":"s_Shape"}
+  b410: {"ref":"s_Colour"}
+  b414: {"ref":"s_Shape"}
+  b415: {"ref":"s_Colour"}
+  b417: "int"
+  b425: {"ref":"s_Shape"}
+  b426: "int"
+student_records.b2c:
+  b004: "int"
+  b010: "bool"
+  b011: "int"
+  b012: {"ref":"s_Student"}
+  b013: "int"
+  b014: {"ref":"s_Student"}
+  b016: {"ref":"s_Student"}
+  b018: {"ref":"s_Student"}
+  b030: {"ref":"s_Student"}
+  b039: "std::string"
+  b040: "int"
+  b043: "bool"
+  b044: "int"
 sum_to_ten.b2c:
   (no value blocks)
 temperature.b2c:
   (no value blocks)
+temperature_table.b2c:
+  (no value blocks)
+textbook_grades.b2c:
+  b021: "int"
+  b029: "double"
+  b030: "double"
+  b031: "double"
+  b103: "int"
+  b105: "int"
+  b107: "double"
 times_table.b2c:
   (no value blocks)
 tricky_text.b2c:
   b004: "char"
+unit_converter.b2c:
+  b105: "double"
+  b106: "double"
+  b107: "double"
+  b110: "double"
+  b111: "double"
+  b212: "int"
 weather.b2c:
   b001: "bool"
   b002: "bool"
-  b003: "string"
+  b003: "std::string"
   b004: "bool"
   b005: "bool"
+word_count.b2c:
+  b014: "int"
+  b020: {"std::vector":"std::string"}
+  b022: "bool"
+  b023: "int"

@@ -19,8 +19,12 @@
 /** The value of the top-level `format` key. */
 export const FORMAT_TAG = 'blocks2cpp/project';
 
-/** The project format version this core reads and writes (`CoreVersion.formatVersion`). */
-export const CURRENT_FORMAT_VERSION = 1;
+/**
+ * The newest project format version this core reads and writes (`CoreVersion.formatVersion`,
+ * `b2c_model::MAX_FORMAT_VERSION`). Version 2 adds template type terms; a document is saved as the
+ * lowest version whose keys cover it (ADR-0013), so one without them stays version 1.
+ */
+export const MAX_FORMAT_VERSION = 2;
 
 /** A block ID: `[A-Za-z0-9_]{1,32}`, unique in the project. */
 export type BlockId = string;
@@ -78,6 +82,8 @@ export interface BdmProjectOptions {
   preferPlainStd: boolean;
   formattingStyle: 'stream' | 'format';
   checkedIndexing: boolean;
+  /** *Textbook style*: `using namespace std;` in generated files; written only when true (format 2). */
+  usingNamespaceStd?: boolean;
 }
 
 export interface BdmBuildSettings {
@@ -206,8 +212,20 @@ export interface SymbolRef {
   ref: SymbolId;
 }
 
-/** A field value: checkbox, text (numbers are stored as text), declaration or reference. */
-export type FieldValue = boolean | string | SymbolDecl | SymbolRef;
+/**
+ * A static type as files and the wire write it (docs/plans/m3-contracts/types.md §2.1, §3.1): a
+ * name (`"int"`, `"std::string"`), a user type (`{"ref": "sym_x"}`), or a template: an object with
+ * exactly one key, the template's qualified C++ name, whose value is its argument or an array of
+ * its two or more arguments (`{"std::map": ["std::string", {"std::vector": "int"}]}`).
+ */
+export type TypeJson = string | { readonly [name: string]: TypeJson | readonly TypeJson[] };
+
+/**
+ * A field value: checkbox, text (numbers are stored as text), declaration, reference, or, in a
+ * type field, a template type term (format version 2). A type field holding a name stays text,
+ * and one holding a user type a reference.
+ */
+export type FieldValue = boolean | string | SymbolDecl | SymbolRef | TypeJson;
 
 /** A value input: a nested reporter block or an expression slot (03 §3.4). */
 export type InputValue = { block: BdmBlock } | ExprInput;

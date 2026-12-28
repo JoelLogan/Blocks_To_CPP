@@ -21,7 +21,7 @@ import {
   chromeShotName,
   chromeShotNames,
   type Theme,
-  themesOf,
+  THEMES,
 } from './scenes';
 import { PageNotStillError } from './settle';
 
@@ -72,7 +72,7 @@ function rows(settings: VisualSettings): { name: string; result: string }[] {
     .filter((line) => line.startsWith('| chrome-'))
     .map((line) => {
       const cells = line.split('|').map((cell) => cell.trim());
-      return { name: cells[1] ?? '', result: cells[5] ?? '' };
+      return { name: cells[1] ?? '', result: cells[6] ?? '' };
     });
 }
 
@@ -101,7 +101,7 @@ describe('a launch that takes every scene', () => {
   it('lists each scene of each theme once, in order, with nothing missing', async () => {
     for (const os of ['linux', 'windows'] as const) {
       const settings = settingsFor(os);
-      for (const theme of themesOf(os)) {
+      for (const theme of THEMES) {
         const run = new SceneRun(settings, theme, shooter());
         for (const scene of CHROME_SCENES) {
           await run.take(scene.id);

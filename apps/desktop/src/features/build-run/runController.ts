@@ -9,7 +9,9 @@
  * 3. `run_start` with the build and the console's size. If the backend says the build no longer
  *    matches (`staleBuild`), the project is built again once and the run tried again. A run that
  *    could not start (refused, or answered without a valid run ID) leaves the console's header as
- *    it was before Run.
+ *    it was before Run. When it could not open a terminal window of its own
+ *    (`noExternalTerminal`), the console offers to run it in the app instead
+ *    ({@link RunController.runInConsole}).
  *
  * ■ Stop ends whichever step is under way: it cancels the build, or stops the program.
  */
@@ -42,6 +44,9 @@ const MAX_BUILD_ATTEMPTS = 3;
 /** The terminal sizes `run_start` accepts (02 §2.5.6). */
 const COLS = { min: 2, max: 1000 } as const;
 const ROWS = { min: 1, max: 1000 } as const;
+
+/** What the terminal sends for Ctrl+D. */
+const CTRL_D = '\u0004';
 
 /** A run ID as the backend makes them (02 §2.5.4). */
 const RUN_ID = /^rn_[0-9a-f]{32}$/;
@@ -141,6 +146,9 @@ export class RunController {
     if (handle === undefined) {
       return;
     }
+    if (this.#deps.store.getState().run.consoleOffer) {
+      this.#deps.store.getState().actions.setRun({ consoleOffer: false });
+    }
     const previous = this.#session;
     if (previous !== null && !previous.hasEnded) {
       await this.#stopAndWait(previous);
@@ -155,6 +163,39 @@ export class RunController {
     await this.#start(buildId, handle, generation, true);
   }
 
+  /**
+   * The console's offer taken (_Run in the console_, after `noExternalTerminal`): where programs
+   * run is set to the console (`settings.json` `run.externalTerminal`, the Settings page's _In the
+   * console_), since `run_start` takes that place from the setting alone, and the program is run
+   * again, in the console. When the setting cannot be changed nothing runs, and the offer stays.
+   */
+  async runInConsole(): Promise<void> {
+    const { store, ipc } = this.#deps;
+    const handle = store.getState().project?.handle;
+    if (handle === undefined || !store.getState().run.consoleOffer) {
+      return;
+    }
+    store.getState().actions.setRun({ consoleOffer: false });
+    try {
+      const { settings } = await ipc.settingsUpdate({ run: { externalTerminal: false } });
+      store.getState().actions.setSettings({ value: settings });
+    } catch (error: unknown) {
+      console.warn('settings_update failed', failureCode(error));
+      if (store.getState().project?.handle === handle) {
+        store.getState().actions.setRun({ consoleOffer: true });
+      }
+      await this.#deps.dialogs.alert({
+        title: 'The program could not start',
+        message:
+          'Where programs run could not be changed, so the program was not run. The details are in the log file.',
+      });
+      return;
+    }
+    if (store.getState().project?.handle === handle) {
+      await this.run();
+    }
+  }
+
   /** ■ Stop: cancels the running build and stops the running program. */
   stop(): void {
     this.#generation += 1;
@@ -162,9 +203,36 @@ export class RunController {
     this.#session?.stop();
   }
 
-  /** What the person typed into the console goes to the running program. */
+  /**
+   * What the person typed into the console goes to the running program. With pipes, where no
+   * terminal turns Ctrl+D into the end of the input, Ctrl+D alone ends it ({@link endInput}).
+   */
   input(data: string): void {
+    if (data === CTRL_D && this.#deps.bridge.mode() === 'pipes') {
+      this.endInput();
+      return;
+    }
+    // A program whose input has ended (or that reads a file, or runs in its own window) takes no
+    // typing; before it has started, typing waits for it.
+    const run = this.#deps.store.getState().run;
+    if (run.status === 'running' && !run.inputOpen) {
+      return;
+    }
     this.#session?.typed(data);
+  }
+
+  /**
+   * *End input*: once what was typed before has gone, the running program's input ends, so its
+   * next read gives end-of-file (`run_close_input`). Typing then goes nowhere.
+   */
+  endInput(): void {
+    const session = this.#session;
+    const { store } = this.#deps;
+    if (session === null || session.hasEnded || !store.getState().run.inputOpen) {
+      return;
+    }
+    session.endInput();
+    store.getState().actions.setRun({ inputOpen: false });
   }
 
   /** The console's new size goes to the running program. */
@@ -291,6 +359,13 @@ export class RunController {
       // The project was closed meanwhile: nothing to say.
       return;
     }
+    if (code === 'noExternalTerminal' && action === 'run') {
+      // No terminal window here: the console says why and offers to run in the app instead
+      // (w3-export-run.md §3.3).
+      this.#deps.store.getState().actions.setRun({ consoleOffer: true });
+      this.#showTab('console');
+      return;
+    }
     await this.#deps.dialogs.alert(failureMessage(code, action));
   }
 
@@ -321,6 +396,9 @@ export class RunController {
         onStarted: (started) => {
           if (this.#isCurrent(session, handle)) {
             this.#started(started);
+            if (started.inputFile) {
+              void this.#nameInputFile(session, handle);
+            }
           }
         },
         onExit: (exit) => {
@@ -402,13 +480,24 @@ export class RunController {
     }
   }
 
-  #started(started: { containment: Containment; ideHelpers: boolean; at: number }): void {
+  #started(started: {
+    containment: Containment;
+    ideHelpers: boolean;
+    inputFile: boolean;
+    externalTerminal: boolean;
+    at: number;
+  }): void {
     this.#deps.store.getState().actions.setRun({
       status: 'running',
       startedAt: started.at,
       exit: null,
       containment: started.containment,
       ideHelpers: started.ideHelpers,
+      inputFile: started.inputFile,
+      inputFileName: null,
+      externalTerminal: started.externalTerminal,
+      // A program that reads a file or its own window takes no typing here.
+      inputOpen: !started.inputFile && !started.externalTerminal,
     });
     this.#showTab('console');
     // Typing goes to the program: move the focus into the terminal once it is shown, unless a
@@ -420,7 +509,25 @@ export class RunController {
     }, 0);
   }
 
+  /**
+   * The name of the file `session`'s program reads, for the header's _Input from “name”_
+   * (w3-export-run.md §3.2): `run_input_file` `get`, which gives the name only. Should it fail,
+   * the header keeps saying _Input from a file_.
+   */
+  async #nameInputFile(session: RunSession, handle: Handle): Promise<void> {
+    let fileName: string | null;
+    try {
+      ({ fileName } = await this.#deps.ipc.runInputFile({ handle, action: 'get' }));
+    } catch (error: unknown) {
+      console.warn('run_input_file failed', failureCode(error));
+      return;
+    }
+    if (this.#isCurrent(session, handle) && typeof fileName === 'string') {
+      this.#deps.store.getState().actions.setRun({ inputFileName: fileName });
+    }
+  }
+
   #exited(exit: Extract<RunEvent, { kind: 'exit' }>): void {
-    this.#deps.store.getState().actions.setRun({ status: 'exited', exit });
+    this.#deps.store.getState().actions.setRun({ status: 'exited', exit, inputOpen: false });
   }
 }

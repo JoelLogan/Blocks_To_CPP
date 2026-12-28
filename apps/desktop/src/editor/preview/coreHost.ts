@@ -3,6 +3,11 @@
  * The editor starts it once, publishes it with the shell's `setCore` (features read it through
  * `FeatureContext.core()`), and replaces it after a trap (`CoreTrap`): the trapped instance is never
  * called again.
+ *
+ * While the preview runs in its worker (ADR-0016), the scope query answers from the worker's scope
+ * index, which the preview pipeline keeps in the store beside the preview (`AnalysisState.scope`,
+ * read by the editor's symbol services; docs/plans/m3-contracts/w5-performance.md §10.3), not from
+ * this instance.
  */
 import {
   CoreError,
@@ -12,6 +17,8 @@ import {
 } from '@blocks2cpp/b2c-core-wasm';
 
 import { getCore, setCore } from '../../app/core';
+
+export { NO_SCOPE } from '../../app/store';
 
 /** Where the editor gets the compiler core. */
 export interface CoreHost {
@@ -119,8 +126,11 @@ export function liveCore(host: CoreHost): CoreWasm {
     update: (documentJson, options) => running().update(documentJson, options),
     symbolsInScope: (blockId, input) => running().symbolsInScope(blockId, input),
     conversionTable: () => running().conversionTable(),
-    clipboardMake: (documentJson, blockIds) => running().clipboardMake(documentJson, blockIds),
-    pastePrepare: (clipboardText, documentJson, target, seedHex) =>
-      running().pastePrepare(clipboardText, documentJson, target, seedHex),
+    slotParse: (request) => running().slotParse(request),
+    quickLine: (request) => running().quickLine(request),
+    clipboardMake: (documentJson, blockIds, options, reuse) =>
+      running().clipboardMake(documentJson, blockIds, options, reuse),
+    pastePrepare: (clipboardText, documentJson, target, seedHex, visible) =>
+      running().pastePrepare(clipboardText, documentJson, target, seedHex, visible),
   };
 }

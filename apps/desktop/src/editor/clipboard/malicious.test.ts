@@ -61,7 +61,7 @@ function open(doc: BdmDocument): ClipboardTestEditor {
 
 /** A valid payload: a block of the guessing game (its first print by default), copied by the core. */
 function validPayload(id = 'b004'): string {
-  const made = core.clipboardMake(JSON.stringify(loadGuessingGame(core)), [id]);
+  const made = core.clipboardMake(JSON.stringify(loadGuessingGame(core)), [id], { indentWidth: 4 });
   if (!made.ok) {
     throw new Error('the copy failed');
   }
@@ -175,7 +175,7 @@ describe.skipIf(!WITH_CORE)('malicious payloads', () => {
 
   it('control and bidirectional characters in names are refused too', () => {
     const doc = loadGuessingGame(core);
-    const made = core.clipboardMake(JSON.stringify(doc), ['b003']);
+    const made = core.clipboardMake(JSON.stringify(doc), ['b003'], { indentWidth: 4 });
     if (!made.ok) {
       throw new Error('the copy failed');
     }
@@ -193,7 +193,7 @@ describe.skipIf(!WITH_CORE)('blocks that fit alone but not where they are pasted
     }
     expect(depth).toBeGreaterThan(10);
     const doc = withLoose(loops(depth, 'w'));
-    const made = core.clipboardMake(JSON.stringify(doc), ['w1']);
+    const made = core.clipboardMake(JSON.stringify(doc), ['w1'], { indentWidth: 4 });
     if (!made.ok) {
       throw new Error('the copy failed');
     }

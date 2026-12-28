@@ -35,7 +35,8 @@ examine_globs = [
   "crates/b2c-toolchain/src/discovery.rs",
   # The strict, bounded JSON parser for untrusted project files (05 §5.6).
   "crates/b2c-model/src/json.rs",
-  # The project-file decoder and its validation (05 §5.4-§5.6).
+  # The project-file decoder and its validation (05 §5.4-§5.6), with the
+  # type-term decoder and its limits (decode/term.rs, types.md §2.2).
   "crates/b2c-model/src/decode/**",
   # Block upgrades on load, `upgrade_document` and `upgrade_clipboard`: they
   # rewrite untrusted documents before trust is evaluated (05 §5.7, ADR-0015).
@@ -47,8 +48,9 @@ examine_globs = [
   "crates/b2c-process/src/command.rs",
 ]
 
-# Generated keyword tables (tools/gen-reserved-names.py): data, not logic.
-exclude_globs = ["crates/b2c-ir/src/reserved_names.rs"]
+# Generated name tables (tools/gen-reserved-names.py, tools/gen-std-names.py):
+# data, not logic.
+exclude_globs = ["crates/b2c-ir/src/reserved_names.rs", "crates/b2c-ir/src/std_names.rs"]
 
 # A mutant is examined when its name (as `cargo mutants --list` prints it:
 # `<path>:<line>:<column>: <change>`) matches one of these. They select every

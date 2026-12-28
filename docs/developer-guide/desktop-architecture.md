@@ -17,6 +17,7 @@ unless they start with `crates/` or `packages/`.
 - [Build and run](#build-and-run-milestone-m2)
 - [Toolchain, settings and trust](#toolchain-settings-and-trust-milestone-m2)
 - [Recovery and outside changes](#recovery-and-outside-changes-milestone-m2)
+- [What milestone M3 added](#what-milestone-m3-added)
 - [The desktop crate in the Cargo workspace](#the-desktop-crate-in-the-cargo-workspace)
 - [Blockly seams (ADR-0014)](#blockly-seams-adr-0014)
 
@@ -26,8 +27,9 @@ The desktop editor of milestone M2 ([roadmap](../spec/10-roadmap.md#101-mileston
 page, the block editor with its toolbox, the live C++ panel, Problems, the console and the build
 output, the toolchain and settings pages, and Restricted Mode, on top of the M0 shell (the window,
 the Content Security Policy, the isolation pattern and the capabilities of the
-[security settings](desktop-security.md)). [Getting started](../user-guide/getting-started.md)
-shows the app from a user's side; the sections below describe how it is built.
+[security settings](desktop-security.md)); [What milestone M3 added](#what-milestone-m3-added)
+lists where M3's features live. [Getting started](../user-guide/getting-started.md) shows the app
+from a user's side; the sections below describe how it is built.
 
 ## The backend (milestone M2)
 
@@ -35,7 +37,7 @@ shows the app from a user's side; the sections below describe how it is built.
 project, build, run, toolchain, settings, trust and recovery services:
 
 - **Commands** (`src-tauri/src/commands/`): one async adapter per command of the IPC contract
-  (`crates/b2c-ipc`, 36 commands): it decodes the request, calls the backend on Tauri's blocking
+  (`crates/b2c-ipc`, 39 commands): it decodes the request, calls the backend on Tauri's blocking
   pool and returns its response or error. Build and run output stream to the editor through
   channels (`channels.rs`). [Adding an IPC command](recipes.md#adding-an-ipc-command) lists the
   places a new command touches.
@@ -113,7 +115,14 @@ project, build, run, toolchain, settings, trust and recovery services:
   canonical text, which `dirty` compares with the saved text's); the text itself is made only to
   save, build or autosave; stale results are dropped; a WASM trap replaces the core and sets the
   notice `trapRecovered`; a document that does not load keeps the last preview and sets
-  `syncFailed`.
+  `syncFailed`. The update runs in the preview worker (ADR-0016; `preview/worker/` and
+  `preview/workerService.ts` over the package's `@blocks2cpp/b2c-core-wasm/worker` client and
+  host): the page posts its compiled module to a module worker under `workers/`, which answers
+  each update with the preview and its scope index (`AnalysisState.scope`, which the symbol
+  services read for the menus). The main instance runs the first update, before the worker has
+  started, and every update once it has failed for good. The pipeline applies an answer only onto
+  the document its run read (or the one its own last commit wrote), and holds it while a block is
+  dragged until the session calls `release()` (`docs/plans/m3-contracts/worker.md` §6).
 - **Duplicates** (`sync/duplicates.ts`): blocks Blockly creates (duplicate, paste, toolbox drags,
   redo) get fresh symbol IDs where theirs are already declared, so B2C-E0114/E0115 cannot occur.
 - **Undo** (`sync/undo.ts`): Blockly records a change for undo only when it delivers the change's
@@ -158,7 +167,14 @@ project, build, run, toolchain, settings, trust and recovery services:
   changes nothing and lists the loader's codes. One paste is one undo step. A paste must also keep
   the saved (canonical) project text within 32 MiB. Paste, duplicate and cut are all or nothing:
   Blockly's undo events serialise statement chains recursively, so a chain too long for the
-  engine's stack is refused with a notice and nothing changes (`clipboard/chains.ts`).
+  engine's stack is refused with a notice and nothing changes (`clipboard/chains.ts`). The
+  `text/plain` C++ has the machine's indent width. A copy passes the store's applied preview
+  (`analysis.preview` with `analysis.indentWidth`, the width its code has) and a paste the store's
+  scope index answer at its target (`ScopeIndex.visibleAt`), and nothing else: the core cuts the
+  copy's C++ from that preview, or binds the paste against those symbols, when the canvas is that
+  document (the content hash, and for a copy the indent width, match), and otherwise analyses the
+  document once and keeps that analysis, so a duplicate analyses at most once (ADR-0016,
+  `docs/plans/m3-contracts/worker.md` §5).
 - **Menus** (`menus/`, the `menusPlugin`): Blockly's own block and canvas menu items without
   _Inline Inputs_ (never saved), and a _Delete N blocks_ that counts the blocks it deletes (not
   their expression slots), asks with _Cancel_ as the default and deletes in one undo step; _Clean
@@ -238,7 +254,11 @@ project, build, run, toolchain, settings, trust and recovery services:
   their `afterSeq` batches are written. Typed text goes to `run_input` as base64 chunks of at most
   64 KiB, within the backend's 200 calls and 1 MiB a second (with retries on `rateLimited`); the
   fitted size goes to `run_resize`. The header shows the state, the exit text, the elapsed time
-  and the notices _Running with IDE helpers_ and _Process group only_. A new run writes a dim
+  and the notices _Running with IDE helpers_, _Process group only_, _Input from “name”_ (the input
+  file's name, from `run_input_file` `get` once such a program has started) and _In a separate
+  window_. A `run_start` refused with `noExternalTerminal` opens no dialog: the console shows why,
+  with _Run in the console_ (`run.inConsole`), which sets `run.externalTerminal` to `false` and runs
+  the program again, in the console. A new run writes a dim
   `── New run ──` separator after resetting the terminal's modes and scrolls the console to the
   end; _Clear_ empties it, keeping only the prompt line of a running program. The console scrolls
   the wheel by whole lines itself (`panels/console/wheel.ts`), refits at most once a frame
@@ -294,6 +314,39 @@ project, build, run, toolchain, settings, trust and recovery services:
   (`project_reload`) replaces the workspace, clears undo and takes the reloaded file's trust
   state (an outside change to trust-relevant content shows Restricted Mode); it is not offered
   for a deleted or moved file. Keep mine runs `project.saveAs`.
+
+## What milestone M3 added
+
+Each piece follows the patterns above (a feature registers commands, pages and sections; an editor
+plugin attaches to the workspace), and its file's header names the spec section and contract it
+implements:
+
+- **The preview worker** (`src/editor/preview/worker/`, `preview/workerService.ts`; ADR-0016):
+  described under [The block editor](#the-block-editor-milestone-m2).
+- **Modules** (`src/editor/modules/`, the module strip; `src/features/project/modules/`, adding,
+  renaming, deleting and moving modules as edits of the project, with _Undo delete module_).
+- **Toolbox search and Quick Insert** (`src/editor/search/`, one fuzzy index over the toolbox's
+  own entries and the module's variables and functions; `src/editor/quick-insert/`, the
+  `Ctrl+Space` popup, the `Ctrl+F` search field, and `line.ts`, which lexes a typed line and
+  has the compiler core's `quick_line` read it as a statement block).
+- **The type picker** (`packages/blockly-ext/src/fields/type-picker/`): the popover every type
+  field opens, with its groups and collection steps.
+- **Expert mode and gating** (`src/editor/gating/`): the Friendly and C++ labels and what the
+  toolbox offers for the mode, the project's C++ standard and the toolchain (`table.ts` holds the
+  rows the catalog's `advanced` and `requires` keys do not).
+- **Quick fixes** (`src/editor/quick-fixes/`): the five fixes, each one undo step, offered in a
+  block's menu and, through `src/app/quickFixes.ts`, in the Problems panel.
+- **Friendly g++ messages and _Copy bug report_** (`src/features/build-run/friendly.ts`, its rules
+  tested on messages recorded from each GCC CI has, in `fixtures/`; `src/features/bug-report/`,
+  the dialog and the report, which nothing sends anywhere).
+- **Appearance** (`src/app/appearance/`): the `data-theme` attribute on `<html>` that the style
+  sheets, the Blockly theme and the console follow.
+- **Project settings** (`src/features/project-settings/`): the page's draft, applied as one edit
+  of the project by _Save changes_, and the _On this computer_ run options, which apply at once.
+- **Export** (`src/features/export/`): `project.export` sends the project to
+  `project_export_dialog`; the backend asks for the folder and writes the export.
+- **Run options** in the console (`src/features/build-run/`): _End input_ (`run.endInput`), the
+  input file's name and _Run in the console_ (`run.inConsole`).
 
 ## The desktop crate in the Cargo workspace
 
@@ -369,14 +422,19 @@ injection options (`src/editor/toolbox/register.ts`); the plugin's own registrat
   (`@blockly/continuous-toolbox`), registered as the `FLYOUTS_VERTICAL_TOOLBOX`
   `b2c_continuous_flyout`; the plugin's `ContinuousMetrics` is registered as is, as the
   `METRICS_MANAGER` `b2c_continuous_metrics`.
-  - Uses: overrides `getFlyoutScale`, `position`, `dispose`, `scrollTo`, `createBlock` and the
-    plugin's protected `getRecyclableInflater`; re-implements Blockly's protected
-    `VerticalFlyout.reflowInternal_` instead of wrapping it; sets the plugin's protected
-    `scrollAnimationFraction`.
-  - Why: a fixed block scale and a width the user chooses (W3-1); no recycled blocks; the scroll
-    to a chosen category goes half a unit past its heading, so the category stays selected (W1-7;
-    report: [category selection](../plans/upstream/continuous-toolbox-category-selection.md));
-    the canvas's record of its drag targets is marked stale after each layout (report:
+  - Uses: overrides `getFlyoutScale`, `position`, `dispose`, `scrollTo`, `show`, `setVisible`,
+    `createBlock`, the protected `serializeBlock` and `getInflaterForType`, and the plugin's
+    protected `getRecyclableInflater`; re-implements Blockly's protected
+    `VerticalFlyout.reflowInternal_` and `layout_` (absolute placement, no scale) instead of
+    wrapping them; reads the protected `inflaters`, `MARGIN`, `tabWidth_` and `RTL`; sets the
+    plugin's protected `scrollAnimationFraction`.
+  - Why: a fixed block scale and a width the user chooses (W3-1); blocks and labels are kept by
+    their item from one showing to the next instead of by the plugin's recycler, which is never
+    used, so a showing builds and draws only what changed; a block taken from it gets IDs of its
+    own; the scroll to a chosen category goes half a unit past its heading, so the category stays
+    selected (W1-7; report:
+    [category selection](../plans/upstream/continuous-toolbox-category-selection.md)); the
+    canvas's record of its drag targets is marked stale after each layout (report:
     [records while hidden](../plans/upstream/blockly-flyout-setvisible-records-hidden.md)); a
     block taken from it is settled where it is dropped.
 - **`B2cToolboxCategory`** (`src/editor/toolbox/category.ts`) extends `Blockly.ToolboxCategory`,
@@ -385,8 +443,14 @@ injection options (`src/editor/toolbox/register.ts`); the plugin's own registrat
   - Why: the category's bubble with its icon, and its name below it.
 - **`B2cBlockInflater`** (`src/editor/toolbox/inflater.ts`) extends `Blockly.BlockFlyoutInflater`,
   registered as the `FLYOUT_INFLATER` `b2c_block`.
-  - Uses: overrides `load` and `getType`.
-  - Why: the toolbox's own block items (fresh symbol IDs, labels of call arguments).
+  - Uses: overrides `load`, `createBlock`, `disposeItem`, `getType` and the protected
+    `setFlyout`; reads the protected `flyout` and `removeListeners`, and `listeners` in tests.
+  - Why: the toolbox's own block items (fresh symbol IDs, labels of call arguments); a block is
+    kept from one showing of the flyout to the next when the next showing has an equal item.
+- **`B2cLabelInflater`** (`src/editor/toolbox/inflater.ts`) extends `Blockly.LabelFlyoutInflater`;
+  not registered: `B2cContinuousFlyout` chooses it for labels itself.
+  - Uses: overrides `load` and `disposeItem`.
+  - Why: the flyout's labels are kept from one showing to the next, as its blocks are.
 - **`StartValueChange`** (`src/editor/toolbox/reshape.ts`) extends `Blockly.Events.BlockBase`.
   - Uses: overrides `isNull` and `run`.
   - Why: Blockly records no event when a shadow is replaced, so without it Undo would put back a

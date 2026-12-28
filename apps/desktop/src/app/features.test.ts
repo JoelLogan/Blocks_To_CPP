@@ -90,6 +90,9 @@ describe('the lists later waves extend', () => {
       'diagnostics',
       'clipboard',
       'menus',
+      'quick-insert',
+      'quick-fixes',
+      'slots',
       'keyboard',
       'dialog-popups',
     ]);

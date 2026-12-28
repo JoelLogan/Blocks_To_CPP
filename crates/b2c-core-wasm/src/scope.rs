@@ -2,13 +2,14 @@
 //! analyser's conversion rule as a table, and the symbols visible where
 //! blocks are pasted.
 
+use b2c_ir::types::sample_types;
 use b2c_ir::{BlockId, ModuleId, SymbolInfo, SymbolInfoKind, Type};
 use b2c_lang::{Analysis, Conversion, conversion};
 use b2c_model::Block;
 use serde::Serialize;
 
-/// Every static type, in the order of the analyser's own tables (`b2c_ir::Type`
-/// has no list of its variants).
+/// M2's seven static types, in the order of the analyser's own tables: the
+/// first seven of `b2c_ir::types::sample_types()`.
 pub const STATIC_TYPES: [Type; 7] = [
     Type::Void,
     Type::Bool,
@@ -42,15 +43,19 @@ fn conversion_name<S: serde::Serializer>(conversion: &Conversion, serializer: S)
     serializer.serialize_str(conversion.name())
 }
 
-/// [`b2c_lang::conversion`] for every pair of static types: 49 rows, `from`
-/// in [`STATIC_TYPES`] order, and for each `from` every `to` in the same
-/// order. The editor's connection checker refuses exactly the `invalid`
-/// pairs, so it can never disagree with the analyser.
+/// [`b2c_lang::conversion`] for every pair of `b2c_ir::types::sample_types()`
+/// (types.md §3.2): M2's seven types, then a fixed list of library and user
+/// types, `from` in sample order and, for each `from`, every `to` in the same
+/// order. These are the rows of the shared type fixture's `conversions`
+/// (`packages/blockly-ext/src/types/fixture.json`). The editor's connection
+/// checker refuses exactly the `invalid` pairs, so it can never disagree
+/// with the analyser.
 pub fn conversion_table() -> Vec<ConversionRow> {
-    STATIC_TYPES
+    let samples = sample_types();
+    samples
         .iter()
         .flat_map(|from| {
-            STATIC_TYPES.iter().map(move |to| ConversionRow {
+            samples.iter().map(move |to| ConversionRow {
                 from: from.clone(),
                 to: to.clone(),
                 conversion: conversion(from, to),
@@ -59,13 +64,27 @@ pub fn conversion_table() -> Vec<ConversionRow> {
         .collect()
 }
 
-/// The functions of one module: what is visible everywhere in it, sorted by
-/// name, then ID.
-fn module_functions(analysis: &Analysis, module: &ModuleId) -> Vec<SymbolInfo> {
-    analysis
-        .symbol_infos()
+/// What is visible everywhere in one module, from every symbol of the
+/// program (sorted by name, then ID): its functions, structs and enums, with
+/// the fields and enumerators of those structs and enums, which blocks refer
+/// to through their type (types.md §2.4), as the scope query lists them. A
+/// namespace (`SymbolInfoKind::Namespace`, w3-modules.md §2.12) is not
+/// among them: the scope query lists namespaces once package N2's lookup
+/// does.
+fn module_wide(symbols: Vec<SymbolInfo>, module: &ModuleId) -> Vec<SymbolInfo> {
+    symbols
         .into_iter()
-        .filter(|info| info.module == *module && matches!(info.kind, SymbolInfoKind::Function { .. }))
+        .filter(|info| {
+            info.module == *module
+                && matches!(
+                    info.kind,
+                    SymbolInfoKind::Function { .. }
+                        | SymbolInfoKind::Struct { .. }
+                        | SymbolInfoKind::Enum { .. }
+                        | SymbolInfoKind::Field { .. }
+                        | SymbolInfoKind::Enumerator { .. }
+                )
+        })
         .collect()
 }
 
@@ -81,11 +100,18 @@ fn module_functions(analysis: &Analysis, module: &ModuleId) -> Vec<SymbolInfo> {
 ///   list ([`Analysis::scope_after`]): what is visible at the block plus the
 ///   variable the block itself creates, if the analyser accepted it.
 ///
+/// Each answer lists the definitions other modules share beside the
+/// module's own, an own one hiding a shared one only with the same name in
+/// the same namespaces: an own `::count` and another module's shared
+/// `geo::count` are both listed (06 §6.5, §6.14.7).
+///
 /// So a paste into or after a parked block has the parked scope too, and a
 /// paste into or after a block inside a disabled statement has that
 /// statement's scope. A block the scope query has no answer for (one nested
-/// too deeply) sees the module's functions, which are visible everywhere in
-/// it.
+/// too deeply) sees what is visible everywhere in the module: its functions
+/// and user types, with their members. Every answer lists each struct and
+/// enum with its fields or enumerators, which carry their owner, so a pasted
+/// member binds through its owner (`crate::clipboard`).
 pub(crate) fn visible_at(
     analysis: &Analysis,
     module: &ModuleId,
@@ -99,7 +125,7 @@ pub(crate) fn visible_at(
         Some(input) => analysis.scope_at(block, Some(input)),
         None => analysis.scope_after(block),
     };
-    answer.unwrap_or_else(|| module_functions(analysis, module))
+    answer.unwrap_or_else(|| module_wide(analysis.symbol_infos(), module))
 }
 
 /// Finds a block by ID in one module's canvas (any depth, stacks included).
@@ -123,14 +149,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_table_covers_every_pair_in_order() {
+    fn the_table_covers_every_pair_of_samples_in_order() {
+        let samples = sample_types();
+        let count = samples.len();
         let table = conversion_table();
-        assert_eq!(table.len(), 49);
+        assert_eq!(table.len(), count * count);
         for (index, row) in table.iter().enumerate() {
-            assert_eq!(Some(&row.from), STATIC_TYPES.get(index / 7));
-            assert_eq!(Some(&row.to), STATIC_TYPES.get(index % 7));
+            assert_eq!(Some(&row.from), samples.get(index / count));
+            assert_eq!(Some(&row.to), samples.get(index % count));
             assert_eq!(row.conversion, conversion(&row.from, &row.to));
         }
+        // Library and user types convert only to themselves (and `error`).
+        let vector = samples.iter().find(|ty| matches!(ty, Type::Lib(_))).unwrap();
+        for row in table.iter().filter(|row| row.from == *vector) {
+            let fits = row.to == *vector || row.to == Type::Error;
+            assert_eq!(row.conversion == Conversion::Same, fits, "{:?}", row.to);
+            assert_eq!(row.conversion == Conversion::Invalid, !fits, "{:?}", row.to);
+        }
+    }
+
+    #[test]
+    fn rows_serialise_with_their_terms() {
+        assert_eq!(sample_types().get(..7), Some(&STATIC_TYPES[..]));
+        let table = conversion_table();
         let json = serde_json::to_string(table.first().unwrap()).unwrap();
         assert_eq!(json, r#"{"from":"void","to":"void","conversion":"same"}"#);
         let int_to_double = table
@@ -144,8 +185,76 @@ mod tests {
     }
 
     #[test]
+    fn module_wide_symbols_are_definitions_and_members() {
+        let module = ModuleId::new("m").unwrap();
+        let other = ModuleId::new("other").unwrap();
+        let info = |id: &str, kind: SymbolInfoKind, module: &ModuleId| SymbolInfo {
+            id: b2c_ir::SymbolId::new(id).unwrap(),
+            name: id.to_owned(),
+            kind,
+            ty: Type::Int,
+            module: module.clone(),
+            decl_block: BlockId::new("b").unwrap(),
+            shared: false,
+        };
+        let owner = b2c_ir::SymbolId::new("s_pt").unwrap();
+        let symbols = vec![
+            info(
+                "e_red",
+                SymbolInfoKind::Enumerator { owner: owner.clone() },
+                &module,
+            ),
+            info(
+                "f_area",
+                SymbolInfoKind::Function {
+                    params: Vec::new(),
+                    returns: Type::Int,
+                    optional: 0,
+                },
+                &module,
+            ),
+            info(
+                "f_far",
+                SymbolInfoKind::Function {
+                    params: Vec::new(),
+                    returns: Type::Int,
+                    optional: 0,
+                },
+                &other,
+            ),
+            info("f_x", SymbolInfoKind::Field { owner }, &module),
+            info("s_col", SymbolInfoKind::Enum { values: Vec::new() }, &module),
+            info("s_i", SymbolInfoKind::LoopVariable, &module),
+            info(
+                "s_pt",
+                SymbolInfoKind::Struct {
+                    fields: Vec::new(),
+                    comparable: false,
+                    printable: false,
+                },
+                &module,
+            ),
+            info("s_x", SymbolInfoKind::Variable { is_const: false }, &module),
+            info(
+                "p_n",
+                SymbolInfoKind::Parameter {
+                    mode: b2c_ir::sast::PassMode::Copy,
+                },
+                &module,
+            ),
+        ];
+        let ids: Vec<String> = module_wide(symbols, &module)
+            .iter()
+            .map(|info| info.id.to_string())
+            .collect();
+        assert_eq!(ids, ["e_red", "f_area", "f_x", "s_col", "s_pt"]);
+    }
+
+    #[test]
     fn every_type_is_listed_once() {
         // Fails to compile when a type is added, so the list stays complete.
+        // The library and user types are in the table through
+        // `sample_types()`.
         let position = |ty: &Type| match ty {
             Type::Void => 0,
             Type::Bool => 1,
@@ -154,6 +263,7 @@ mod tests {
             Type::Double => 4,
             Type::String => 5,
             Type::Error => 6,
+            Type::Lib(_) | Type::Named(_) => usize::MAX,
         };
         for (index, ty) in STATIC_TYPES.iter().enumerate() {
             assert_eq!(position(ty), index);

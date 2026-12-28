@@ -20,7 +20,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { EditorHandle } from '../../app/editor-types';
 import { installShortcuts } from '../../app/shortcuts';
 import { useAppStore } from '../../app/store';
-import { projectFixture } from '../../app/testing/fixtures';
+import { NO_MODULE_EDITS, projectFixture } from '../../app/testing/fixtures';
 import { NEWER_FORMAT_CODE } from './errors';
 import { ProjectLifecycle } from './lifecycle';
 import { createProjectModel } from './model';
@@ -112,6 +112,7 @@ function stubEditor(currentDocument: () => BdmDocument): EditorHandle {
     updateProjectInfo: () => undefined,
     undo: () => undefined,
     redo: () => undefined,
+    ...NO_MODULE_EDITS,
     workspace: undefined as never,
   };
 }
@@ -507,7 +508,7 @@ describe.skipIf(!CORE_BUILT)('the project lifecycle', () => {
       await harness.feature.lifecycle.save();
       const sent = harness.ipc.projectSave.mock.calls[0]?.[0].document ?? '';
       expect(sent).toBe(HELLO_TEXT);
-      expect(project().document.generator).toEqual({ app: '0.1.0', catalog: '1.2.0' });
+      expect(project().document.generator).toEqual({ app: '0.1.0', catalog: '1.3.0' });
       expect(project().savedTextHash).toBe(helloHash());
     });
 

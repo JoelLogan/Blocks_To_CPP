@@ -1,15 +1,18 @@
 /**
  * Marks on the part of a block a diagnostic points at (docs/spec/04-user-interface.md §4.4): a
  * field is outlined and underlined, the block in an input (often an expression shadow) is
- * outlined, and a token range is underlined in the read-only expression shadow that shows it. The
- * marks are kept per block and changed by difference, so an unchanged diagnostic touches nothing.
+ * outlined, and a token range is underlined in the expression shadow that shows it: every range a
+ * diagnostic of the block names, with its message in the slot's tooltip
+ * (docs/plans/m3-contracts/expr-slots.md §2.2). The marks are kept per block and changed by
+ * difference, so an unchanged diagnostic touches nothing.
  */
 import * as Blockly from 'blockly/core';
 
-import { setTokenHighlight } from '../shadows/state';
+import type { SlotProblem } from '../fields/expr';
+import { setSlotProblems, setTokenHighlight } from '../shadows/state';
 import { isExprShadowType } from '../shadows/types';
 import { DIAGNOSTIC_CSS_CLASS } from './css';
-import { type BlockDiagnosticItem, SEVERITY_ORDER, type Severity } from './summary';
+import { type BlockDiagnosticItem, SEVERITY_ORDER, type Severity, usableItems } from './summary';
 
 /** One applied mark: what it is on, and how to take it off again. */
 interface AppliedMark {
@@ -56,21 +59,31 @@ function markBlock(block: Blockly.Block, severity: Severity): (() => void) | nul
   };
 }
 
-/** Underlines tokens `start` to `end` of an expression shadow and outlines the shadow. */
+/**
+ * Underlines the token ranges of `problems` in an expression shadow (the first, most serious one
+ * also marked as the highlighted range), lists their messages in its tooltip, and outlines it.
+ */
 function markTokens(
   shadow: Blockly.Block,
-  start: number,
-  end: number,
+  problems: readonly SlotProblem[],
   severity: Severity,
 ): () => void {
-  setTokenHighlight(shadow, { start, end });
+  const first = problems[0];
+  setTokenHighlight(shadow, first === undefined ? null : { start: first.start, end: first.end });
+  setSlotProblems(shadow, problems);
   const unmark = markBlock(shadow, severity);
   return () => {
     if (!isGone(shadow)) {
       setTokenHighlight(shadow, null);
+      setSlotProblems(shadow, []);
     }
     unmark?.();
   };
+}
+
+/** A slot's problems as a key: a changed list is a new mark. */
+function problemsKey(problems: readonly SlotProblem[]): string {
+  return JSON.stringify(problems.map((p) => [p.start, p.end, p.severity, p.code, p.message]));
 }
 
 /** The block connected to a value or statement input, or null. */
@@ -111,6 +124,26 @@ function wantedMarks(
   items: readonly BlockDiagnosticItem[],
 ): Map<string, WantedMark> {
   const wanted = new Map<string, MarkRequest>();
+  // Every token range per slot, most serious first, then in the diagnostics' order.
+  const slotProblems = new Map<string, { shadow: Blockly.Block; problems: SlotProblem[] }>();
+  for (const item of usableItems(items)) {
+    const part = item.primary?.part;
+    if (item.nested === true || part?.kind !== 'tokens') {
+      continue;
+    }
+    const target = blockIn(block, part.input);
+    if (target !== null && isExprShadowType(target.type)) {
+      const entry = slotProblems.get(part.input) ?? { shadow: target, problems: [] };
+      entry.problems.push({
+        start: part.start,
+        end: part.end,
+        code: item.code,
+        message: item.message,
+        severity: item.severity,
+      });
+      slotProblems.set(part.input, entry);
+    }
+  }
   for (const item of items) {
     const part = item.primary?.part;
     if (item.nested === true || part === undefined || typeof part !== 'object') {
@@ -142,13 +175,19 @@ function wantedMarks(
         if (target === null) {
           break;
         }
-        if (isExprShadowType(target.type)) {
-          const { start, end } = part;
-          // One mark per slot: a shadow underlines one range, the most serious one's.
-          want(wanted, `tokens:${part.input}`, item.severity, (severity) => ({
-            target,
-            apply: () => markTokens(target, start, end, severity),
-          }));
+        const slot = slotProblems.get(part.input);
+        if (slot !== undefined) {
+          // One mark per slot, at the most serious severity, with every range of the slot.
+          const problems = slot.problems;
+          want(
+            wanted,
+            `tokens:${part.input}:${problemsKey(problems)}`,
+            item.severity,
+            (severity) => ({
+              target,
+              apply: () => markTokens(target, problems, severity),
+            }),
+          );
         } else {
           // A block in the slot instead of tokens: mark the slot as a whole.
           want(wanted, `input:${part.input}`, item.severity, (severity) => ({

@@ -10,10 +10,13 @@
 pub(crate) mod gxx;
 
 use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use b2c_ir::diag::{Diagnostic, Part, Severity};
-use b2c_lang::{Analysis, analyze};
+use b2c_ir::sig::{BlockSig, InputSig, PartName, SigTable, TypePattern, TypeVar};
+use b2c_ir::types::TypeClass;
+use b2c_lang::{Analysis, analyze_checked_with, analyze_with};
 use b2c_model::{Block, Document, Input};
 use serde_json::{Value, json};
 
@@ -162,14 +165,224 @@ pub(crate) fn all_blocks(document: &Document) -> Vec<(usize, bool, &Block)> {
     found
 }
 
-/// Analyses a program whose `main` holds these statements.
-pub(crate) fn run_main(body: Vec<Value>) -> Analysis {
-    analyze(&doc(vec![main(body)]))
+/// Analyses a document with the catalog's signatures
+/// (`b2c_catalog::Catalog::sigs`), as the build and the editor's preview
+/// do, but without the catalog's findings.
+pub(crate) fn analyze(document: &Document) -> Analysis {
+    analyze_with(document, b2c_catalog::core_catalog().sigs())
 }
 
-/// Analyses a program with these top-level blocks.
+/// `b2c_lang::analyze_checked_with` with the catalog's signatures, as the
+/// build and the editor's preview run it.
+pub(crate) fn analyze_checked(
+    document: &Document,
+    catalog: &[Diagnostic],
+    unchecked: &BTreeSet<b2c_ir::BlockId>,
+) -> Analysis {
+    analyze_checked_with(document, catalog, unchecked, b2c_catalog::core_catalog().sigs())
+}
+
+/// Analyses a program whose `main` holds these statements (see
+/// [`analyse`]).
+pub(crate) fn run_main(body: Vec<Value>) -> Analysis {
+    analyse(&doc(vec![main(body)]))
+}
+
+/// Analyses a program with these top-level blocks (see [`analyse`]).
 pub(crate) fn run(blocks: Vec<Value>) -> Analysis {
-    analyze(&doc(blocks))
+    analyse(&doc(blocks))
+}
+
+// --- Signatures --------------------------------------------------------------------
+
+fn pattern(text: &str) -> TypePattern {
+    TypePattern::parse(text).expect("pattern")
+}
+
+fn names(list: &[&str]) -> BTreeSet<String> {
+    list.iter().map(|name| (*name).to_owned()).collect()
+}
+
+/// A value input of class `any` with this pattern.
+fn any_input(text: &str, assign: bool) -> InputSig {
+    InputSig {
+        check: TypeClass::Any,
+        pattern: Some(pattern(text)),
+        assign,
+    }
+}
+
+/// The patterns slots.md §5 gives M2's blocks, as `b2c-catalog` builds them
+/// into its signature table, without headers (which change no
+/// diagnostic): `create` and `set` bind `T` of class `value`, call
+/// arguments expect their parameters (`param:FUNC`) and `return` the
+/// result (`result`).
+pub(crate) fn m2_sigs() -> SigTable {
+    let t = TypeVar::new("T").expect("variable");
+    let mut table = SigTable::empty();
+    table.insert(
+        "var.declare",
+        BlockSig {
+            vars: BTreeMap::from([(t.clone(), TypeClass::Value)]),
+            fields: BTreeMap::from([("TYPE".into(), pattern("T")), ("NAME".into(), pattern("T"))]),
+            inputs: BTreeMap::from([("VALUE".into(), any_input("T", false))]),
+            order: vec![
+                PartName::Field("TYPE".into()),
+                PartName::Field("NAME".into()),
+                PartName::Input("VALUE".into()),
+            ],
+            symbol_decls: names(&["NAME"]),
+            ..BlockSig::default()
+        },
+    );
+    table.insert(
+        "var.set",
+        BlockSig {
+            vars: BTreeMap::from([(t, TypeClass::Value)]),
+            fields: BTreeMap::from([("VAR".into(), pattern("T"))]),
+            inputs: BTreeMap::from([("VALUE".into(), any_input("T", true))]),
+            order: vec![PartName::Field("VAR".into()), PartName::Input("VALUE".into())],
+            symbol_refs: names(&["VAR"]),
+            ..BlockSig::default()
+        },
+    );
+    let call = BlockSig {
+        inputs: BTreeMap::from([("ARG".into(), any_input("param:FUNC", false))]),
+        order: vec![PartName::Input("ARG".into())],
+        repeated: names(&["ARG"]),
+        ..BlockSig::default()
+    };
+    table.insert(
+        "func.call",
+        BlockSig {
+            output: Some(pattern("symbol:FUNC")),
+            ..call.clone()
+        },
+    );
+    table.insert("func.call_stmt", call);
+    table.insert(
+        "func.return",
+        BlockSig {
+            inputs: BTreeMap::from([("VALUE".into(), any_input("result", false))]),
+            order: vec![PartName::Input("VALUE".into())],
+            ..BlockSig::default()
+        },
+    );
+    table
+}
+
+/// The blocks that came after M2 (w2.md §1), which slots.md §5 gives no
+/// pattern. An entry ending in `.` is a family that is all W2's; any other
+/// is one block ID, for the families M2 already had blocks in (`text.`,
+/// `math.`, `io.`): a prefix there would take M2's own blocks out of the
+/// comparison and the record. Each W2 package adds its blocks here, at the
+/// end of the list (C1 and D after B), and then regenerates the record of
+/// M2's rules (`props__m2_documents…snap`), which leaves out every document
+/// with one of them.
+pub(crate) const AFTER_M2: &[&str] = &[
+    // Package A: collections.
+    "coll.",
+    // Package B: text, input and output, math and errors.
+    "error.message",
+    "error.rethrow",
+    "error.throw",
+    "error.try",
+    "io.decimals",
+    "math.abs",
+    "math.clamp",
+    "math.fn",
+    "math.fn_two",
+    "math.minmax",
+    "math.random_real",
+    "text.as_text",
+    "text.case",
+    "text.find",
+    "text.length",
+    "text.letter",
+    "text.part",
+    "text.replace",
+    "text.split",
+    "text.to_number",
+    "text.trim",
+    // Package C1: structs and enums.
+    "type.",
+    // Package D: control, program and files.
+    "control.do_while",
+    "control.fallthrough",
+    "control.switch",
+    "control.wait",
+    "file.",
+    // Package C2: functions and globals.
+    "var.global",
+    "var.flip",
+    // Package S: the if-time sweep (package D's rows; its file blocks are
+    // under `file.` above).
+    "program.check",
+    "program.use_header",
+    // W3's package N1: the namespace blocks (w3-modules.md §5.1).
+    "program.namespace",
+    "program.use_namespace",
+    // R9a, the namespace part of W3's package S (w3-modules.md §5.2).
+    "program.use_namespace_here",
+    // R9b, the rest of W3's package S (modules.md §7.3).
+    "program.use_module",
+];
+
+/// Whether `block_type` came after M2 ([`AFTER_M2`]).
+pub(crate) fn after_m2(block_type: &str) -> bool {
+    AFTER_M2.iter().any(|entry| {
+        if entry.ends_with('.') {
+            block_type.starts_with(entry)
+        } else {
+            block_type == *entry
+        }
+    })
+}
+
+/// Analyses a document with the catalog's signatures ([`analyze`]) and
+/// again with the patterns slots.md §5 gives M2's blocks ([`m2_sigs`]),
+/// checks that both give the same diagnostics, program (but for the items'
+/// catalog headers, which change no diagnostic and which slots.md §5's
+/// patterns do not give), block types and slot types, and returns the
+/// analysis with the catalog's signatures. W2's blocks ([`AFTER_M2`], w2.md
+/// §1) have no slots.md §5 pattern, so both analyses take the catalog's
+/// signatures for them, headers and all: the headers are taken off both
+/// programs before they are compared.
+///
+/// M2's own rules for these blocks went in M3's first wave (types.md §8.3);
+/// `props.rs` holds the catalog's table to a record of what they gave.
+#[track_caller]
+pub(crate) fn analyse(document: &Document) -> Analysis {
+    let catalog = analyze(document);
+    let mut contract_sigs = m2_sigs();
+    for (block_type, sig) in b2c_catalog::core_catalog().sigs().iter() {
+        if after_m2(block_type) {
+            contract_sigs.insert(block_type, sig.clone());
+        }
+    }
+    let contract = analyze_with(document, &contract_sigs);
+    assert_eq!(
+        render_all(&contract),
+        render_all(&catalog),
+        "the catalog's signatures and slots.md §5's give different diagnostics"
+    );
+    assert!(
+        without_headers(&catalog) == without_headers(&contract),
+        "the catalog's signatures and slots.md §5's give different programs"
+    );
+    assert_eq!(catalog.block_types(), contract.block_types());
+    assert_eq!(catalog.slot_types(), contract.slot_types());
+    catalog
+}
+
+/// The analysis's program without the items' catalog headers, which only the
+/// catalog's table fills.
+pub(crate) fn without_headers(a: &Analysis) -> b2c_ir::sast::Program {
+    let mut program = a.program.clone();
+    for item in program.modules.iter_mut().flat_map(|module| &mut module.items) {
+        item.headers = b2c_ir::headers::ItemHeaders::default();
+    }
+    program
 }
 
 // --- Assertions ----------------------------------------------------------------

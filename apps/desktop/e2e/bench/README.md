@@ -2,27 +2,44 @@
 
 The performance benchmarks of [09 §9.2](../../../../docs/spec/09-quality-and-delivery.md#92-testing-strategy)
 and their regression gate. M2 measures and gates regressions; meeting the absolute targets N2–N4
-and N12 of [01 §1.4](../../../../docs/spec/01-overview.md) is M5's exit, and absolute budgets on
-small programs are only reported until M3. The nightly `bench` job of
+and N12 of [01 §1.4](../../../../docs/spec/01-overview.md) is M5's exit. Since M3 (M3-9), the
+small programs' budget is gated too: the guessing-game benchmark fails when the median of its
+longest tasks after a selection or an edit is over N12's 50 ms. The nightly `bench` job of
 [`nightly.yml`](../../../../.github/workflows/nightly.yml) runs them on Ubuntu (under `xvfb`) and
 Windows and compares them with the baseline; the A/B job compares a pull request's build with its
 base's on one runner ([A/B runs](#ab-runs)).
 
-| Metric                                            | What is measured                                                                                                                                                                                                                                           | Gated | Target        |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------------- |
-| `native.pipeline.preview`                         | criterion: load, resolve, analyse and generate the 1,000-block document natively, as the editor's WebAssembly core runs them                                                                                                                               | yes   | N4            |
-| `native.pipeline.{load,resolve,analyze,generate}` | criterion: each stage on its own                                                                                                                                                                                                                           | no    |               |
-| `webview.cold-start`                              | From the WebDriver session request (which starts the app) to the readiness marker: the start page shown, Blockly's workspace injected and the toolbox rendered; 10 starts with fresh profiles that share one web view data folder, after one warm-up start | yes   | N2: < 2 s     |
-| `webview.preview-1000.p95`                        | The preview pipeline's task in the app at 1,000 blocks, C++ panel folded: reading the canvas, `update()` in WebAssembly (one load of the document), storing the result; p95 of 10 edits per sample, 10 samples                                             | yes   | N4: < 50 ms   |
-| `webview.edit-1000.p95-all`                       | From an edit until the page has finished what it started (Blockly's re-rendering of the edited stack, the preview, the C++ panel's update), C++ panel shown, less the pipeline's 50 ms debounce; p95 of every edit of the run (100 in a nightly run)       | yes   | N12           |
-| `webview.edit-1000.p95`                           | The same edits; p95 of the 10 edits of each sample, which is each sample's slowest edit (gated until `p95-all` replaced it)                                                                                                                                | no    |               |
-| `webview.select-1000.max-task`                    | The longest main-thread task after a click that selects a block at 1,000 blocks, in 8 scopes in turn; one click per sample, 10 samples after a warm-up click                                                                                               | yes   | N12           |
-| `webview.guessing-game.select.max-task`           | The guessing game (40 blocks, C++ panel shown): the longest task after a click that selects a block in another scope; one click per sample                                                                                                                 | no    | N12: ≤ 50 ms  |
-| `webview.guessing-game.edit.max-task`             | The guessing game: the longest task after a print is added to `main`, until the page has finished what it started; one edit per sample                                                                                                                     | no    | N12: ≤ 50 ms  |
-| `webview.console-200000.run`                      | From a click on ► Run until the console says _Finished_, for a built program that prints 200,000 lines (the console cleared before); the median of 3 runs per sample                                                                                       | yes   |               |
-| `webview.console-200000.max-task`                 | The longest main-thread task of such a run, until the page has finished what the run started; the median of 3 runs per sample                                                                                                                              | no    | N12           |
-| `webview.drag-5000.frame-p95-all`                 | Frame times while a block is dragged away and back with real pointer input in a 5,000-block workspace; p95 of every frame of the run's 10 pairs of drags after a warm-up pair (about 1,200 frames in a nightly run)                                        | yes   | N3: ≤ 33.3 ms |
-| `webview.drag-5000.frame-p95`                     | The same frames; p95 of each pair of drags (about 120 frames), one pair per sample (gated until `frame-p95-all` replaced it)                                                                                                                               | no    |               |
+| Metric                                            | What is measured                                                                                                                                                                                                                                                                                                  | Gated | Target        |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------------- |
+| `native.pipeline.preview`                         | criterion: load, resolve, analyse and generate the 1,000-block document natively, as the editor's WebAssembly core runs them                                                                                                                                                                                      | yes   | N4            |
+| `native.pipeline.{load,resolve,analyze,generate}` | criterion: each stage on its own                                                                                                                                                                                                                                                                                  | no    |               |
+| `native.pipeline.preview-collections`             | criterion: the same as `preview` on the 1,000-block document made of W2's collection blocks                                                                                                                                                                                                                       | no    |               |
+| `native.pipeline.preview-language`                | criterion: the same on the 1,000-block document made of W2's blocks of every kind, with definitions                                                                                                                                                                                                               | no    |               |
+| `webview.cold-start`                              | From the WebDriver session request (which starts the app) to the readiness marker: the start page shown, Blockly's workspace injected and the toolbox rendered; 10 starts with fresh profiles that share one web view data folder, after one warm-up start                                                        | yes   | N2: < 2 s     |
+| `webview.preview-1000.p95`                        | A preview's run in the app at 1,000 blocks, C++ panel folded: the span `b2c:preview`, from the run's start (reading the canvas) until its answer is applied (stored and the canvas relabelled), the preview worker's `update()` and the wait for it included; p95 of 10 edits per sample, 10 samples              | yes   |               |
+| `webview.preview-1000.update-p95`                 | The same edits: `update()` in WebAssembly alone (one load of the document), timed where it runs, in the preview worker (on the main thread in the fallback): the span `b2c:preview:update`                                                                                                                        | yes   | N4: < 50 ms   |
+| `webview.preview-1000.main-p95`                   | The same edits: the main thread's share of the run, the sum of its phases `b2c:preview:read`, `receive` (the worker's scope index), `commit` and `publish`                                                                                                                                                        | no    |               |
+| `webview.edit-1000.p95-all`                       | From an edit until the page has finished what it started (Blockly's re-rendering of the edited stack, the preview, the C++ panel's update), C++ panel shown, less the pipeline's 50 ms debounce; p95 of every edit of the run (100 in a nightly run)                                                              | yes   | N12           |
+| `webview.edit-1000.p95`                           | The same edits; p95 of the 10 edits of each sample, which is each sample's slowest edit (gated until `p95-all` replaced it)                                                                                                                                                                                       | no    |               |
+| `webview.select-1000.max-task`                    | The longest main-thread task after a click that selects a block at 1,000 blocks, in 8 scopes in turn; one click per sample, 10 samples after a warm-up click                                                                                                                                                      | yes   | N12           |
+| `webview.guessing-game.select.max-task`           | The guessing game (40 blocks, C++ panel shown): the longest task after a click that selects a block in another scope; one click per sample                                                                                                                                                                        | no    | N12: ≤ 50 ms  |
+| `webview.guessing-game.edit.max-task`             | The guessing game: the longest task after a print is added to `main`, until the page has finished what it started; one edit per sample                                                                                                                                                                            | no    | N12: ≤ 50 ms  |
+| `webview.console-200000.run`                      | From a click on ► Run until the console says _Finished_, for a built program that prints 200,000 lines (the console cleared before); the median of 3 runs per sample                                                                                                                                              | yes   |               |
+| `webview.console-200000.max-task`                 | The longest main-thread task of such a run, until the page has finished what the run started; the median of 3 runs per sample                                                                                                                                                                                     | no    | N12           |
+| `webview.drag-5000.frame-p95-all`                 | Frame times while a block is dragged away and back with real pointer input in a 5,000-block workspace; p95 of every frame of the run's 10 pairs of drags after a warm-up pair (about 1,200 frames in a nightly run)                                                                                               | yes   | N3: ≤ 33.3 ms |
+| `webview.drag-5000.frame-p95`                     | The same frames; p95 of each pair of drags (about 120 frames), one pair per sample (gated until `frame-p95-all` replaced it)                                                                                                                                                                                      | no    |               |
+| `webview.drag-typed-1000.frame-p95-all`           | Frame times while a number block is dragged slowly down a column of 200 typed `create` blocks (alternating `int` and `string`) in a 1,000-block module and back, its connection passing over each value input on screen; p95 of every frame of the run's 10 drags after a warm-up drag                            | no    | N3: ≤ 33.3 ms |
+| `webview.keyboard-list-1000.ms`                   | The time to list the keyboard mover's places for the number block in the same module (every free value input, each typed; the span `b2c:keyboard-targets`); one listing per sample, 10 samples after a warm-up                                                                                                    | no    | N12: ≤ 100 ms |
+| `webview.declare-variable.toolbox-refresh`        | The guessing game: the toolbox's refresh (the span `b2c:toolbox-refresh`) after a `create int` is added at the end of `main`; the median of 10 declarations per sample                                                                                                                                            | yes   |               |
+| `webview.declare-variable-1000.toolbox-refresh`   | The same on the generated 1,000-block document                                                                                                                                                                                                                                                                    | yes   |               |
+| `webview.declare-variable.max-task`               | The guessing game: the longest task after such a declaration, until the page has finished what it started; the median of 10 declarations per sample                                                                                                                                                               | no    |               |
+| `webview.copy-1000.max-task`                      | The longest main-thread task of a copy (`Ctrl+C`) of a 20-block stack in a 1,000-block module, preview worker on and its preview of the document applied, C++ panel folded, until the page has finished what it started; one copy per sample, 10 samples after a warm-up                                          | no    | N12: ≤ 100 ms |
+| `webview.paste-1000.max-task`                     | The same for a paste (`Ctrl+V`) of that stack after itself, which takes in Blockly's re-rendering of `main` and the paste's preview                                                                                                                                                                               | no    | N12: ≤ 100 ms |
+| `webview.duplicate-1000.max-task`                 | The same for a duplicate (`Ctrl+D`) of that stack                                                                                                                                                                                                                                                                 | no    | N12: ≤ 100 ms |
+| `webview.copy-1000.unmatched.max-task`            | The same three without a matching applied preview: right after a rename whose preview has not been applied (its answers held), so the core analyses the document once                                                                                                                                             | no    | N12: ≤ 100 ms |
+| `webview.paste-1000.unmatched.max-task`           | The same for a paste                                                                                                                                                                                                                                                                                              | no    | N12: ≤ 100 ms |
+| `webview.duplicate-1000.unmatched.max-task`       | The same for a duplicate                                                                                                                                                                                                                                                                                          | no    | N12: ≤ 100 ms |
+| `webview.slot-typing-1000.max-task`               | The longest main-thread task of one keystroke typing a 40-character expression into an expression slot at the end of `main` in a 1,000-block module, preview worker on and debounced, C++ panel folded, until the page has finished what it started; one keystroke per sample, 40 per round after a warm-up round | no    | N12: ≤ 100 ms |
 
 Every timing of the webview benchmarks is taken inside the page with its own clock
 ([`page.ts`](page.ts)), so WebDriver's round trips are not part of any measurement. A heartbeat (a
@@ -37,11 +54,12 @@ While an edit or a click is timed, the page also observes the app's User Timing 
 `b2c:toolbox-refresh`, `b2c:select` and `b2c:code-panel`). The preview, selection and
 guessing-game benchmarks print the median time of each span per interaction under their summary
 line, which says where the time went (`spans per click (median): b2c:toolbox-refresh … ms, …`).
-The spans are not metrics; an app built before they existed shows none. The preview's phases are
-`b2c:preview:read`, `b2c:preview:update` (the core's single `update()`), `b2c:preview:commit` and
-`b2c:preview:publish`; an app built before the single `update()` export shows
-`b2c:preview:canonical` and `b2c:preview:analyse` instead of `b2c:preview:update`, so in an A/B run
-against such a base, compare their sum with it. The preview benchmark also prints, for the edits
+The spans other than the preview's are not metrics; an app built before they existed shows none.
+The preview's phases are `b2c:preview:read`, `b2c:preview:update` (the core's single `update()`,
+placed where it ran), `b2c:preview:index`, `b2c:preview:wait`, `b2c:preview:receive`,
+`b2c:preview:commit` and `b2c:preview:publish`, and the preview benchmark takes its metrics from
+them (below); an app built before the single `update()` export shows `b2c:preview:canonical` and
+`b2c:preview:analyse` instead of `b2c:preview:update`, so the preview benchmark fails on it. The preview benchmark also prints, for the edits
 with the C++ panel shown, the medians of when the edit's C++ was in the editor's state, when the
 page settled and the longest task (`per edit, C++ panel shown (median): C++ in the state after …
 ms, settled after … ms, longest task … ms`), so a slower edit shows whether its time went before
@@ -65,8 +83,14 @@ the C++ appeared or after it, which the spans alone do not.
 - **Preview and edits** ([`preview.bench.e2e.ts`](preview.bench.e2e.ts)): a print with a unique
   text is added at the end of `main` through the test hook, and the page checks the hook's
   `code()` until the text is there ([`interaction.ts`](interaction.ts) `timedEdit`). With the C++
-  panel folded, the first long task after which the text is in the code is the pipeline's run,
-  which happens in one task because its WebAssembly calls are synchronous. Then, with the panel
+  panel folded, the preview's metrics come from the app's spans of the edit: the run
+  (`b2c:preview`), its `update()` (`b2c:preview:update`) and its main-thread phases. Since the
+  preview runs in a Web Worker (ADR-0016), the main thread's part of a run is often shorter than a
+  long task, so the page's heartbeat no longer finds it; until then `webview.preview-1000.p95` was
+  the first long task after which the text was in the code, and it is redefined in
+  [`accepted.json`](accepted.json), so its nightly history restarts
+  ([worker.md §9](../../../../docs/plans/m3-contracts/worker.md#9-benchmarks)). An app that does not
+  measure these spans fails the benchmark. Then, with the panel
   shown, the page also waits until it has run no long task for 300 ms, and the edit lasts until
   the end of the last one. The print is then deleted with the keyboard (selected, then _Delete_),
   so every edit is made to the same 1,000 blocks; in the second phase the page is also left to
@@ -131,6 +155,82 @@ the C++ appeared or after it, which the spans alone do not.
   stepped from about 36 to about 49 ms on Linux between two nights at one commit. Both are taken
   from the same frames, so the pooled metric costs no time ([`drag-metrics.ts`](drag-metrics.ts)
   takes the metrics).
+- **Typed slots** ([`typed-slots.bench.e2e.ts`](typed-slots.bench.e2e.ts), M3's first wave, from
+  [slots.md §8](../../../../docs/plans/m3-contracts/slots.md#8-benchmarks)): its document
+  ([`typed-document.ts`](typed-document.ts)) has `main` with 200 `create` blocks of alternating
+  types (`int t_k = 0`, `string t_k = ""`), then up to 1,000 blocks `set` of those variables and
+  prints of them by turns (so the keyboard listing types inputs whose variable's scope matters,
+  and inputs without a pattern that hold a reference), and a loose number block beside the
+  column. The number block is dragged with real pointer input down the column, its
+  output connection passing over each value input on screen in turn, so that every pointer move
+  asks the connection checker about a typed slot (which refuses it for the `string` ones), and
+  back to where it lay, where it is let go and must still lie loose; the frame times of the timed
+  drags are the samples of `webview.drag-typed-1000.frame-p95-all`. Then the number block is
+  selected (which focuses it) and picked up with `M`: the keyboard mover lists every free value
+  input of the canvas, each typed, which the app times as the User Timing span `b2c:keyboard-targets`
+  (`src/lib/timing.ts`); Escape leaves the block where it was. Each listing is a sample of
+  `webview.keyboard-list-1000.ms`. Both metrics are reported, not gated: the drag metric is to be
+  gated once it has 5 baselines, as D20's pooled metric was, and the listing is read against N12's
+  100 ms. An app built before the span (an A/B base) skips the listing with a note
+  ([`typed-slots-metrics.ts`](typed-slots-metrics.ts) takes the metrics).
+- **Declaring a variable** ([`declare.bench.e2e.ts`](declare.bench.e2e.ts), from M3's second
+  wave, package T, which keeps the toolbox flyout's unchanged blocks between showings): a new
+  variable changes what the _Variables_ category shows, so the toolbox shows its flyout again.
+  Each declaration adds `create int <name> = 0` with a unique name at the end of `main` through
+  the test hook and times it until its C++ is in the editor's state and the page has run no long
+  task for 300 ms, which takes in the toolbox's delayed refresh; the block is then deleted with
+  the keyboard, outside the timing. The app's span `b2c:toolbox-refresh` gives the refresh's
+  time. Each sample is a round of 10 declarations, on the guessing game and on the generated
+  1,000-block document ([`declare-metrics.ts`](declare-metrics.ts) takes the metrics). All three
+  metrics are reported until they have five nightly baselines; they are then gated (M3-9 of the
+  M2 polish plan), and `bench-ab.yml` does not run them yet.
+- **Copy, paste and duplicate** ([`clipboard.bench.e2e.ts`](clipboard.bench.e2e.ts), from
+  [worker.md §9](../../../../docs/plans/m3-contracts/worker.md#9-benchmarks) and
+  [w5-performance.md §10.2](../../../../docs/plans/m3-contracts/w5-performance.md#102-the-clipboard-arguments-w4s-editorclipboard-this-branchs-core)):
+  while the preview runs in its Web Worker, the clipboard's `clipboardMake` and `pastePrepare` run
+  on the main thread, in the key press's task, with what the store holds about the document
+  ([worker.md §5](../../../../docs/plans/m3-contracts/worker.md#5-the-clipboard-arguments)): with
+  the preview of the document applied, a copy cuts its C++ from it and a paste binds against the
+  scope index's answer, and the core analyses nothing; without a matching one, the core analyses
+  the document once and keeps that analysis (a duplicate's paste uses it). Both cases are
+  measured. The document ([`clipboard-document.ts`](clipboard-document.ts))
+  is the generated document at 980 blocks with, as the last statement of `main`, a 20-block stack:
+  an `if` that changes and prints the variables of the first five units, so that a paste binds
+  outside references again at its target. With the C++ panel folded, the stack is clicked with
+  real pointer input (outside the timing), then `Ctrl+C`, `Ctrl+V` (the copy goes after the stack)
+  or `Ctrl+D` is pressed with real key input, and the page times its tasks from the key's press
+  (not `Ctrl`'s) until it has run no long task for 300 ms ([`interaction.ts`](interaction.ts)
+  `timedShortcut`); the longest task is the sample. The copies come first, ten of each action
+  after a warm-up one, first with a matching preview, then without. With one, after a paste or a
+  duplicate its preview must have been applied by the worker within that time (the spans
+  `b2c:preview` and `b2c:preview:receive`). Without one, before each action the preview's answers
+  are held (the hook's `holdPreviewAnswers`: the worker still runs each update, but its answer is
+  not applied) and the project is renamed in the top bar, to a name of its own each time, so the
+  store's preview is that of the document before the rename and the core has not analysed the
+  renamed one, as for an action right after an edit whose preview has not come back; no preview
+  may be applied while the action is timed (no `b2c:preview` span), and once the answers are let
+  go the worker's preview must name the project. In both cases the C++ must then show the stack
+  twice and the copy must be right after the stack in the project; the copy is then deleted with
+  the keyboard, outside the timing. A paste or a duplicate also makes Blockly
+  re-render `main`'s whole statement list, which is part of its longest task, as it is of an
+  edit's ([w5-performance.md §13.1](../../../../docs/plans/m3-contracts/w5-performance.md#131-the-worker-on-by-default-24)).
+  The six metrics are reported against N12's 100 ms, not gated (the owner's decision of
+  2026-12-20), and `bench-ab.yml` does not run them ([`clipboard-metrics.ts`](clipboard-metrics.ts) takes the metrics).
+
+- **Typing into a slot** ([`slot-typing.bench.e2e.ts`](slot-typing.bench.e2e.ts), from
+  [expr-slots.md §6](../../../../docs/plans/m3-contracts/expr-slots.md#6-accessibility-platforms-performance)):
+  the document ([`slot-typing-metrics.ts`](slot-typing-metrics.ts)) is the generated document at
+  999 blocks with, as the last statement of `main`, a print whose slot holds `value_0 + 1`. With
+  the C++ panel folded, the slot's field is clicked with real pointer input, which opens the
+  expression editor, its text is selected, and `value_0 * 2 + value_1 * 3 - value_2 % 70` (40
+  characters) is typed with real key input, one key at a time. Each keystroke lexes the text,
+  parses it with the core's `slot_parse`, recolours the slot and sets its tokens, so the preview
+  runs on its debounced pipeline. The page times its tasks from each key's press until it has
+  run no long task for 300 ms ([`interaction.ts`](interaction.ts) `timedKey`); the longest task
+  is the sample. The editor must then hold the expression; Escape closes it and restores the
+  slot, outside the timing. A first round warms up. The metric is reported against N12's 100 ms,
+  not gated (the owner's decision of 2026-12-20 for the 1,000-block metrics), and `bench-ab.yml`
+  does not run it.
 
 The benchmarks turn off the end-to-end harness's long-task recorder (`launchApp`'s
 `recordLongTasks: false`, see [`../README.md`](../README.md)): they time the page's tasks
@@ -154,6 +254,20 @@ document adds the separate `func.define dragMe`. Both generators check a SHA-256
 compact JSON with sorted keys) against the same constants, so changing one generator without the
 other fails a test (`document.test.ts` here, `cargo test -p b2c-core-wasm --test bench_document`
 there). The Rust test also checks that the documents load and preview with no error.
+
+The native benchmark also has a shape whose units are made of M3's collection blocks (a list
+filled in a counted loop, a _for each_ over it, its length printed and the list sorted; W2,
+[w2.md §1.2](../../../../docs/plans/m3-contracts/w2.md#12-collections-catalogcorecollectionstoml-package-a)),
+measured as `native.pipeline.preview-collections` and reported, not gated. A third shape has W2's
+blocks of every kind ([w2.md §5.3](../../../../docs/plans/m3-contracts/w2.md#53-the-integration-step)):
+8 blocks of definitions after `main` (an enum, a struct, a global and a constant, and two overloads of a
+function, one with a default value), then units of 8 blocks that take turns: the collection unit, text,
+math and errors in a _try_, a struct made, changed and printed with the global counted, a _switch_ that
+goes on into the next case and a _do … then repeat_ holding a _check at compile time_, and the two
+overloads called with text and a file's existence printed. It is measured as
+`native.pipeline.preview-language` and reported, not gated. The webview documents keep
+the blocks every catalog since 1.0.0 reads, because an A/B run opens them in the base's build too;
+they gain W2's blocks once every A/B base has them.
 
 ## Running them locally (Linux)
 
@@ -212,7 +326,9 @@ python3 tools/bench-compare.py --self-test
   also over the gate in one of the 2 runs before it in the history, in 2 of the last 3 runs;
   otherwise the table says it is over the gate once, the last line names it, and the job shows a
   warning. Until a metric has 5 baselines, or for an ungated metric, the comparison is only
-  reported. Unusable input exits with status 2.
+  reported. With `--report-only` (the nightly's Windows job, 09 §9.2) a regression does not fail
+  either: the table and the history are the same, the summary says so, and the job shows a warning
+  naming the metrics that would have failed. Unusable input exits with status 2.
 - The table goes to standard output (as UTF-8 on every system) and, with `--summary`, to the job
   summary.
 - With `--update-history`, the run is added to the history with the gated metrics it found over

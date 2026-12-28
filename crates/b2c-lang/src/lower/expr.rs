@@ -5,17 +5,24 @@
 use b2c_ir::diag::{Location, Part};
 use b2c_ir::ids::{BlockId, SymbolId};
 use b2c_ir::sast::{BinaryOp, Expr, ExprKind, Origin, PassMode, UnaryOp};
+use b2c_ir::sig::PartType;
 use b2c_ir::text::{CharLit, NumError, NumLit, NumType, StrLit};
-use b2c_ir::types::Type;
+use b2c_ir::types::{LibType, Type, TypeClass};
 use b2c_model::{Block, ExprInput, Input, Token};
 
 use super::convert::Subject;
-use super::{FuncSig, Lowerer, ParamSig, field};
+use super::typed::Typed;
+use super::user_types::Output;
+use super::{FuncSig, Lowerer, ParamSig, field, lookup};
 use crate::access;
 use crate::codes;
 use crate::messages::{a_type, quoted, shown};
 use crate::parser::{self, ParseError, ParseErrorKind, Syntax, SyntaxKind};
-use crate::typing::{OpClass, arithmetic_result, conditional_result, op_class, op_symbol, op_verb};
+use crate::slot_messages;
+use crate::slots::BlockTyping;
+use crate::typing::{
+    OpClass, arithmetic_result, conditional_result, joins_text, op_class, op_symbol, op_verb,
+};
 
 /// A placeholder for an expression that has an error (already reported).
 pub(super) fn error_expr(origin: Origin) -> Expr {
@@ -106,9 +113,26 @@ fn input_label(name: &str) -> String {
         "THEN" => String::from("the value to use when the condition is true"),
         "ELSE" => String::from("the value to use when the condition is false"),
         "ITEM" => format!("item {}", index + 1),
+        "INDEX" => String::from("a position or key"),
+        "LIST" => String::from("a collection"),
         "ARG" => format!("input {}", index + 1),
         "CODE" => String::from("an exit code"),
         "PROMPT" => String::from("a question"),
+        "CASE" => format!("the value of case {}", index + 1),
+        "PATH" => String::from("the path of a file"),
+        "TEXT" => String::from("the text"),
+        "SEPARATOR" => String::from("the separator"),
+        "DIGITS" => String::from("the number of decimal places"),
+        "MESSAGE" => String::from("a message"),
+        "START" => String::from("the start position"),
+        "LENGTH" => String::from("the length"),
+        "OLD" => String::from("the text to replace"),
+        "NEW" => String::from("the text to put in its place"),
+        "PART" => String::from("the text to look for"),
+        "OBJ" => String::from("the struct value whose field is read"),
+        "SECONDS" => String::from("the number of seconds"),
+        "DEFAULT" => String::from("a default value"),
+        "FIELD" => format!("the value of field {}", index + 1),
         _ => format!("a value for {}", quoted(name)),
     }
 }
@@ -123,7 +147,12 @@ struct Slot<'s> {
 impl Lowerer<'_> {
     // --- Inputs ----------------------------------------------------------------
 
+    /// The value of an input. A block in it is lowered without a place
+    /// (blocks without a signature give their inputs none), or with
+    /// `Error` when the catalog kept `block` unchecked, so that a
+    /// place-typed value reports nothing there either.
     fn input_value(&mut self, block: &Block, name: &str) -> InputValue {
+        let place = (!self.checking()).then_some(Type::Error);
         match access::input(block, name) {
             None => InputValue::Absent,
             Some(Input::Block(nested)) if nested.block.disabled => {
@@ -131,7 +160,7 @@ impl Lowerer<'_> {
                 self.record_skipped(&nested.block);
                 InputValue::DisabledBlock
             }
-            Some(Input::Block(nested)) => InputValue::Value(self.value_block(&nested.block)),
+            Some(Input::Block(nested)) => InputValue::Value(self.value_block(&nested.block, place.as_ref())),
             Some(Input::Expr(slot)) if slot.expr.is_empty() => InputValue::Absent,
             Some(Input::Expr(slot)) => InputValue::Value(self.slot(&block.id, name, slot)),
         }
@@ -140,11 +169,21 @@ impl Lowerer<'_> {
     /// The value of a required input; reports and returns a placeholder when
     /// it is missing.
     pub(super) fn required_input(&mut self, block: &Block, name: &str) -> Expr {
-        let part = Part::Input {
-            name: name.to_owned(),
-        };
+        self.required_value(block, name).unwrap_or_else(|()| {
+            error_expr(self.origin(
+                &block.id,
+                Part::Input {
+                    name: name.to_owned(),
+                },
+            ))
+        })
+    }
+
+    /// The value of a required input; `Err` after reporting when it is
+    /// absent, empty or disabled.
+    pub(super) fn required_value(&mut self, block: &Block, name: &str) -> Result<Expr, ()> {
         let message = match self.input_value(block, name) {
-            InputValue::Value(value) => return value,
+            InputValue::Value(value) => return Ok(value),
             InputValue::Absent => format!("This block needs {}.", input_label(name)),
             InputValue::DisabledBlock => {
                 format!(
@@ -153,9 +192,14 @@ impl Lowerer<'_> {
                 )
             }
         };
-        let location = self.loc(&block.id, part.clone());
+        let location = self.loc(
+            &block.id,
+            Part::Input {
+                name: name.to_owned(),
+            },
+        );
         self.incomplete(location, message);
-        error_expr(self.origin(&block.id, part))
+        Err(())
     }
 
     /// The value of an optional input (`None` when absent or disabled).
@@ -170,13 +214,38 @@ impl Lowerer<'_> {
 
     /// Lowers a reporter block. Unknown types and statement blocks in a value
     /// input give a placeholder: the catalog check reports them.
-    pub(super) fn value_block(&mut self, block: &Block) -> Expr {
+    ///
+    /// `place` is the type its place expects, which only a place-typed block
+    /// reads (slots.md §3): one without a place has type `Error` and is
+    /// `B2C-E0315`, one whose place is outside its class has type `Error`
+    /// and is `B2C-E0301`, and one whose place is `Error` has type `Error`.
+    /// A block the catalog kept unchecked has type `Error`, so that nothing
+    /// is checked against it.
+    pub(super) fn value_block(&mut self, block: &Block, place: Option<&Type>) -> Expr {
         let origin = self.origin(&block.id, Part::Whole);
         if !self.enter(block) {
             return error_expr(origin);
         }
         self.record_block(&block.id);
-        let expr = match block.block_type.as_str() {
+        self.begin_block(block);
+        let mut expr = self.value_kind(block, origin, place);
+        if let Some(sig) = self.sigs.get(&block.block_type)
+            && sig.place_var.is_some()
+        {
+            expr.ty = self.place_type(block, sig, place);
+        }
+        if !self.checking() {
+            expr.ty = Type::Error;
+        }
+        self.end_block();
+        self.leave();
+        expr
+    }
+
+    /// The node of a reporter block; `place` is the type its place expects,
+    /// which *list of* gives its items (slots.md §3).
+    fn value_kind(&mut self, block: &Block, origin: Origin, place: Option<&Type>) -> Expr {
+        match block.block_type.as_str() {
             "var.get" => self.var_get(block, origin),
             "math.number" => self.number_block(block, origin),
             "math.arithmetic" | "math.compare" => self.operator_block(block, origin),
@@ -205,9 +274,12 @@ impl Lowerer<'_> {
             "text.char" => self.text_block(block, origin, true),
             "text.join" => {
                 let count = access::extra_count(block, "itemCount", 2, 2);
-                let items = (0..count)
+                let items: Vec<Expr> = (0..count)
                     .map(|i| self.required_input(block, &format!("ITEM{i}")))
                     .collect();
+                for item in &items {
+                    self.check_printable(item, Output::Joined);
+                }
                 Expr {
                     kind: ExprKind::Join(items),
                     ty: Type::String,
@@ -217,10 +289,20 @@ impl Lowerer<'_> {
             "func.call" => self
                 .call_block(block, false)
                 .unwrap_or_else(|| error_expr(origin)),
+            // W2's values, each lowered by its family's module (w2.md §3.2),
+            // which the packages fill in.
+            "coll.item" | "coll.length" | "coll.is_empty" | "coll.list_of" | "coll.contains"
+            | "coll.next" => self.collection_value(block, origin, place),
+            "text.length" | "text.letter" | "text.case" | "text.split" | "text.to_number"
+            | "text.as_text" | "text.find" | "text.part" | "text.trim" | "text.replace" | "text.format"
+            | "math.fn" | "math.abs" | "math.minmax" | "math.fn_two" | "math.clamp" | "math.random_real" => {
+                self.text_value(block, origin)
+            }
+            "type.new" | "type.field" | "type.enum_value" => self.type_value(block, origin),
+            "error.message" => self.error_value(block, origin),
+            "file.read_line" | "file.exists" => self.file_value(block, origin),
             _ => error_expr(origin),
-        };
-        self.leave();
-        expr
+        }
     }
 
     fn var_get(&mut self, block: &Block, origin: Origin) -> Expr {
@@ -320,6 +402,30 @@ impl Lowerer<'_> {
                 self.diags.error(codes::BAD_NUMBER, location, message);
                 error_expr(origin)
             }
+            Err(NumError::Suffix { plain, ty, .. }) => {
+                // Read and checked, but no M3 type is unsigned, `long`,
+                // `float` or `std::size_t` (decision EXP-6).
+                let sign = typed.strip_suffix(digits).unwrap_or_default();
+                let write = quoted(&format!("{sign}{plain}"));
+                let message = if ty.starts_with("unsigned") || ty == "std::size_t" {
+                    format!(
+                        "{} is an unsigned number ({ty}), which Blocks2Cpp doesn't have yet: write {write}.",
+                        quoted(typed)
+                    )
+                } else if is_double {
+                    format!(
+                        "{} is a {ty}, which Blocks2Cpp doesn't have yet: write {write} for a double.",
+                        quoted(typed)
+                    )
+                } else {
+                    format!(
+                        "{} is a {ty}, which Blocks2Cpp doesn't have yet: write {write} for an int.",
+                        quoted(typed)
+                    )
+                };
+                self.diags.error(codes::BAD_NUMBER, location, message);
+                error_expr(origin)
+            }
             Err(NumError::OutOfRange { .. }) => {
                 let negative = typed.starts_with('-');
                 let message = if is_double {
@@ -360,7 +466,7 @@ impl Lowerer<'_> {
         }
     }
 
-    fn str_literal(&mut self, text: &str, origin: Origin, location: Location) -> Expr {
+    pub(super) fn str_literal(&mut self, text: &str, origin: Origin, location: Location) -> Expr {
         match StrLit::new(text) {
             Ok(literal) => Expr {
                 kind: ExprKind::Str(literal),
@@ -446,22 +552,32 @@ impl Lowerer<'_> {
             &[("int", Type::Int), ("double", Type::Double)],
         );
         let value = self.required_input(block, "VALUE");
-        if value.ty == Type::String {
+        self.convert_value(to, value, origin)
+    }
+
+    /// *convert* of a lowered value to `to` (`static_cast<to>(value)` in a
+    /// slot too).
+    pub(super) fn convert_value(&mut self, to: Type, value: Expr, origin: Origin) -> Expr {
+        // Only numbers (and `bool`s) convert; a value already in error, or
+        // one of an unchecked block, is not checked again.
+        let checked = self.checking() && value.ty != Type::Error;
+        if checked && is_number_or_bool(&value.ty, &self.symbols) == Some(false) {
             let message = format!(
-                "Only numbers can be converted to {}, but this is text.",
-                a_type(&to)
+                "Only numbers can be converted to {}, but this is {}.",
+                a_type(&to, &self.symbols),
+                a_type(&value.ty, &self.symbols)
             );
             self.diags
                 .error(codes::CONVERSION, value.origin.location(), message);
-        } else if value.ty == Type::Bool {
+        } else if checked && value.ty == Type::Bool {
             let message = format!(
                 "This converts a true/false value to {}: true becomes 1 and false becomes 0. Is that what you \
                  meant?",
-                a_type(&to)
+                a_type(&to, &self.symbols)
             );
             self.diags
                 .warning(codes::BOOL_NUMBER, value.origin.location(), message);
-        } else if to == Type::Double {
+        } else if checked && to == Type::Double {
             self.warn_integer_division(&value);
         }
         Expr {
@@ -505,14 +621,37 @@ impl Lowerer<'_> {
         };
         let sig = self.resolve_function(callee, &location);
         let count = access::extra_count(block, "argCount", 0, 0);
-        let args = (0..count)
-            .map(|i| self.required_input(block, &format!("ARG{i}")))
-            .collect();
         let origin = self.origin(&block.id, Part::Whole);
-        Some(self.finish_call(callee, sig, args, origin, as_statement))
+        // `ARG` is `param:FUNC` (slots.md §5): each argument expects its
+        // parameter's type.
+        let mut typed = self.typed(self.block_sig(&block.block_type));
+        let ret = sig.as_ref().map_or(Type::Error, |sig| sig.ret.clone());
+        typed.field("FUNC", PartType::Known(ret));
+        if let Some(sig) = &sig {
+            typed.params("FUNC", sig.params.iter().map(|param| param.ty.clone()).collect());
+        }
+        typed.count("ARG", count);
+        for i in 0..count {
+            self.typed_input(block, &mut typed, &format!("ARG{i}"), true);
+        }
+        let typing = self.type_parts(block, &mut typed, None);
+        let args = (0..count)
+            .map(|i| {
+                let part = format!("ARG{i}");
+                typed
+                    .take(&part)
+                    .unwrap_or_else(|| error_expr(self.origin(&block.id, Part::Input { name: part })))
+            })
+            .collect();
+        Some(self.finish_call(callee, sig, args, origin, as_statement, Some((&typed, &typing))))
     }
 
     /// Checks a call's arguments against the signature and builds the node.
+    /// An argument for a parameter that is not editable is checked by its fit
+    /// in the call block's typing (ADR-0018), or, for a call in an expression
+    /// slot (`typing` is `None`; slots get places with W4's slot editor), by
+    /// its conversion to the parameter's type. An argument for an editable
+    /// parameter keeps its own rule (slots.md §3).
     fn finish_call(
         &mut self,
         callee: &SymbolId,
@@ -520,6 +659,7 @@ impl Lowerer<'_> {
         args: Vec<Expr>,
         origin: Origin,
         as_statement: bool,
+        typing: Option<(&Typed<'_>, &BlockTyping)>,
     ) -> Expr {
         let Some(sig) = sig else {
             return Expr {
@@ -531,11 +671,15 @@ impl Lowerer<'_> {
                 origin,
             };
         };
-        if args.len() != sig.params.len() {
-            let expected = match sig.params.len() {
-                0 => String::from("no values"),
-                1 => String::from("1 value"),
-                n => format!("{n} values"),
+        // A call may leave out the arguments of parameters with a default
+        // value (w2.md §2.8).
+        if args.len() < sig.required || args.len() > sig.params.len() {
+            let expected = match (sig.required, sig.params.len()) {
+                (_, 0) => String::from("no values"),
+                (1, 1) => String::from("1 value"),
+                (0, n) => format!("at most {n} {}", if n == 1 { "value" } else { "values" }),
+                (required, n) if required == n => format!("{n} values"),
+                (required, n) => format!("{required} to {n} values"),
             };
             let given = match args.len() {
                 1 => String::from("1 is"),
@@ -545,8 +689,19 @@ impl Lowerer<'_> {
             self.diags
                 .error(codes::ARGUMENT_COUNT, origin.location(), message);
         }
-        for (arg, param) in args.iter().zip(&sig.params) {
-            self.check_argument(arg, param, &sig.name);
+        for (i, (arg, param)) in args.iter().zip(&sig.params).enumerate() {
+            if param.mode == PassMode::Editable {
+                self.check_editable_argument(arg, param, &sig.name);
+                continue;
+            }
+            let subject = Subject::Argument {
+                function: sig.name.clone(),
+                param: param.name.clone(),
+            };
+            match typing {
+                Some((typed, typing)) => self.report_fit(typed, typing, &format!("ARG{i}"), arg, &subject),
+                None => self.check_conversion(arg, &param.ty, &subject),
+            }
         }
         let ty = if !as_statement && sig.ret == Type::Void {
             let message = format!(
@@ -569,15 +724,9 @@ impl Lowerer<'_> {
         }
     }
 
-    fn check_argument(&mut self, arg: &Expr, param: &ParamSig, function: &str) {
-        if param.mode != PassMode::Editable {
-            let subject = Subject::Argument {
-                function: function.to_owned(),
-                param: param.name.clone(),
-            };
-            self.check_conversion(arg, &param.ty, &subject);
-            return;
-        }
+    /// An argument for an editable (`&`) parameter: a changeable variable of
+    /// exactly the parameter's type (`B2C-E0307`).
+    pub(super) fn check_editable_argument(&mut self, arg: &Expr, param: &ParamSig, function: &str) {
         if arg.ty == Type::Error || param.ty == Type::Error {
             return;
         }
@@ -596,9 +745,9 @@ impl Lowerer<'_> {
                 } else if arg.ty != param.ty {
                     format!(
                         "{subject}, so it needs a variable that holds {}, but {} holds {}.",
-                        a_type(&param.ty),
+                        a_type(&param.ty, &self.symbols),
                         self.name_of(sym),
-                        a_type(&arg.ty)
+                        a_type(&arg.ty, &self.symbols)
                     )
                 } else {
                     return;
@@ -616,18 +765,36 @@ impl Lowerer<'_> {
 
     /// Parses and lowers an expression slot.
     fn slot(&mut self, block: &BlockId, input: &str, slot: &ExprInput) -> Expr {
+        self.slot_in(block, input, slot, None)
+    }
+
+    /// [`Self::slot`] with the type its place expects, which a brace list
+    /// in it reads (as *list of* reads its place; slots.md §3).
+    pub(super) fn slot_in(
+        &mut self,
+        block: &BlockId,
+        input: &str,
+        slot: &ExprInput,
+        place: Option<&Type>,
+    ) -> Expr {
         let ctx = Slot {
             block,
             input,
             tokens: &slot.expr,
         };
-        match parser::parse(&slot.expr, slot.draft) {
-            Ok(tree) => self.syntax(&tree, &ctx),
+        let expr = match parser::parse(&slot.expr, slot.draft) {
+            Ok(tree) => self.syntax_in(&tree, &ctx, place),
             Err(error) => {
                 self.report_parse_error(&error, &ctx);
                 error_expr(self.slot_origin(&ctx, 0, ctx.tokens.len()))
             }
-        }
+        };
+        // For the editor (slots.md §3): the type of each slot lowered.
+        self.slot_types
+            .entry(block.clone())
+            .or_default()
+            .insert(input.to_owned(), expr.ty.clone());
+        expr
     }
 
     fn slot_origin(&self, ctx: &Slot<'_>, start: usize, end: usize) -> Origin {
@@ -641,6 +808,13 @@ impl Lowerer<'_> {
     }
 
     fn syntax(&mut self, tree: &Syntax<'_>, ctx: &Slot<'_>) -> Expr {
+        self.syntax_in(tree, ctx, None)
+    }
+
+    /// [`Self::syntax`] where the value's place expects `place`, which only
+    /// a brace list reads.
+    #[allow(clippy::too_many_lines, reason = "one arm per form of the grammar")]
+    fn syntax_in(&mut self, tree: &Syntax<'_>, ctx: &Slot<'_>, place: Option<&Type>) -> Expr {
         let origin = self.slot_origin(ctx, tree.start, tree.end);
         match &tree.kind {
             SyntaxKind::Number(text) => {
@@ -667,8 +841,17 @@ impl Lowerer<'_> {
             SyntaxKind::Call { callee, args } => {
                 let location = self.slot_origin(ctx, tree.start, tree.start + 1).location();
                 let sig = self.resolve_function(callee, &location);
-                let args = args.iter().map(|arg| self.syntax(arg, ctx)).collect();
-                self.finish_call(callee, sig, args, origin, false)
+                // Each argument's place is its parameter's type.
+                let params: Vec<Type> = sig
+                    .as_ref()
+                    .map(|sig| sig.params.iter().map(|param| param.ty.clone()).collect())
+                    .unwrap_or_default();
+                let args = args
+                    .iter()
+                    .enumerate()
+                    .map(|(index, arg)| self.syntax_in(arg, ctx, params.get(index)))
+                    .collect();
+                self.finish_call(callee, sig, args, origin, false, None)
             }
             SyntaxKind::Unary { op, operand } => {
                 if let (UnaryOp::Neg, SyntaxKind::Number(text)) = (op, &operand.kind)
@@ -694,97 +877,71 @@ impl Lowerer<'_> {
                 let else_value = self.syntax(else_value, ctx);
                 self.conditional(cond, then_value, else_value, origin)
             }
-        }
-    }
-
-    /// Describes a token for a message.
-    fn describe(&self, token: Option<&Token>) -> String {
-        match token {
-            Some(Token::Num(text) | Token::Op(text) | Token::Kw(text) | Token::Text(text)) => {
-                format!("`{}`", shown(text))
+            SyntaxKind::Lib { name, function, args } => {
+                let at = self.slot_origin(ctx, tree.start, tree.start + 1).location();
+                let args = args.iter().map(|arg| self.syntax(arg, ctx)).collect();
+                self.slot_library_call(name, *function, args, at, origin)
             }
-            Some(Token::Str(text)) => format!("the text \"{}\"", shown(text)),
-            Some(Token::Chr(text)) => format!("the character '{}'", shown(text)),
-            Some(Token::Ref(sym)) => self.name_of(sym),
-            None => String::from("the end"),
+            SyntaxKind::Cast { ty, value } => {
+                let at = self.slot_origin(ctx, tree.start + 2, tree.start + 3).location();
+                let value = self.syntax(value, ctx);
+                self.slot_cast(ty, value, at, origin)
+            }
+            SyntaxKind::List { items } => {
+                // Each item's place is the list's element type.
+                let item = match place {
+                    Some(Type::Lib(app))
+                        if matches!(app.ty(), LibType::Vector | LibType::Deque | LibType::Set) =>
+                    {
+                        app.args().first().cloned()
+                    }
+                    _ => None,
+                };
+                let items = items
+                    .iter()
+                    .map(|entry| self.syntax_in(entry, ctx, item.as_ref()))
+                    .collect();
+                self.slot_list(items, item.as_ref(), place, origin)
+            }
+            SyntaxKind::Index { object, index } => {
+                let object = self.syntax(object, ctx);
+                let index = self.syntax(index, ctx);
+                self.slot_item(object, index, false, origin)
+            }
+            SyntaxKind::Member { object, field } => {
+                let at = self.slot_origin(ctx, tree.end - 1, tree.end).location();
+                let object = self.syntax(object, ctx);
+                self.slot_field(object, field, at, origin)
+            }
+            SyntaxKind::Method { object, name, args } => {
+                let name_at = object.end + 1;
+                let at = self.slot_origin(ctx, name_at, name_at + 1).location();
+                let object = self.syntax(object, ctx);
+                let args = args.iter().map(|arg| self.syntax(arg, ctx)).collect();
+                self.slot_method(object, name, args, at, origin)
+            }
         }
     }
 
     fn report_parse_error(&mut self, error: &ParseError, ctx: &Slot<'_>) {
-        use ParseErrorKind as K;
-        let token = self.describe(ctx.tokens.get(error.start));
-        let (code, message) = match error.kind {
-            K::TooManyTokens => (
-                codes::SLOT_TOO_LONG,
-                format!(
-                    "This expression is too long ({} parts; the limit is {}). Split it up using variables.",
-                    ctx.tokens.len(),
-                    b2c_model::limits::MAX_EXPR_TOKENS
-                ),
-            ),
-            K::TooDeep => (
-                codes::SLOT_TOO_DEEP,
-                format!(
-                    "This expression is too complex: it has more than {} levels of operators, brackets or \
-                     calls inside each other (in a chain such as a + b + c, each operator counts as a level). \
-                     Split it up using variables.",
-                    b2c_model::limits::MAX_EXPR_DEPTH
-                ),
-            ),
-            K::Draft => (
-                codes::SLOT_DRAFT,
-                String::from("This expression isn't finished yet. Complete it, or remove it."),
-            ),
-            K::TextToken => (
-                codes::SLOT_DRAFT,
-                format!(
-                    "{token} isn't understood here. Use a variable or function that exists, put text in quotes, \
-                     or finish typing the expression."
-                ),
-            ),
-            K::Incomplete => (
-                codes::SLOT_SYNTAX,
-                format!("This expression is incomplete: something is missing after {token}."),
-            ),
-            K::ExpectedValue => (codes::SLOT_SYNTAX, format!("A value is missing before {token}.")),
-            K::MissingOperator => (
-                codes::SLOT_SYNTAX,
-                format!("{token} can't follow the value before it. Is an operator such as + or == missing?"),
-            ),
-            K::UnclosedParen => (
-                codes::SLOT_SYNTAX,
-                String::from("This `(` is never closed. Add a matching `)`."),
-            ),
-            K::UnmatchedClose => (codes::SLOT_SYNTAX, String::from("This `)` has no matching `(`.")),
-            K::MissingColon => (
-                codes::SLOT_SYNTAX,
-                String::from(
-                    "This `?` needs a matching `:`, as in: condition ? value if true : value if false.",
-                ),
-            ),
-            K::StrayColon => (codes::SLOT_SYNTAX, String::from("This `:` has no matching `?`.")),
-            K::StrayComma => (
-                codes::SLOT_SYNTAX,
-                String::from("A `,` can only separate the values given to a function, as in f(a, b)."),
-            ),
-            K::NotCallable => (
-                codes::SLOT_SYNTAX,
-                String::from(
-                    "Only functions can be called with ( ). Is an operator missing before this `(`?",
-                ),
-            ),
-            K::UnsupportedOp => (
-                codes::SLOT_SYNTAX,
-                unsupported_op_message(ctx.tokens.get(error.start)),
-            ),
-            K::UnsupportedKeyword => (
-                codes::SLOT_SYNTAX,
-                format!(
-                    "{token} can't be used in an expression; the only keywords allowed are `true` and `false`."
-                ),
-            ),
-        };
+        let (code, message) = slot_messages::parse_error_message(error, ctx.tokens, &|sym| self.name_of(sym));
         let location = self.slot_origin(ctx, error.start, error.end).location();
+        // A name typed in the slot that no local declares (06 §6.14.11):
+        // once the lookup model is known, `B2C-E0216` if several
+        // definitions share it (`lookup.rs`).
+        if error.kind == ParseErrorKind::TextToken
+            && let Some(Token::Text(name)) = ctx.tokens.get(error.start)
+            && !self.scopes.has_local(name)
+            && !self.pending.iter().any(|pending| pending.name == *name)
+        {
+            self.typed_names.push(lookup::TypedName {
+                location: location.clone(),
+                block: ctx.block.clone(),
+                name: name.clone(),
+                module: self.module_index,
+                namespace: self.item_namespace.clone(),
+            });
+        }
         self.diags.error(code, location, message);
     }
 
@@ -795,6 +952,25 @@ impl Lowerer<'_> {
         let location = origin.location();
         let ty = match (op, &operand.ty) {
             (_, Type::Error) => Type::Error,
+            (UnaryOp::BitNot, ty) => self.bitwise_operand(ty, "~", location).unwrap_or(Type::Error),
+            (_, other) if *other != Type::String && is_number_or_bool(other, &self.symbols) != Some(true) => {
+                // A list, a stream, a struct, …: C++ has no such operator.
+                // A user type the facts do not know is left alone.
+                if is_number_or_bool(other, &self.symbols) == Some(false) {
+                    let message = match op {
+                        UnaryOp::Not => format!(
+                            "'not' needs a true/false value, but this is {}.",
+                            a_type(other, &self.symbols)
+                        ),
+                        UnaryOp::Neg | UnaryOp::Plus | UnaryOp::BitNot => format!(
+                            "The + and - signs only work with numbers, but this is {}.",
+                            a_type(other, &self.symbols)
+                        ),
+                    };
+                    self.diags.error(codes::BAD_OPERANDS, location, message);
+                }
+                Type::Error
+            }
             (UnaryOp::Neg | UnaryOp::Plus, Type::String) => {
                 self.diags.error(
                     codes::BAD_OPERANDS,
@@ -825,7 +1001,7 @@ impl Lowerer<'_> {
                 let message = format!(
                     "'not' needs a true/false value, but this is {}: 0 counts as false and anything else as \
                      true. Use a comparison such as 'x = 0' to make this clear.",
-                    a_type(&operand.ty)
+                    a_type(&operand.ty, &self.symbols)
                 );
                 self.diags.warning(codes::BOOL_NUMBER, location, message);
                 Type::Bool
@@ -862,12 +1038,57 @@ impl Lowerer<'_> {
             return Type::Error;
         }
         let location = origin.location();
+        if op_class(op) == OpClass::Bitwise {
+            let symbol = op_symbol(op);
+            let left = self.bitwise_operand(l, symbol, location.clone());
+            let right = self.bitwise_operand(r, symbol, location);
+            return match (left, right) {
+                (Some(_), Some(_)) => Type::Int,
+                _ => Type::Error,
+            };
+        }
         let text = *l == Type::String || *r == Type::String;
+        let numbers = (
+            is_number_or_bool(l, &self.symbols),
+            is_number_or_bool(r, &self.symbols),
+        );
+        if !text && matches!(op_class(op), OpClass::Arithmetic | OpClass::Remainder) {
+            // Arithmetic needs numbers (or `bool`s) by name (types.md §1.6).
+            match numbers {
+                (Some(true), Some(true)) => {}
+                (Some(false), _) | (_, Some(false)) => {
+                    let other = if numbers.0 == Some(false) { l } else { r };
+                    let message = if op_class(op) == OpClass::Remainder {
+                        format!(
+                            "'mod' only works with whole numbers, not {}.",
+                            a_type(other, &self.symbols)
+                        )
+                    } else {
+                        format!(
+                            "Can't {} {}: {} only works with numbers.",
+                            op_verb(op),
+                            a_type(other, &self.symbols),
+                            op_symbol(op)
+                        )
+                    };
+                    self.diags.error(codes::BAD_OPERANDS, location, message);
+                    return Type::Error;
+                }
+                // A user type the facts do not know: nothing is certain.
+                _ => return Type::Error,
+            }
+        }
         match op_class(op) {
+            // Text and text, or text and a character, join (L16).
+            OpClass::Arithmetic if op == BinaryOp::Add && joins_text(l, r) => Type::String,
             OpClass::Arithmetic if text => {
                 if op == BinaryOp::Add {
-                    let message = "Text can't be added with +. Use the 'join' block to put text and other values \
-                                   together.";
+                    let other = if *l == Type::String { r } else { l };
+                    let message = format!(
+                        "Text can't be added to {} with +: + joins text only with text or a character. Use the \
+                         'join' block to put text and other values together.",
+                        a_type(other, &self.symbols)
+                    );
                     self.diags.error(codes::TEXT_PLUS, location, message);
                 } else {
                     let message = format!(
@@ -906,9 +1127,41 @@ impl Lowerer<'_> {
                 self.warn_bool_arithmetic(l, r, &location);
                 Type::Int
             }
-            OpClass::Ordering | OpClass::Equality => self.comparison_type(op, l, r, location),
+            OpClass::Ordering | OpClass::Equality => self.comparison_type(op, l, r, numbers, location),
             OpClass::Logical => self.logical_type(lhs, rhs),
+            OpClass::Bitwise => Type::Error,
         }
+    }
+
+    /// An operand of a bitwise operator or shift (`symbol`): a whole number,
+    /// `int` or `char` (which C++ promotes to `int`), giving `int`; anything
+    /// else is `B2C-E0302` (a `bool` too: C++ would take it as 1 or 0, which
+    /// is never what `&&` or `||` would mean). `None` when it does not fit,
+    /// also silently for a user type the facts do not know.
+    fn bitwise_operand(&mut self, ty: &Type, symbol: &str, location: Location) -> Option<Type> {
+        let what = match ty {
+            Type::Int | Type::Char => return Some(Type::Int),
+            Type::Error => return None,
+            Type::Bool => {
+                let message = format!(
+                    "{} works on the bits of whole numbers, not on true/false values. Use && or || to combine \
+                     conditions, and ! to turn one around.",
+                    quoted(symbol)
+                );
+                self.diags.error(codes::BAD_OPERANDS, location, message);
+                return None;
+            }
+            Type::Double => String::from("a decimal number. Use 'convert' to make it a whole number first"),
+            Type::String => String::from("text"),
+            _ if is_number_or_bool(ty, &self.symbols).is_none() => return None,
+            other => a_type(other, &self.symbols),
+        };
+        let message = format!(
+            "{} only works with whole numbers, but this is {what}.",
+            quoted(symbol)
+        );
+        self.diags.error(codes::BAD_OPERANDS, location, message);
+        None
     }
 
     fn warn_bool_arithmetic(&mut self, l: &Type, r: &Type, location: &Location) {
@@ -921,14 +1174,51 @@ impl Lowerer<'_> {
         }
     }
 
-    fn comparison_type(&mut self, op: BinaryOp, l: &Type, r: &Type, location: Location) -> Type {
-        match (l, r) {
-            (Type::String, Type::String) => Type::Bool,
-            (Type::String, other) | (other, Type::String) => {
-                let message = format!("Can't compare text with {}.", a_type(other));
-                self.diags.error(codes::BAD_OPERANDS, location, message);
-                Type::Error
+    /// Comparisons (types.md §1.6), in this order: numbers and `bool`s as in
+    /// M2; text with text; text with anything else is `B2C-E0302`; any
+    /// other pair must be one type that is `comparable`, else `B2C-E0302`.
+    fn comparison_type(
+        &mut self,
+        op: BinaryOp,
+        l: &Type,
+        r: &Type,
+        numbers: (Option<bool>, Option<bool>),
+        location: Location,
+    ) -> Type {
+        if numbers != (Some(true), Some(true)) {
+            match (l, r) {
+                (Type::String, Type::String) => return Type::Bool,
+                (Type::String, other) | (other, Type::String) => {
+                    let message = format!("Can't compare text with {}.", a_type(other, &self.symbols));
+                    self.diags.error(codes::BAD_OPERANDS, location, message);
+                    return Type::Error;
+                }
+                _ => {}
             }
+            let comparable = l.is_in(TypeClass::Comparable, &self.symbols);
+            if l == r && comparable != Some(false) {
+                return Type::Bool;
+            }
+            if numbers.0.is_none() || numbers.1.is_none() {
+                // A user type the facts do not know: nothing is certain.
+                return Type::Error;
+            }
+            let message = if l == r {
+                format!(
+                    "Values of this type can't be compared: {} isn't comparable.",
+                    self.type_name(l)
+                )
+            } else {
+                format!(
+                    "Can't compare {} with {}.",
+                    a_type(l, &self.symbols),
+                    a_type(r, &self.symbols)
+                )
+            };
+            self.diags.error(codes::BAD_OPERANDS, location, message);
+            return Type::Error;
+        }
+        match (l, r) {
             (Type::Bool, Type::Bool) if op_class(op) == OpClass::Equality => Type::Bool,
             (Type::Bool, _) | (_, Type::Bool) => {
                 let message = if op_class(op) == OpClass::Equality {
@@ -969,11 +1259,22 @@ impl Lowerer<'_> {
                     let message = format!(
                         "'and' and 'or' need true/false values, but this is {}: 0 counts as false and anything \
                          else as true. Use a comparison such as 'x ≠ 0' to make this clear.",
-                        a_type(&side.ty)
+                        a_type(&side.ty, &self.symbols)
                     );
                     self.diags.warning(codes::BOOL_NUMBER, location, message);
                 }
-                _ => {}
+                Type::Bool | Type::Error => {}
+                Type::Void | Type::Lib(_) | Type::Named(_) => {
+                    // A list, a stream, a struct, …: not a condition.
+                    if is_number_or_bool(&side.ty, &self.symbols) == Some(false) {
+                        let message = format!(
+                            "'and' and 'or' need true/false values, but this is {}.",
+                            a_type(&side.ty, &self.symbols)
+                        );
+                        self.diags.error(codes::BAD_OPERANDS, location, message);
+                    }
+                    ok = false;
+                }
             }
         }
         if ok { Type::Bool } else { Type::Error }
@@ -995,8 +1296,8 @@ impl Lowerer<'_> {
         } else {
             let message = format!(
                 "Both choices must be the same kind of value, but one is {} and the other is {}.",
-                a_type(&then_value.ty),
-                a_type(&else_value.ty)
+                a_type(&then_value.ty, &self.symbols),
+                a_type(&else_value.ty, &self.symbols)
             );
             self.diags.error(codes::BRANCH_TYPES, origin.location(), message);
             Type::Error
@@ -1010,32 +1311,20 @@ impl Lowerer<'_> {
     }
 }
 
-/// A specific message for an operator that slots do not accept.
-fn unsupported_op_message(token: Option<&Token>) -> String {
-    let op = match token {
-        Some(Token::Op(op)) => op.as_str(),
-        _ => "",
-    };
-    let shown_op = format!("`{}`", shown(op));
-    match op {
-        "=" => String::from(
-            "`=` changes a variable, which an expression can't do. Use a 'set' block to change a variable, or \
-             `==` to compare.",
-        ),
-        "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=" | "++" | "--" => format!(
-            "{shown_op} changes a variable, which an expression can't do. Use a 'change' block instead."
-        ),
-        "<<" | ">>" | "&" | "|" | "^" | "~" => {
-            format!("The bit operator {shown_op} can't be used in expressions yet.")
-        }
-        ";" | "{" | "}" => {
-            format!("{shown_op} can't be used in an expression: an expression is a single value.")
-        }
-        "[" | "]" | "." | "->" | "::" => format!("{shown_op} can't be used in expressions yet."),
-        _ => format!("{shown_op} isn't an operator that can be used here."),
+/// Whether a type is in `number` or `bool` (types.md §1.3), what arithmetic
+/// and M2's comparisons take: `None` for a user type the facts do not know.
+pub(super) fn is_number_or_bool(ty: &Type, facts: &dyn b2c_ir::types::TypeFacts) -> Option<bool> {
+    match (
+        ty.is_in(TypeClass::Number, facts),
+        ty.is_in(TypeClass::Bool, facts),
+    ) {
+        (Some(true), _) | (_, Some(true)) => Some(true),
+        (Some(false), Some(false)) => Some(false),
+        _ => None,
     }
 }
 
+/// A specific message for an operator that slots do not accept.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1053,17 +1342,30 @@ mod tests {
         ] {
             assert!(!input_label(name).contains('`'), "{name}");
         }
+        assert_eq!(input_label("SEPARATOR"), "the separator");
+        assert_eq!(input_label("FIELD1"), "the value of field 2");
     }
 
+    /// Every value input of the catalog has a friendly label: a message
+    /// never names an input by its internal name ("a value for `TEXT`").
     #[test]
-    fn unsupported_operators() {
-        let msg = |op: &str| unsupported_op_message(Some(&Token::Op(op.to_owned())));
-        assert!(msg("=").contains("'set' block"));
-        assert!(msg("++").contains("'change' block"));
-        assert!(msg("<<").contains("bit operator"));
-        assert!(msg(";").contains("single value"));
-        assert!(msg(".").contains("yet"));
-        assert!(msg("@").contains("isn't an operator"));
-        assert!(unsupported_op_message(None).contains("isn't an operator"));
+    fn every_catalog_input_has_a_label() {
+        for block in b2c_catalog::core_catalog().blocks.values() {
+            for input in &block.input {
+                let names = if input.repeat.is_some() {
+                    vec![format!("{}0", input.name), format!("{}1", input.name)]
+                } else {
+                    vec![input.name.clone()]
+                };
+                for name in names {
+                    let label = input_label(&name);
+                    assert!(
+                        !label.contains('`') && !label.starts_with("a value for"),
+                        "{}: {name} reads {label:?}",
+                        block.id
+                    );
+                }
+            }
+        }
     }
 }

@@ -4,7 +4,15 @@
 //! symbol declared inside the blocks a new symbol ID, rewriting the
 //! references to those symbols, or the document would fail to load with
 //! `B2C-E0114`/`B2C-E0115`. References to symbols declared outside the
-//! blocks are left alone; the paste binds them again by name.
+//! blocks are left alone; the paste binds them again by name. A paste keeps
+//! a declared symbol's ID when the document does not use it
+//! ([`remap_ids_keeping_free`]), so cut then paste keeps callers bound.
+//!
+//! A reference is a field reference (`{"ref": id}`, also a user type in a
+//! type field), an expression token, or a reference inside a type term: in
+//! a template in a type field, or in the `type` of a row of `extra`
+//! (`params`, `fields`) (types.md §2.4). Rows of `params`, `fields` and
+//! `values` declare symbols (w2.md §2.1).
 //!
 //! The pure crates use no randomness, so the randomness comes from outside:
 //! [`SeededIds`] derives IDs from a 256-bit seed that the caller takes from
@@ -22,7 +30,8 @@ use b2c_ir::{BlockId, IdError, SymbolId};
 use sha2::{Digest, Sha256};
 
 use crate::document::{Block, Document, FieldValue, Input, Token};
-use crate::walk;
+use crate::terms::DECLARING_ROW_KEYS;
+use crate::{terms, walk};
 
 /// How many candidates [`remap_ids`] asks for before it gives up on one ID.
 pub const MAX_ID_ATTEMPTS: usize = 64;
@@ -164,8 +173,9 @@ pub enum RemapError {
 
 /// Gives every block in `blocks` (at any depth, in stacks too) a fresh block
 /// ID, and every symbol declared inside them a fresh symbol ID, and points
-/// the references to those symbols (field references, expression tokens) at
-/// the new IDs. References to symbols declared elsewhere are not changed.
+/// the references to those symbols (field references, expression tokens,
+/// references in type terms) at the new IDs. References to symbols declared
+/// elsewhere are not changed.
 ///
 /// A fresh ID is one that is not in `taken` and was not given earlier in
 /// the same call; [`used_ids`] gives the `taken` set of a document. Symbols
@@ -179,6 +189,34 @@ pub fn remap_ids(
     blocks: &mut [Block],
     taken: &BTreeSet<String>,
     ids: &mut dyn IdSource,
+) -> Result<BTreeMap<SymbolId, SymbolId>, RemapError> {
+    remap(blocks, taken, ids, false)
+}
+
+/// [`remap_ids`], except that a declared symbol whose ID is not in `taken`
+/// keeps it (it maps to itself); the others get fresh IDs. A paste uses
+/// this so that a cut declaration pasted where no symbol has its ID any
+/// more keeps it, and the references the document still holds to it bind
+/// to it again (w3-modules.md §6 W3M-D12 (b)). Every block still gets a
+/// fresh block ID.
+///
+/// # Errors
+/// See [`RemapError`].
+pub fn remap_ids_keeping_free(
+    blocks: &mut [Block],
+    taken: &BTreeSet<String>,
+    ids: &mut dyn IdSource,
+) -> Result<BTreeMap<SymbolId, SymbolId>, RemapError> {
+    remap(blocks, taken, ids, true)
+}
+
+/// [`remap_ids`], keeping the free symbol IDs when `keep_free` is set
+/// ([`remap_ids_keeping_free`]).
+fn remap(
+    blocks: &mut [Block],
+    taken: &BTreeSet<String>,
+    ids: &mut dyn IdSource,
+    keep_free: bool,
 ) -> Result<BTreeMap<SymbolId, SymbolId>, RemapError> {
     let mut fresh = Fresh {
         taken,
@@ -194,7 +232,13 @@ pub fn remap_ids(
         if symbols.contains_key(&old) {
             return Err(RemapError::DuplicateSymbol(old));
         }
-        let new = SymbolId::new(&fresh.next(IdKind::Symbol)?)?;
+        // A kept ID is recorded as given, so no fresh ID repeats it.
+        let new = if keep_free && !taken.contains(old.as_str()) && fresh.given.insert(old.as_str().to_owned())
+        {
+            old.clone()
+        } else {
+            SymbolId::new(&fresh.next(IdKind::Symbol)?)?
+        };
         symbols.insert(old, new);
     }
     let mut result = Ok(());
@@ -214,10 +258,11 @@ pub fn remap_ids(
     result.map(|()| symbols)
 }
 
-/// Points every reference to a symbol in `map` (field references and
-/// expression tokens, at any depth) at the symbol's new ID. Declarations
-/// are not changed. A paste uses this to bind references to symbols
-/// declared outside the pasted blocks to the target's symbols.
+/// Points every reference to a symbol in `map` (field references,
+/// expression tokens and references in type terms, at any depth) at the
+/// symbol's new ID. Declarations are not changed. A paste uses this to bind
+/// references to symbols declared outside the pasted blocks to the target's
+/// symbols.
 pub fn rewrite_refs(blocks: &mut [Block], map: &BTreeMap<SymbolId, SymbolId>) {
     if map.is_empty() {
         return;
@@ -225,9 +270,9 @@ pub fn rewrite_refs(blocks: &mut [Block], map: &BTreeMap<SymbolId, SymbolId>) {
     walk::blocks_mut(blocks, |block| rename_symbols(block, map, false));
 }
 
-/// The symbols that `blocks` refer to (in field references or expression
-/// tokens) but do not declare: what a clipboard payload's `refs` describes
-/// (spec §5.12).
+/// The symbols that `blocks` refer to (in field references, expression
+/// tokens or type terms) but do not declare: what a clipboard payload's
+/// `refs` describes (spec §5.12).
 pub fn outside_refs(blocks: &[Block]) -> BTreeSet<SymbolId> {
     let mut declared = BTreeSet::new();
     let mut referenced = BTreeSet::new();
@@ -238,6 +283,7 @@ pub fn outside_refs(blocks: &[Block]) -> BTreeSet<SymbolId> {
                 referenced.insert(reference.target.clone());
             }
         }
+        referenced.extend(terms::refs(block));
         for input in block.inputs.values() {
             if let Input::Expr(expr) = input {
                 for token in &expr.expr {
@@ -294,26 +340,27 @@ impl Fresh<'_> {
 
 /// The symbols a block declares, as the loader counts them: symbol
 /// declaration fields, and the `sym` of each row of `extra.params`
-/// (function parameters).
+/// (function parameters), `extra.fields` (struct fields) and `extra.values`
+/// (enum values).
 fn declarations(block: &Block) -> impl Iterator<Item = SymbolId> + '_ {
     let fields = block.fields.values().filter_map(|value| match value {
         FieldValue::Decl(decl) => Some(decl.sym.clone()),
         _ => None,
     });
-    let params = block
-        .extra
-        .get("params")
-        .and_then(serde_json::Value::as_array)
-        .into_iter()
+    let rows = DECLARING_ROW_KEYS
+        .iter()
+        .filter_map(|key| block.extra.get(*key)?.as_array())
         .flatten()
         .filter_map(|row| row.get("sym")?.as_str())
         .filter_map(|sym| SymbolId::new(sym).ok());
-    fields.chain(params)
+    fields.chain(rows)
 }
 
 /// Renames the symbols in `map` in one block (not its children): its
-/// references, and its declarations too when `declarations` is set.
+/// references (also those in type terms), and its declarations too when
+/// `declarations` is set.
 fn rename_symbols(block: &mut Block, map: &BTreeMap<SymbolId, SymbolId>, declarations: bool) {
+    terms::rename(block, map);
     for value in block.fields.values_mut() {
         match value {
             FieldValue::Ref(reference) => {
@@ -340,7 +387,16 @@ fn rename_symbols(block: &mut Block, map: &BTreeMap<SymbolId, SymbolId>, declara
             }
         }
     }
-    if declarations && let Some(serde_json::Value::Array(rows)) = block.extra.get_mut("params") {
+    if !declarations {
+        return;
+    }
+    for (key, rows) in &mut block.extra {
+        let serde_json::Value::Array(rows) = rows else {
+            continue;
+        };
+        if !DECLARING_ROW_KEYS.contains(&key.as_str()) {
+            continue;
+        }
         for row in rows {
             if let Some(serde_json::Value::String(text)) = row.get_mut("sym")
                 && let Ok(sym) = SymbolId::new(text)

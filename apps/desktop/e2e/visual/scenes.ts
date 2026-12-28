@@ -5,11 +5,14 @@
  * takes them, in this order, in one launch of the app per theme.
  *
  * Every scene is taken in a window of {@link CHROME_WINDOW}, the smallest the app allows, in the
- * light theme on both systems and, on Linux, in the dark theme too (`GTK_THEME=Adwaita:dark`,
- * which WebKitGTK reports as `prefers-color-scheme: dark`); WebView2 follows Windows' own setting,
- * which a runner cannot change for one app, so the dark scenes there wait for the Appearance
- * setting (M3).
+ * light and the dark theme on both systems ({@link themeLaunch}): on Linux through GTK's theme
+ * (`GTK_THEME=Adwaita:dark`, which WebKitGTK reports as `prefers-color-scheme: dark`); on Windows,
+ * where WebView2 follows Windows' own setting, which a runner cannot change for one app, the dark
+ * scenes are taken with the Appearance setting (`appearance.theme` in the profile's settings.json,
+ * docs/plans/m3-contracts/w4-appearance-expert.md §7).
  */
+import type { Theme as AppearanceTheme } from '@blocks2cpp/ipc-types';
+
 import { type BenchOs } from '../bench/results';
 import { shotName } from './baselines';
 
@@ -19,10 +22,8 @@ export type Theme = 'light' | 'dark';
 /** The window of the chrome scenes, in CSS pixels: the app's smallest (tauri.conf.json). */
 export const CHROME_WINDOW = { width: 800, height: 560 } as const;
 
-/** The themes each system's scenes are taken in. */
-export function themesOf(os: BenchOs): readonly Theme[] {
-  return os === 'linux' ? ['light', 'dark'] : ['light'];
-}
+/** The themes the scenes are taken in, in order: light, then dark, on both systems. */
+export const THEMES: readonly Theme[] = ['light', 'dark'];
 
 /**
  * `GTK_THEME` for each theme (Linux only): WebKitGTK reports a theme ending in `:dark` as
@@ -33,6 +34,52 @@ export const GTK_THEMES: Readonly<Record<Theme, string>> = {
   light: 'Adwaita',
   dark: 'Adwaita:dark',
 };
+
+/**
+ * The settings.json the Windows dark launch starts with (05 §5.9): the Appearance setting *Dark*,
+ * every other setting at its default. The store reads a file with only some sections, and the app
+ * then draws the window dark whatever Windows' own setting is.
+ */
+export const DARK_SETTINGS: {
+  readonly format: 'blocks2cpp/settings';
+  readonly formatVersion: 1;
+  readonly appearance: { readonly theme: AppearanceTheme };
+} = {
+  format: 'blocks2cpp/settings',
+  formatVersion: 1,
+  appearance: { theme: 'dark' },
+};
+
+/** How a launch gets its theme. */
+export interface ThemeLaunch {
+  /** What the app's environment gains (Linux: `GTK_THEME`). */
+  readonly env: Readonly<Record<string, string>>;
+  /** The settings.json written into the profile before the launch, or `null` for none. */
+  readonly settings: typeof DARK_SETTINGS | null;
+  /** How the theme is chosen, for the message when the page shows another one. */
+  readonly how: string;
+}
+
+/**
+ * How the launch of `theme`'s scenes on `os` gets its theme. Linux: through GTK's theme, for both
+ * themes (the light one too, so a dark GTK theme of the desktop does not carry over). Windows:
+ * light as Windows is set (the runners' light; no settings.json, so the light baselines stay as
+ * they were made), dark through the Appearance setting ({@link DARK_SETTINGS}). Each scene still
+ * checks the page's theme, so a runner set to dark fails the light scenes instead of making wrong
+ * candidates.
+ */
+export function themeLaunch(os: BenchOs, theme: Theme): ThemeLaunch {
+  if (os === 'linux') {
+    return {
+      env: { GTK_THEME: GTK_THEMES[theme] },
+      settings: null,
+      how: `GTK_THEME=${GTK_THEMES[theme]}`,
+    };
+  }
+  return theme === 'dark'
+    ? { env: {}, settings: DARK_SETTINGS, how: 'the Appearance setting Dark in settings.json' }
+    : { env: {}, settings: null, how: 'Windows’ own setting' };
+}
 
 /** Something on screen that is masked, and why. */
 export interface Mask {
@@ -92,7 +139,11 @@ export interface ToolboxCategory {
   readonly name: string;
 }
 
-/** The toolbox categories, in toolbox order; scenes.test.ts checks them against the catalog. */
+/**
+ * The toolbox categories the editor shows, in toolbox order; scenes.test.ts checks them against the
+ * catalog. A W2 category joins once its package gives it blocks (docs/plans/m3-contracts/w2.md
+ * §2.1); its new scene passes with a warning until its baselines are committed (README.md).
+ */
 export const TOOLBOX_CATEGORIES: readonly ToolboxCategory[] = [
   { id: 'program', name: 'Program' },
   { id: 'variables', name: 'Variables' },
@@ -103,6 +154,10 @@ export const TOOLBOX_CATEGORIES: readonly ToolboxCategory[] = [
   { id: 'loops', name: 'Loops' },
   { id: 'io', name: 'Input / Output' },
   { id: 'functions', name: 'Functions' },
+  { id: 'collections', name: 'Collections' },
+  { id: 'types', name: 'Types' },
+  { id: 'files', name: 'Files' },
+  { id: 'errors', name: 'Errors' },
 ];
 
 /** The toolbar's area: its whole bar, the Debug/Release drop-down in it. */
@@ -160,6 +215,28 @@ export function consoleScrollProblem(view: ConsoleView, lines: number): string |
   return null;
 }
 
+/** The module strip's area: the strip above the canvas (src/editor/modules/ModuleSwitcher.tsx). */
+const MODULE_STRIP = ['[data-testid="module-strip"]'];
+
+/**
+ * The modules of the strip scenes, in the order the strip shows them: the template's `main`, then
+ * the ones added with ⊕ *Add module*, each shown as it is added. The one-module strip is in every
+ * whole-window scene.
+ */
+export const STRIP_MODULES: readonly string[] = ['main', 'utils', 'shapes', 'scores', 'menu'];
+
+/** A scene of the module strip: how many modules of {@link STRIP_MODULES} it holds. */
+export interface StripScene {
+  readonly id: string;
+  readonly modules: number;
+}
+
+/** The module strip's scenes (docs/plans/m3-contracts/w3-modules.md §5.3 item 5), in order. */
+export const STRIP_SCENES: readonly StripScene[] = [
+  { id: 'modules-two', modules: 2 },
+  { id: 'modules-five', modules: 5 },
+];
+
 /** The scene of a toolbox category. */
 export function toolboxSceneId(category: ToolboxCategory): string {
   return `toolbox-${category.id}`;
@@ -211,6 +288,12 @@ export const CHROME_SCENES: readonly ChromeScene[] = [
     area: BOTTOM_DOCK,
     masks: [ELAPSED_MASK],
   },
+  ...STRIP_SCENES.map((strip): ChromeScene => ({
+    id: strip.id,
+    shows: `the module strip with ${String(strip.modules)} modules (${STRIP_MODULES.slice(0, strip.modules).join(', ')}), the last one added shown`,
+    area: MODULE_STRIP,
+    masks: [],
+  })),
 ];
 
 /** The scene `id`. @throws Error when there is none. */
@@ -234,7 +317,7 @@ export function chromeShotName(scene: ChromeScene, theme: Theme): string {
 
 /** Every screenshot name this system takes, in order (the summary lists each). */
 export function chromeShotNames(os: BenchOs): string[] {
-  return themesOf(os).flatMap((theme) =>
+  return THEMES.flatMap((theme) =>
     CHROME_SCENES.filter((scene) => sceneRunsOn(scene, os)).map((scene) =>
       chromeShotName(scene, theme),
     ),

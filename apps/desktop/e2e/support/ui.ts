@@ -249,11 +249,16 @@ export async function chooseOption(
   await option.click();
 }
 
-/** Clicks a text field, replaces its text with `text` by typing, and confirms with Enter. */
+/**
+ * Clicks a text field, replaces its text with `text` by typing, and confirms with Enter. With
+ * `asOpened`, types over what the editor selects when it opens (a text slot selects the words
+ * inside its quotes), as a person who clicks and types does, instead of selecting everything.
+ */
 export async function typeIntoField(
   driver: WebDriver,
   field: WebElement,
   text: string,
+  options: { readonly asOpened?: boolean } = {},
 ): Promise<void> {
   await clickMiddle(driver, field);
   await waitFor(
@@ -263,15 +268,19 @@ export async function typeIntoField(
     },
     { timeout: 10_000, message: 'the field editor' },
   );
-  // Blockly selects the field's text when the editor opens; select all again to be sure.
-  await driver
-    .actions({ async: true })
-    .keyDown(Key.CONTROL)
-    .sendKeys('a')
-    .keyUp(Key.CONTROL)
-    .sendKeys(text)
-    .sendKeys(Key.ENTER)
-    .perform();
+  if (options.asOpened === true) {
+    await driver.actions({ async: true }).sendKeys(text).sendKeys(Key.ENTER).perform();
+  } else {
+    // Blockly selects the field's text when the editor opens; select all again to be sure.
+    await driver
+      .actions({ async: true })
+      .keyDown(Key.CONTROL)
+      .sendKeys('a')
+      .keyUp(Key.CONTROL)
+      .sendKeys(text)
+      .sendKeys(Key.ENTER)
+      .perform();
+  }
   await waitFor(
     async () => {
       const editors = await driver.findElements(By.css('.blocklyWidgetDiv .blocklyHtmlInput'));

@@ -34,13 +34,18 @@ export {
 export {
   DEFAULT_EDITOR_SERVICES,
   getEditorServices,
+  multiModule,
+  projectModules,
   resetEditorServices,
   setEditorServices,
   setToolboxSymbols,
+  slotNamespaces,
   toolboxSymbolGroups,
   type DialogService,
+  type SlotServices,
   type EditorServices,
   type PassMode,
+  type ProjectModule,
   type SymbolInfo,
   type SymbolKind,
   type SymbolProvider,
@@ -48,9 +53,65 @@ export {
   type TypeOracle,
 } from './services';
 export * from './shadows';
+export * from './slots';
 export * from './text';
 export * from './theme';
 export * from './generated/catalog';
 export * from './mutators';
 export * from './checker';
 export * from './icons';
+// The type rules, signatures and typed slots (docs/plans/m3-contracts/types.md §3.2, slots.md
+// §4.2). `TypeClass` and `TypePatternJson` come with the generated catalog, which declares the same
+// types.
+export {
+  applyTypeFn,
+  blockSignature,
+  checkAccepts,
+  ERROR_JSON,
+  ERROR_TYPE,
+  inClass,
+  fieldParts,
+  inputParts,
+  isFitError,
+  isTypeClass,
+  LIB_TYPES,
+  libOf,
+  libType,
+  NO_FACTS,
+  parsePatternJson,
+  parsePatternText,
+  parseTerm,
+  parseType,
+  prim,
+  sameType,
+  startTokens,
+  staticAssignment,
+  renameTermRefs,
+  termFromKey,
+  termJson,
+  termKey,
+  toTypeJson,
+  TYPE_CLASSES,
+  typeBlock,
+  typeBlockSig,
+  TypeEnv,
+  typeFromTerm,
+  typeKey,
+  typeLabel,
+  typeToTerm,
+  type Binder,
+  type BlockParts,
+  type BlockSigTs,
+  type BlockTyping,
+  type LibTypeInfo,
+  type PartType,
+  type PrimitiveName,
+  type SignatureDef,
+  type SlotFit,
+  type StaticType,
+  type TypeFactsTs,
+  type TypeFn,
+  type TypePattern,
+  type TypeTerm,
+  type UserTypeTs,
+} from './types';

@@ -5,6 +5,8 @@ export {
   CANVAS_COLOUR,
   EXPRESSION_BLOCK_STYLE,
   PLACEHOLDER_BLOCK_STYLE,
+  SLOT_PALETTE,
+  SLOT_TOKEN_KINDS,
   b2cDarkTheme,
   b2cLightTheme,
   b2cTheme,
@@ -13,5 +15,7 @@ export {
   categoryBlockStyle,
   categoryHatStyle,
   toolboxCategoryStyle,
+  type SlotPalette,
+  type SlotTokenKind,
   type ThemeMode,
 } from './themes';

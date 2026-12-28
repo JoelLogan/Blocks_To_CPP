@@ -154,14 +154,60 @@ fn present_values_are_kept_and_optional_inputs_stay_empty() {
     assert_eq!(body[2].fields["CONST"], FieldValue::Bool(false));
 }
 
+/// *define*'s *share with other modules* (w3-modules.md §1.2): a file
+/// without it (every M2 file, and what the editor writes while it is not
+/// ticked) reads as not shared; a tick is kept; anything else is refused.
+#[test]
+fn define_reads_with_and_without_shared() {
+    let define = |id: &str, fields: Value| json!({"id": id, "type": "func.define", "v": 1, "x": 0, "y": 0, "fields": fields, "extra": {"params": []}});
+    let value = project(
+        json!([]),
+        json!([
+            define("b1", json!({"NAME": {"sym": "s1", "name": "f"}})),
+            define("b2", json!({"NAME": {"sym": "s2", "name": "g"}, "SHARED": true})),
+            define("b3", json!({"NAME": {"sym": "s3", "name": "h"}, "SHARED": false})),
+        ]),
+    );
+    let (document, diagnostics) = common::resolve(&value);
+    assert_eq!(diagnostics, []);
+    let shared: Vec<&FieldValue> = document.modules[0].workspace.blocks[1..]
+        .iter()
+        .map(|block| &block.fields["SHARED"])
+        .collect();
+    assert_eq!(
+        shared,
+        [
+            &FieldValue::Bool(false),
+            &FieldValue::Bool(true),
+            &FieldValue::Bool(false)
+        ]
+    );
+    let value = project(
+        json!([]),
+        json!([define(
+            "b1",
+            json!({"NAME": {"sym": "s1", "name": "f"}, "SHARED": "yes"})
+        )]),
+    );
+    assert_eq!(codes(&value), ["B2C-E0607"]);
+    let (_, diagnostics) = common::resolve(&value);
+    assert_eq!(
+        diagnostics[0].primary,
+        location(
+            "b1",
+            Part::Field {
+                name: "SHARED".into()
+            }
+        )
+    );
+}
+
 // --- E0600–E0603: catalog and versions --------------------------------------
 
 #[test]
 fn e0600_empty_catalog() {
-    let empty = Catalog {
-        version: "1.0.0".into(),
-        blocks: BTreeMap::new(),
-    };
+    let empty = Catalog::new("1.0.0", BTreeMap::new());
+    assert!(empty.sigs().is_empty());
     let document = common::load(&project(json!([]), json!([])));
     let (same, diagnostics) = resolve(&document, &empty);
     assert_eq!(same, document);
@@ -263,6 +309,286 @@ fn e0604_blocks_in_the_wrong_place() {
     );
 }
 
+/// A namespace's mouth (w3-modules.md §2.10, §2.12): the five namespace
+/// members sit at the top level or in a mouth, nested namespaces too, and a
+/// mouth holds nothing else. Each placement a hand-edited file can make and
+/// the editor cannot is `B2C-E0604`, on the misplaced block.
+#[test]
+fn e0604_namespaces_in_hand_edited_files() {
+    let define = |id: &str, sym: &str| {
+        json!({"id": id, "type": "func.define", "v": 1,
+               "fields": {"NAME": {"sym": sym, "name": sym}}, "extra": {"params": []}})
+    };
+    let namespace = |id: &str, sym: &str, definitions: Value| {
+        json!({"id": id, "type": "program.namespace", "v": 1,
+               "fields": {"NAME": {"sym": sym, "name": sym}},
+               "statements": {"DEFINITIONS": definitions}})
+    };
+    // Every member fits a mouth, and a namespace fits another's.
+    let members = json!([
+        define("m1", "s_area"),
+        {"id": "m2", "type": "type.struct", "v": 1, "fields": {"NAME": {"sym": "s_box", "name": "Box"}},
+         "extra": {"fields": []}},
+        {"id": "m3", "type": "type.enum", "v": 1, "fields": {"NAME": {"sym": "s_col", "name": "Colour"}},
+         "extra": {"values": []}},
+        {"id": "m4", "type": "var.global", "v": 1, "fields": {"NAME": {"sym": "s_g", "name": "g"}},
+         "inputs": {"VALUE": {"expr": [{"num": "1"}]}}},
+        namespace("m5", "s_inner", json!([define("m6", "s_half")])),
+    ]);
+    let clean = project(
+        json!([]),
+        json!([
+            namespace("n1", "s_geo", members),
+            {"id": "u1", "type": "program.use_namespace", "v": 1, "fields": {"NS": "::std"}},
+            {"id": "u2", "type": "program.use_namespace", "v": 1, "fields": {"NS": "s_geo"}},
+        ]),
+    );
+    let (document, diagnostics) = common::resolve(&clean);
+    assert_eq!(diagnostics, []);
+    // The mouth is the block's statement list (05 §5.4), kept in order.
+    let mouth = &document.modules[0].workspace.blocks[1].statements["DEFINITIONS"];
+    let ids: Vec<&str> = mouth.iter().map(|b| b.id.as_str()).collect();
+    assert_eq!(ids, ["m1", "m2", "m3", "m4", "m5"]);
+
+    let misplaced = project(
+        // A namespace in a function body (here, the program's).
+        json!([namespace("w1", "s_a", json!([]))]),
+        json!([
+            namespace("n1", "s_geo", json!([
+                // A statement, a value, the program's start and the two
+                // definitions that are no members, in a mouth.
+                {"id": "w2", "type": "control.break", "v": 1},
+                {"id": "w3", "type": "math.number", "v": 1, "fields": {"VALUE": "1"}},
+                {"id": "w4", "type": "program.main", "v": 1},
+                {"id": "w5", "type": "program.use_namespace", "v": 1},
+                {"id": "w6", "type": "program.use_header", "v": 1},
+            ])),
+            // A definition stacked below a top-level definition: never a
+            // loose stack, also of definitions.
+            {"id": "w7", "type": "func.define", "v": 1,
+             "fields": {"NAME": {"sym": "s_f", "name": "f"}}, "extra": {"params": []},
+             "stack": [{"id": "w8", "type": "type.enum", "v": 1,
+                        "fields": {"NAME": {"sym": "s_e", "name": "E"}}, "extra": {"values": []}}]},
+            // A namespace stacked below a top-level namespace.
+            {"id": "w9", "type": "program.namespace", "v": 1,
+             "fields": {"NAME": {"sym": "s_b", "name": "b"}},
+             "stack": [namespace("w10", "s_c", json!([]))]},
+        ]),
+    );
+    let (_, diagnostics) = common::resolve(&misplaced);
+    let found: Vec<(&str, &str)> = diagnostics
+        .iter()
+        .map(|d| (d.code.0.as_str(), d.primary.block.as_ref().unwrap().as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("B2C-E0604", "w1"),
+            ("B2C-E0604", "w2"),
+            ("B2C-E0604", "w3"),
+            ("B2C-E0604", "w4"),
+            ("B2C-E0604", "w5"),
+            ("B2C-E0604", "w6"),
+            ("B2C-E0604", "w7"),
+            ("B2C-E0604", "w8"),
+            ("B2C-E0604", "w9"),
+            ("B2C-E0604", "w10"),
+        ]
+    );
+    let text: Vec<&str> = diagnostics.iter().map(|d| d.message.as_str()).collect();
+    assert_eq!(
+        text,
+        [
+            "A \"namespace\" block must sit directly on the canvas or inside a namespace, not inside another block.",
+            "A namespace holds only definitions: functions, structs, enums, global variables and other namespaces. Move this \"leave loop\" block into a function or into when program starts.",
+            "A namespace holds only definitions: functions, structs, enums, global variables and other namespaces. Move this block into a function or into when program starts.",
+            "A \"when program starts\" block must sit directly on the canvas, not inside a namespace.",
+            "A \"use namespace\" block must sit directly on the canvas, not inside a namespace.",
+            "A \"use header\" block must sit directly on the canvas, not inside a namespace.",
+            "1 block is stacked below this \"define\" block, but nothing can be attached below it, so the stacked block would never run. Move it inside a block, or delete it.",
+            "A \"enum\" block must sit directly on the canvas or inside a namespace, not inside another block.",
+            "1 block is stacked below this \"namespace\" block, but nothing can be attached below it, so the stacked block would never run. Move it inside a block, or delete it.",
+            "A \"namespace\" block must sit directly on the canvas or inside a namespace, not inside another block.",
+        ]
+    );
+}
+
+/// *use namespace*'s field (w3-modules.md §2.9) holds a standard namespace
+/// as `::` and its name, or a namespace's symbol ID: `::std` and a symbol ID
+/// `std` never meet. Anything else is `B2C-E0607`; which namespaces exist is
+/// the analyser's to check.
+#[test]
+fn a_namespace_field_holds_a_standard_name_or_a_symbol_id() {
+    let uses = |values: &[Value]| {
+        let blocks: Vec<Value> = values
+            .iter()
+            .enumerate()
+            .map(|(i, value)| {
+                json!({"id": format!("u{i}"), "type": "program.use_namespace", "v": 1,
+                       "fields": {"NS": value}})
+            })
+            .collect();
+        common::resolve(&project(json!([]), Value::Array(blocks))).1
+    };
+    let fine = [
+        json!("::std"),
+        json!("std"),
+        json!("::std::chrono"),
+        json!("sym_Ab12"),
+    ];
+    assert_eq!(uses(&fine), []);
+    let wrong = [
+        json!(""),
+        json!("::"),
+        json!("::std::"),
+        json!("::1x"),
+        json!("std::chrono"),
+        json!(":std"),
+        json!(true),
+        json!({"ref": "s_geo"}),
+    ];
+    let diagnostics = uses(&wrong);
+    assert_eq!(diagnostics.len(), wrong.len(), "{diagnostics:?}");
+    assert!(diagnostics.iter().all(|d| d.code.0 == "B2C-E0607"));
+    assert_eq!(
+        diagnostics[4].message,
+        "The field NS is \"std::chrono\", but it must name a namespace: \"::std\", or the symbol ID of a namespace block."
+    );
+    // An absent field takes the catalog's default.
+    let (document, diagnostics) = common::resolve(&project(
+        json!([]),
+        json!([{"id": "u1", "type": "program.use_namespace", "v": 1}]),
+    ));
+    assert_eq!(diagnostics, []);
+    assert_eq!(
+        document.modules[0].workspace.blocks[1].fields["NS"],
+        FieldValue::Text("::std".into())
+    );
+}
+
+/// *use header of module*'s field (modules.md §7.3) holds a module's ID as
+/// plain text, checked against the document's modules: a module that was
+/// deleted, or one of another project (a paste), is `B2C-E0607`, and the
+/// value is kept as it is. The field has no default, so an absent one is
+/// `B2C-E0606`.
+#[test]
+fn a_module_field_names_a_module_of_the_document() {
+    let use_module = |id: &str, value: Value| json!({"id": id, "type": "program.use_module", "v": 1, "fields": {"MODULE": value}});
+    let two_modules = |blocks: Value| {
+        let mut value = project(json!([]), blocks);
+        value["modules"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id": "mod_utils", "name": "utils", "workspace": {"blocks": []}}));
+        value
+    };
+    // Another module, and the block's own.
+    let (document, diagnostics) = common::resolve(&two_modules(json!([
+        use_module("u1", json!("mod_utils")),
+        use_module("u2", json!("mod_main")),
+    ])));
+    assert_eq!(diagnostics, []);
+    assert_eq!(
+        document.modules[0].workspace.blocks[1].fields["MODULE"],
+        FieldValue::Text("mod_utils".into())
+    );
+    // A deleted module, another project's, and values of the wrong shape.
+    let (document, diagnostics) = common::resolve(&project(
+        json!([]),
+        json!([
+            use_module("u1", json!("mod_utils")),
+            use_module("u2", json!("")),
+            use_module("u3", json!(true)),
+            use_module("u4", json!({"ref": "mod_main"})),
+        ]),
+    ));
+    assert_eq!(
+        diagnostics
+            .iter()
+            .map(|d| (d.code.0.as_str(), d.primary.clone()))
+            .collect::<Vec<_>>(),
+        [
+            (
+                "B2C-E0607",
+                location(
+                    "u1",
+                    Part::Field {
+                        name: "MODULE".into()
+                    }
+                )
+            ),
+            (
+                "B2C-E0607",
+                location(
+                    "u2",
+                    Part::Field {
+                        name: "MODULE".into()
+                    }
+                )
+            ),
+            (
+                "B2C-E0607",
+                location(
+                    "u3",
+                    Part::Field {
+                        name: "MODULE".into()
+                    }
+                )
+            ),
+            (
+                "B2C-E0607",
+                location(
+                    "u4",
+                    Part::Field {
+                        name: "MODULE".into()
+                    }
+                )
+            ),
+        ]
+    );
+    assert_eq!(
+        diagnostics[0].message,
+        "This \"use header of module\" block names a module this project doesn't have (its ID is \"mod_utils\"): the module was deleted, or the block was copied from another project. Choose one of the project's modules in the block's menu."
+    );
+    assert_eq!(
+        diagnostics[2].message,
+        "The field MODULE is true, but it must name a module of the project by its ID, such as \"mod_main\"."
+    );
+    // The value is kept, so the block names the module again once it is
+    // back (Undo delete).
+    assert_eq!(
+        document.modules[0].workspace.blocks[1].fields["MODULE"],
+        FieldValue::Text("mod_utils".into())
+    );
+    // No default: the editor always fills the field in.
+    assert_eq!(
+        codes(&project(
+            json!([]),
+            json!([{"id": "u1", "type": "program.use_module", "v": 1}]),
+        )),
+        ["B2C-E0606"]
+    );
+}
+
+/// *use header of module* is a definition like *use header*: on the canvas
+/// only, so inside a function or a namespace it is `B2C-E0604`.
+#[test]
+fn use_header_of_module_sits_on_the_canvas() {
+    let use_module = |id: &str, value: Value| json!({"id": id, "type": "program.use_module", "v": 1, "fields": {"MODULE": value}});
+    assert_eq!(
+        messages(&project(
+            json!([use_module("u1", json!("mod_main"))]),
+            json!([{"id": "n1", "type": "program.namespace", "v": 1,
+                    "fields": {"NAME": {"sym": "sym_geo", "name": "geo"}},
+                    "statements": {"DEFINITIONS": [use_module("u2", json!("mod_main"))]}}]),
+        )),
+        [
+            "A \"use header of module\" block must sit directly on the canvas, not inside another block.",
+            "A \"use header of module\" block must sit directly on the canvas, not inside a namespace.",
+        ]
+    );
+}
+
 /// Statements, reporters and predicates left on the canvas are parked
 /// (ADR-0012): the catalog reports nothing about their place, also for a
 /// stack, a disabled head and the blocks nested in them, while every other
@@ -356,7 +682,7 @@ fn e0605_to_e0607_fields() {
     );
     assert_eq!(
         diagnostics[3].message,
-        "The field TYPE is \"int; system(\\\"x\\\"); int\", but it must be one of the types \"int\", \"double\", \"bool\", \"char\", \"std::string\" or \"auto\"."
+        "The field TYPE is \"int; system(\\\"x\\\"); int\", but it must be one of the types \"int\", \"double\", \"bool\", \"char\", \"std::string\", \"auto\", \"std::vector<int>\", \"std::vector<double>\" or \"std::vector<std::string>\", or another type a variable can hold."
     );
     // The absent variable of b3 and the absent counter name of b4 are what
     // the editor saves while nothing is chosen yet: the analyser's to report
@@ -549,7 +875,7 @@ fn e0613_and_e0614_parameters() {
             ),
             (
                 "B2C-E0614",
-                "Parameter 1 of this block has the type \"float\", but parameters can only be \"int\", \"double\", \"bool\", \"char\" or \"std::string\"."
+                "Parameter 1 of this block has the type \"float\", but parameters can only be \"int\", \"double\", \"bool\", \"char\", \"std::string\", \"std::vector<int>\", \"std::vector<double>\" or \"std::vector<std::string>\", or another type a variable can hold."
             ),
             (
                 "B2C-E0614",

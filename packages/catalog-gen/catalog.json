@@ -1,6 +1,854 @@
 {
-  "catalogVersion": "1.2.0",
+  "catalogVersion": "1.3.0",
   "blocks": [
+    {
+      "id": "coll.add",
+      "version": 1,
+      "category": "collections",
+      "shape": "statement",
+      "output": null,
+      "typeVars": {
+        "C": "insertable"
+      },
+      "label": {
+        "friendly": "add %VALUE to %LIST",
+        "cpp": "%LIST.push_back(%VALUE);"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Adds a value to a collection: at the end of a list or deque, into a set, or into a queue, stack or priority queue.",
+      "field": [
+        {
+          "name": "LIST",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "var",
+            "name": "C"
+          }
+        }
+      ],
+      "input": [
+        {
+          "name": "VALUE",
+          "check": "any",
+          "optional": false,
+          "repeat": null,
+          "default": [],
+          "type": {
+            "fn": "elem",
+            "kind": "fn",
+            "of": {
+              "kind": "var",
+              "name": "C"
+            }
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "field": "LIST"
+        },
+        {
+          "input": "VALUE"
+        }
+      ]
+    },
+    {
+      "id": "coll.clear",
+      "version": 1,
+      "category": "collections",
+      "shape": "statement",
+      "output": null,
+      "typeVars": {
+        "C": "collection"
+      },
+      "label": {
+        "friendly": "clear %LIST",
+        "cpp": "%LIST.clear();"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Removes every item of a collection.",
+      "field": [
+        {
+          "name": "LIST",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "var",
+            "name": "C"
+          }
+        }
+      ],
+      "input": [],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "field": "LIST"
+        }
+      ]
+    },
+    {
+      "id": "coll.contains",
+      "version": 1,
+      "category": "collections",
+      "shape": "predicate",
+      "output": "bool",
+      "typeVars": {
+        "C": "searchable"
+      },
+      "label": {
+        "friendly": "%LIST contains %VALUE",
+        "cpp": "std::ranges::find(%LIST, %VALUE) != %LIST.end()"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "True when a list, deque or set holds the value, or a map has the key.",
+      "field": [
+        {
+          "name": "LIST",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "var",
+            "name": "C"
+          }
+        }
+      ],
+      "input": [
+        {
+          "name": "VALUE",
+          "check": "any",
+          "optional": false,
+          "repeat": null,
+          "default": [],
+          "type": {
+            "fn": "key",
+            "kind": "fn",
+            "of": {
+              "kind": "var",
+              "name": "C"
+            }
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "requires": {
+        "standard": "c++20",
+        "fallback": true
+      },
+      "order": [
+        {
+          "field": "LIST"
+        },
+        {
+          "input": "VALUE"
+        }
+      ]
+    },
+    {
+      "id": "coll.for_each",
+      "version": 1,
+      "category": "loops",
+      "shape": "statement",
+      "output": null,
+      "typeVars": {
+        "C": "iterable"
+      },
+      "label": {
+        "friendly": "for each %ITEM in %LIST %MODE",
+        "cpp": "for (const auto& %ITEM : %LIST) { … }"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Runs blocks once for each item of a list, deque, set or text, in order. Read-only items can't be changed; a copy can, without changing the collection; an editable item changes the item in the collection.",
+      "field": [
+        {
+          "name": "ITEM",
+          "kind": "symbol_decl",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "fn": "elem",
+            "kind": "fn",
+            "of": {
+              "kind": "var",
+              "name": "C"
+            }
+          }
+        },
+        {
+          "name": "MODE",
+          "kind": "dropdown",
+          "options": [
+            [
+              "read-only",
+              "read_only"
+            ],
+            [
+              "copy",
+              "copy"
+            ],
+            [
+              "editable",
+              "editable"
+            ]
+          ],
+          "types": [],
+          "default": "read_only"
+        }
+      ],
+      "input": [
+        {
+          "name": "LIST",
+          "check": "any",
+          "optional": false,
+          "repeat": null,
+          "default": [],
+          "type": {
+            "kind": "var",
+            "name": "C"
+          }
+        }
+      ],
+      "statement": [
+        {
+          "name": "BODY",
+          "repeat": null,
+          "when": null
+        }
+      ],
+      "extra": [],
+      "order": [
+        {
+          "field": "ITEM"
+        },
+        {
+          "input": "LIST"
+        }
+      ]
+    },
+    {
+      "id": "coll.for_each_pair",
+      "version": 1,
+      "category": "loops",
+      "shape": "statement",
+      "output": null,
+      "typeVars": {
+        "K": "value",
+        "V": "value"
+      },
+      "label": {
+        "friendly": "for each key %KEY value %VALUE in %MAP",
+        "cpp": "for (const auto& [%KEY, %VALUE] : %MAP) { … }"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Runs blocks once for each key of a map, smallest key first, with the key and its value. Neither can be changed.",
+      "field": [
+        {
+          "name": "MAP",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "args": [
+              {
+                "kind": "var",
+                "name": "K"
+              },
+              {
+                "kind": "var",
+                "name": "V"
+              }
+            ],
+            "kind": "lib",
+            "name": "std::map"
+          }
+        },
+        {
+          "name": "KEY",
+          "kind": "symbol_decl",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "var",
+            "name": "K"
+          }
+        },
+        {
+          "name": "VALUE",
+          "kind": "symbol_decl",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "var",
+            "name": "V"
+          }
+        }
+      ],
+      "input": [],
+      "statement": [
+        {
+          "name": "BODY",
+          "repeat": null,
+          "when": null
+        }
+      ],
+      "extra": [],
+      "order": [
+        {
+          "field": "MAP"
+        },
+        {
+          "field": "KEY"
+        },
+        {
+          "field": "VALUE"
+        }
+      ]
+    },
+    {
+      "id": "coll.is_empty",
+      "version": 1,
+      "category": "collections",
+      "shape": "predicate",
+      "output": "bool",
+      "typeVars": {
+        "C": "collection"
+      },
+      "label": {
+        "friendly": "%LIST is empty",
+        "cpp": "%LIST.empty()"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "True when a collection has no items.",
+      "field": [
+        {
+          "name": "LIST",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "var",
+            "name": "C"
+          }
+        }
+      ],
+      "input": [],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "field": "LIST"
+        }
+      ]
+    },
+    {
+      "id": "coll.item",
+      "version": 1,
+      "category": "collections",
+      "shape": "reporter",
+      "output": "elem(C)",
+      "typeVars": {
+        "C": "indexable"
+      },
+      "label": {
+        "friendly": "item %INDEX of %LIST",
+        "cpp": "%LIST.at(%INDEX)"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "The item at a position of a list or deque (the first is at 0), or the value for a key of a map. A position or key the collection does not have stops the program with an out-of-range error; after 'Use unchecked []' in the block's menu, a wrong position of a list or deque is not caught.",
+      "field": [
+        {
+          "name": "LIST",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "var",
+            "name": "C"
+          }
+        },
+        {
+          "name": "CHECKED",
+          "kind": "checkbox",
+          "options": [],
+          "types": [],
+          "default": true,
+          "omitDefault": true,
+          "advanced": true
+        }
+      ],
+      "input": [
+        {
+          "name": "INDEX",
+          "check": "any",
+          "optional": false,
+          "repeat": null,
+          "default": [],
+          "type": {
+            "fn": "index",
+            "kind": "fn",
+            "of": {
+              "kind": "var",
+              "name": "C"
+            }
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "field": "LIST"
+        },
+        {
+          "input": "INDEX"
+        }
+      ]
+    },
+    {
+      "id": "coll.length",
+      "version": 1,
+      "category": "collections",
+      "shape": "reporter",
+      "output": "int",
+      "typeVars": {
+        "C": "collection"
+      },
+      "label": {
+        "friendly": "length of %LIST",
+        "cpp": "static_cast<int>(%LIST.size())"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "How many items a collection has.",
+      "field": [
+        {
+          "name": "LIST",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "var",
+            "name": "C"
+          }
+        }
+      ],
+      "input": [],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "field": "LIST"
+        }
+      ]
+    },
+    {
+      "id": "coll.list_of",
+      "version": 1,
+      "category": "collections",
+      "shape": "reporter",
+      "output": "C",
+      "typeVars": {
+        "C": "listable"
+      },
+      "label": {
+        "friendly": "list of %ITEM …",
+        "cpp": "{%ITEM, …}"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "A list, deque or set with these items. It takes its type from where it is plugged in, such as the value of a 'create' block whose type is chosen.",
+      "field": [],
+      "input": [
+        {
+          "name": "ITEM",
+          "check": "any",
+          "optional": false,
+          "repeat": {
+            "count": "itemCount",
+            "plus": 0
+          },
+          "default": [],
+          "type": {
+            "fn": "elem",
+            "kind": "fn",
+            "of": {
+              "kind": "var",
+              "name": "C"
+            }
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [
+        {
+          "name": "itemCount",
+          "kind": "count",
+          "min": 0,
+          "max": 32,
+          "default": "2",
+          "types": []
+        }
+      ],
+      "order": [
+        {
+          "input": "ITEM"
+        }
+      ],
+      "placeVar": "C"
+    },
+    {
+      "id": "coll.next",
+      "version": 1,
+      "category": "collections",
+      "shape": "reporter",
+      "output": "elem(C)",
+      "typeVars": {
+        "C": "adaptor"
+      },
+      "label": {
+        "friendly": "next item of %LIST",
+        "cpp": "%LIST.front()"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "The item a queue, stack or priority queue gives next: the oldest of a queue, the newest of a stack, the largest of a priority queue. An empty one stops the program (debug builds report it).",
+      "field": [
+        {
+          "name": "LIST",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "var",
+            "name": "C"
+          }
+        }
+      ],
+      "input": [],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "field": "LIST"
+        }
+      ]
+    },
+    {
+      "id": "coll.remove_at",
+      "version": 1,
+      "category": "collections",
+      "shape": "statement",
+      "output": null,
+      "typeVars": {
+        "C": "sequence"
+      },
+      "label": {
+        "friendly": "remove item at %INDEX from %LIST",
+        "cpp": "b2c::remove_at(%LIST, %INDEX);"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Removes the item at a position of a list or deque (the first is at 0); the items after it move up. A position the list does not have stops the program with an out-of-range error.",
+      "field": [
+        {
+          "name": "LIST",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "var",
+            "name": "C"
+          }
+        }
+      ],
+      "input": [
+        {
+          "name": "INDEX",
+          "check": "any",
+          "optional": false,
+          "repeat": null,
+          "default": [],
+          "type": {
+            "fn": "index",
+            "kind": "fn",
+            "of": {
+              "kind": "var",
+              "name": "C"
+            }
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "field": "LIST"
+        },
+        {
+          "input": "INDEX"
+        }
+      ]
+    },
+    {
+      "id": "coll.remove_next",
+      "version": 1,
+      "category": "collections",
+      "shape": "statement",
+      "output": null,
+      "typeVars": {
+        "C": "adaptor"
+      },
+      "label": {
+        "friendly": "remove next from %LIST",
+        "cpp": "%LIST.pop();"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Removes the item a queue, stack or priority queue gives next. An empty one stops the program (debug builds report it).",
+      "field": [
+        {
+          "name": "LIST",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "var",
+            "name": "C"
+          }
+        }
+      ],
+      "input": [],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "field": "LIST"
+        }
+      ]
+    },
+    {
+      "id": "coll.remove_value",
+      "version": 1,
+      "category": "collections",
+      "shape": "statement",
+      "output": null,
+      "typeVars": {
+        "C": "keyed"
+      },
+      "label": {
+        "friendly": "remove %VALUE from %LIST",
+        "cpp": "%LIST.erase(%VALUE);"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Removes a value from a set, or a key and its value from a map. Nothing happens when it is not there.",
+      "field": [
+        {
+          "name": "LIST",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "var",
+            "name": "C"
+          }
+        }
+      ],
+      "input": [
+        {
+          "name": "VALUE",
+          "check": "any",
+          "optional": false,
+          "repeat": null,
+          "default": [],
+          "type": {
+            "fn": "key",
+            "kind": "fn",
+            "of": {
+              "kind": "var",
+              "name": "C"
+            }
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "field": "LIST"
+        },
+        {
+          "input": "VALUE"
+        }
+      ]
+    },
+    {
+      "id": "coll.set_item",
+      "version": 1,
+      "category": "collections",
+      "shape": "statement",
+      "output": null,
+      "typeVars": {
+        "C": "indexable"
+      },
+      "label": {
+        "friendly": "set item %INDEX of %LIST to %VALUE",
+        "cpp": "%LIST.at(%INDEX) = %VALUE;"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Changes the item at a position of a list or deque (the first is at 0), or sets the value for a key of a map, adding the key when the map does not have it yet. A position the list does not have stops the program with an out-of-range error; after 'Use unchecked []' in the block's menu, it is not caught.",
+      "field": [
+        {
+          "name": "LIST",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "var",
+            "name": "C"
+          }
+        },
+        {
+          "name": "CHECKED",
+          "kind": "checkbox",
+          "options": [],
+          "types": [],
+          "default": true,
+          "omitDefault": true,
+          "advanced": true
+        }
+      ],
+      "input": [
+        {
+          "name": "INDEX",
+          "check": "any",
+          "optional": false,
+          "repeat": null,
+          "default": [],
+          "type": {
+            "fn": "index",
+            "kind": "fn",
+            "of": {
+              "kind": "var",
+              "name": "C"
+            }
+          }
+        },
+        {
+          "name": "VALUE",
+          "check": "any",
+          "optional": false,
+          "repeat": null,
+          "default": [],
+          "type": {
+            "fn": "elem",
+            "kind": "fn",
+            "of": {
+              "kind": "var",
+              "name": "C"
+            }
+          },
+          "assign": true
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "field": "LIST"
+        },
+        {
+          "input": "INDEX"
+        },
+        {
+          "input": "VALUE"
+        }
+      ]
+    },
+    {
+      "id": "coll.sort",
+      "version": 1,
+      "category": "collections",
+      "shape": "statement",
+      "output": null,
+      "typeVars": {
+        "C": "sortable"
+      },
+      "label": {
+        "friendly": "sort %LIST %ORDER",
+        "cpp": "std::ranges::sort(%LIST);"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Puts the items of a list or deque in order, smallest or largest first. The items must be comparable.",
+      "field": [
+        {
+          "name": "LIST",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "var",
+            "name": "C"
+          }
+        },
+        {
+          "name": "ORDER",
+          "kind": "dropdown",
+          "options": [
+            [
+              "smallest first",
+              "ascending"
+            ],
+            [
+              "largest first",
+              "descending"
+            ]
+          ],
+          "types": [],
+          "default": "ascending"
+        }
+      ],
+      "input": [],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "field": "LIST"
+        }
+      ]
+    },
     {
       "id": "control.break",
       "version": 1,
@@ -36,6 +884,78 @@
       "input": [],
       "statement": [],
       "extra": []
+    },
+    {
+      "id": "control.do_while",
+      "version": 1,
+      "category": "loops",
+      "shape": "statement",
+      "output": null,
+      "label": {
+        "friendly": "do %BODY then repeat %MODE %COND",
+        "cpp": "do { … } while (%COND);"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Runs blocks once, then again while a condition is true; choose until in the menu to repeat until it becomes true. The condition sees only what is visible before the block, not the variables its blocks create.",
+      "field": [
+        {
+          "name": "MODE",
+          "kind": "dropdown",
+          "options": [
+            [
+              "while",
+              "while"
+            ],
+            [
+              "until",
+              "until"
+            ]
+          ],
+          "types": [],
+          "default": "while"
+        }
+      ],
+      "input": [
+        {
+          "name": "COND",
+          "check": "bool",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "kw": "true"
+            }
+          ]
+        }
+      ],
+      "statement": [
+        {
+          "name": "BODY",
+          "repeat": null,
+          "when": null
+        }
+      ],
+      "extra": []
+    },
+    {
+      "id": "control.fallthrough",
+      "version": 1,
+      "category": "control",
+      "shape": "statement",
+      "output": null,
+      "label": {
+        "friendly": "go on into the next case",
+        "cpp": "[[fallthrough]];"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Put last in a case of a switch: after this case's blocks, the next case's blocks run too, without checking its value.",
+      "field": [],
+      "input": [],
+      "statement": [],
+      "extra": [],
+      "advanced": true
     },
     {
       "id": "control.for_range",
@@ -244,6 +1164,134 @@
       "extra": []
     },
     {
+      "id": "control.switch",
+      "version": 1,
+      "category": "control",
+      "shape": "statement",
+      "output": null,
+      "typeVars": {
+        "T": "switchable"
+      },
+      "label": {
+        "friendly": "switch on %VALUE case %CASE %DO case … default %DEFAULT",
+        "cpp": "switch (%VALUE) { case %CASE: { … break; } … default: { … } }"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Runs the blocks of the case whose value equals the value switched on, or the default part when no case does. The value is a whole number, a character or a value of an enum; each case value must be fixed when the program is built, and no two may be the same. Add cases and the default part with ⊕, and remove them with ⊖.",
+      "field": [],
+      "input": [
+        {
+          "name": "VALUE",
+          "check": "any",
+          "optional": false,
+          "repeat": null,
+          "default": [],
+          "type": {
+            "kind": "var",
+            "name": "T"
+          }
+        },
+        {
+          "name": "CASE",
+          "check": "any",
+          "optional": false,
+          "repeat": {
+            "count": "caseCount",
+            "plus": 0
+          },
+          "default": [],
+          "type": {
+            "kind": "var",
+            "name": "T"
+          }
+        }
+      ],
+      "statement": [
+        {
+          "name": "DO",
+          "repeat": {
+            "count": "caseCount",
+            "plus": 0
+          },
+          "when": null
+        },
+        {
+          "name": "DEFAULT",
+          "repeat": null,
+          "when": "hasDefault"
+        }
+      ],
+      "extra": [
+        {
+          "name": "caseCount",
+          "kind": "count",
+          "min": 1,
+          "max": 64,
+          "default": "2",
+          "types": []
+        },
+        {
+          "name": "hasDefault",
+          "kind": "flag",
+          "min": 0,
+          "max": 1,
+          "default": true,
+          "types": []
+        }
+      ],
+      "order": [
+        {
+          "input": "VALUE"
+        },
+        {
+          "input": "CASE"
+        }
+      ]
+    },
+    {
+      "id": "control.wait",
+      "version": 1,
+      "category": "control",
+      "shape": "statement",
+      "output": null,
+      "label": {
+        "friendly": "wait %SECONDS seconds",
+        "cpp": "std::this_thread::sleep_for(std::chrono::duration<double>(%SECONDS));"
+      },
+      "lowering": "builtin",
+      "headers": [
+        "<chrono>",
+        "<thread>"
+      ],
+      "help": "Pauses the program for a number of seconds, which may have a decimal part (0.5 is half a second).",
+      "field": [],
+      "input": [
+        {
+          "name": "SECONDS",
+          "check": "number",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "num": "0.5"
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "double"
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "input": "SECONDS"
+        }
+      ]
+    },
+    {
       "id": "control.while",
       "version": 1,
       "category": "loops",
@@ -297,6 +1345,503 @@
       "extra": []
     },
     {
+      "id": "error.message",
+      "version": 1,
+      "category": "errors",
+      "shape": "reporter",
+      "output": "std::string",
+      "typeVars": {
+        "X": "exception"
+      },
+      "label": {
+        "friendly": "message of %ERROR",
+        "cpp": "%ERROR.what()"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "The message of an error that a catch part caught.",
+      "field": [
+        {
+          "name": "ERROR",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "var",
+            "name": "X"
+          }
+        }
+      ],
+      "input": [],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "field": "ERROR"
+        }
+      ]
+    },
+    {
+      "id": "error.rethrow",
+      "version": 1,
+      "category": "errors",
+      "shape": "statement",
+      "output": null,
+      "label": {
+        "friendly": "throw the error again",
+        "cpp": "throw;"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Throws the error this catch part caught again, for a try block further out to catch. It can only be used inside a catch part.",
+      "field": [],
+      "input": [],
+      "statement": [],
+      "extra": []
+    },
+    {
+      "id": "error.throw",
+      "version": 1,
+      "category": "errors",
+      "shape": "statement",
+      "output": null,
+      "label": {
+        "friendly": "throw %ERROR with message %MESSAGE",
+        "cpp": "throw %ERROR(%MESSAGE);"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Stops the blocks here with an error of this kind and this message. The nearest try block around it that catches the kind runs its catch part next; with none, the program stops.",
+      "field": [
+        {
+          "name": "ERROR",
+          "kind": "type",
+          "options": [],
+          "types": [
+            "std::runtime_error",
+            "std::invalid_argument",
+            "std::out_of_range"
+          ],
+          "default": "std::runtime_error"
+        }
+      ],
+      "input": [
+        {
+          "name": "MESSAGE",
+          "check": "text",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "str": "Something went wrong."
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "std::string"
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "input": "MESSAGE"
+        }
+      ]
+    },
+    {
+      "id": "error.try",
+      "version": 1,
+      "category": "errors",
+      "shape": "statement",
+      "output": null,
+      "label": {
+        "friendly": "try %TRY catch %ERROR as %NAME %CATCH catch …",
+        "cpp": "try { %TRY } catch (const %ERROR& %NAME) { %CATCH } …"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Runs the blocks after try. If one of them throws an error, the first catch part for that kind of error runs, with the error in its variable; the parts are tried in order, and std::exception catches every kind. Add catch parts with ⊕ and remove them with ⊖.",
+      "field": [
+        {
+          "name": "ERROR",
+          "kind": "type",
+          "options": [],
+          "types": [
+            "std::exception",
+            "std::invalid_argument",
+            "std::out_of_range",
+            "std::runtime_error"
+          ],
+          "default": "std::exception",
+          "repeat": {
+            "count": "catchCount",
+            "plus": 0
+          }
+        },
+        {
+          "name": "NAME",
+          "kind": "symbol_decl",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "field": "ERROR",
+            "kind": "field"
+          },
+          "repeat": {
+            "count": "catchCount",
+            "plus": 0
+          }
+        }
+      ],
+      "input": [],
+      "statement": [
+        {
+          "name": "TRY",
+          "repeat": null,
+          "when": null
+        },
+        {
+          "name": "CATCH",
+          "repeat": {
+            "count": "catchCount",
+            "plus": 0
+          },
+          "when": null
+        }
+      ],
+      "extra": [
+        {
+          "name": "catchCount",
+          "kind": "count",
+          "min": 1,
+          "max": 8,
+          "default": "1",
+          "types": []
+        }
+      ],
+      "order": [
+        {
+          "field": "NAME"
+        }
+      ]
+    },
+    {
+      "id": "file.exists",
+      "version": 1,
+      "category": "files",
+      "shape": "predicate",
+      "output": "bool",
+      "label": {
+        "friendly": "file %PATH exists",
+        "cpp": "std::filesystem::exists(%PATH)"
+      },
+      "lowering": "builtin",
+      "headers": [
+        "<filesystem>"
+      ],
+      "help": "True when there is a file or folder at the path. A path that is not a full path is looked for in the folder the program runs in.",
+      "field": [],
+      "input": [
+        {
+          "name": "PATH",
+          "check": "text",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "str": "data.txt"
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "std::string"
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "input": "PATH"
+        }
+      ]
+    },
+    {
+      "id": "file.for_each_line",
+      "version": 1,
+      "category": "files",
+      "shape": "statement",
+      "output": null,
+      "label": {
+        "friendly": "for each line %LINE in file %PATH %BODY if it can't be opened %FAILED",
+        "cpp": "while (b2c::read_line(file, %LINE)) { … }"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Reads a text file line by line and runs blocks for each line, without its line break. A path that is not a full path is looked for in the folder the program runs in: the project folder, or its sandbox folder when the run settings choose it or the project is not saved yet. Add the part that runs when the file can't be opened with ⊕; without it, nothing runs when the file can't be opened.",
+      "field": [
+        {
+          "name": "LINE",
+          "kind": "symbol_decl",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "type",
+            "type": "std::string"
+          }
+        }
+      ],
+      "input": [
+        {
+          "name": "PATH",
+          "check": "text",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "str": "data.txt"
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "std::string"
+          }
+        }
+      ],
+      "statement": [
+        {
+          "name": "BODY",
+          "repeat": null,
+          "when": null
+        },
+        {
+          "name": "FAILED",
+          "repeat": null,
+          "when": "hasFailed"
+        }
+      ],
+      "extra": [
+        {
+          "name": "hasFailed",
+          "kind": "flag",
+          "min": 0,
+          "max": 1,
+          "default": false,
+          "types": []
+        }
+      ],
+      "order": [
+        {
+          "field": "LINE"
+        },
+        {
+          "input": "PATH"
+        }
+      ]
+    },
+    {
+      "id": "file.open",
+      "version": 1,
+      "category": "files",
+      "shape": "statement",
+      "output": null,
+      "label": {
+        "friendly": "open file %PATH for %MODE as %FILE if it can't be opened %FAILED",
+        "cpp": "std::ifstream %FILE(%PATH);"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Opens a text file to read it line by line, to write it from the start, or to add to its end, and names it for the blocks after this one. A path that is not a full path is looked for in the folder the program runs in. Add the part that runs when the file can't be opened with ⊕. The file closes at the end of the group of blocks this block is in.",
+      "field": [
+        {
+          "name": "FILE",
+          "kind": "symbol_decl",
+          "options": [],
+          "types": [],
+          "default": null
+        },
+        {
+          "name": "MODE",
+          "kind": "dropdown",
+          "options": [
+            [
+              "reading",
+              "read"
+            ],
+            [
+              "writing",
+              "write"
+            ],
+            [
+              "adding to the end",
+              "append"
+            ]
+          ],
+          "types": [],
+          "default": "read"
+        }
+      ],
+      "input": [
+        {
+          "name": "PATH",
+          "check": "text",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "str": "data.txt"
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "std::string"
+          }
+        }
+      ],
+      "statement": [
+        {
+          "name": "FAILED",
+          "repeat": null,
+          "when": "hasFailed"
+        }
+      ],
+      "extra": [
+        {
+          "name": "hasFailed",
+          "kind": "flag",
+          "min": 0,
+          "max": 1,
+          "default": false,
+          "types": []
+        }
+      ],
+      "order": [
+        {
+          "input": "PATH"
+        }
+      ]
+    },
+    {
+      "id": "file.read_line",
+      "version": 1,
+      "category": "files",
+      "shape": "predicate",
+      "output": "bool",
+      "label": {
+        "friendly": "read line from %FILE into %LINE",
+        "cpp": "b2c::read_line(%FILE, %LINE)"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Reads the next line of a file opened for reading into a text variable, without its line break. True when there was a line to read, false at the end of the file, so it can be the condition of a loop.",
+      "field": [
+        {
+          "name": "FILE",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "type",
+            "type": "std::ifstream"
+          }
+        },
+        {
+          "name": "LINE",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "type",
+            "type": "std::string"
+          }
+        }
+      ],
+      "input": [],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "field": "FILE"
+        },
+        {
+          "field": "LINE"
+        }
+      ]
+    },
+    {
+      "id": "file.write",
+      "version": 1,
+      "category": "files",
+      "shape": "statement",
+      "output": null,
+      "label": {
+        "friendly": "write %ITEM … to %FILE new line %NEWLINE",
+        "cpp": "%FILE << %ITEM << …;"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Writes values to a file opened for writing or for adding to its end, as print shows them in the console. Untick new line to go on writing on the same line.",
+      "field": [
+        {
+          "name": "FILE",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "type",
+            "type": "std::ofstream"
+          }
+        },
+        {
+          "name": "NEWLINE",
+          "kind": "checkbox",
+          "options": [],
+          "types": [],
+          "default": true
+        }
+      ],
+      "input": [
+        {
+          "name": "ITEM",
+          "check": "any",
+          "optional": false,
+          "repeat": {
+            "count": "itemCount",
+            "plus": 0
+          },
+          "default": [
+            {
+              "str": "Hello, file!"
+            }
+          ]
+        }
+      ],
+      "statement": [],
+      "extra": [
+        {
+          "name": "itemCount",
+          "kind": "count",
+          "min": 1,
+          "max": 32,
+          "default": "1",
+          "types": []
+        }
+      ],
+      "order": [
+        {
+          "field": "FILE"
+        }
+      ]
+    },
+    {
       "id": "func.call",
       "version": 1,
       "category": "functions",
@@ -327,7 +1872,11 @@
             "count": "argCount",
             "plus": 0
           },
-          "default": []
+          "default": [],
+          "type": {
+            "field": "FUNC",
+            "kind": "param"
+          }
         }
       ],
       "statement": [],
@@ -339,6 +1888,11 @@
           "max": 16,
           "default": "0",
           "types": []
+        }
+      ],
+      "order": [
+        {
+          "input": "ARG"
         }
       ]
     },
@@ -373,7 +1927,11 @@
             "count": "argCount",
             "plus": 0
           },
-          "default": []
+          "default": [],
+          "type": {
+            "field": "FUNC",
+            "kind": "param"
+          }
         }
       ],
       "statement": [],
@@ -386,6 +1944,11 @@
           "default": "0",
           "types": []
         }
+      ],
+      "order": [
+        {
+          "input": "ARG"
+        }
       ]
     },
     {
@@ -394,8 +1957,11 @@
       "category": "functions",
       "shape": "definition",
       "output": null,
+      "typeVars": {
+        "R": "value"
+      },
       "label": {
-        "friendly": "define %NAME with … returns %RETURNS",
+        "friendly": "define %NAME with … returns %RETURNS share with other modules %SHARED",
         "cpp": "%RETURNS %NAME(…) { … }"
       },
       "lowering": "builtin",
@@ -421,10 +1987,37 @@
             "char",
             "std::string"
           ],
-          "default": "void"
+          "default": "void",
+          "type": {
+            "kind": "var",
+            "name": "R"
+          }
+        },
+        {
+          "name": "SHARED",
+          "kind": "checkbox",
+          "options": [],
+          "types": [],
+          "default": false,
+          "omitDefault": true
         }
       ],
-      "input": [],
+      "input": [
+        {
+          "name": "DEFAULT",
+          "check": "any",
+          "optional": true,
+          "repeat": {
+            "count": "params",
+            "plus": 0
+          },
+          "default": [],
+          "type": {
+            "field": "NAME",
+            "kind": "param"
+          }
+        }
+      ],
       "statement": [
         {
           "name": "BODY",
@@ -444,8 +2037,27 @@
             "double",
             "bool",
             "char",
-            "std::string"
-          ]
+            "std::string",
+            {
+              "std::vector": "int"
+            },
+            {
+              "std::vector": "double"
+            },
+            {
+              "std::vector": "std::string"
+            }
+          ],
+          "typeClass": "value"
+        }
+      ],
+      "namespaceMember": true,
+      "order": [
+        {
+          "field": "RETURNS"
+        },
+        {
+          "input": "DEFAULT"
         }
       ]
     },
@@ -469,11 +2081,19 @@
           "check": "any",
           "optional": true,
           "repeat": null,
-          "default": []
+          "default": [],
+          "type": {
+            "kind": "result"
+          }
         }
       ],
       "statement": [],
-      "extra": []
+      "extra": [],
+      "order": [
+        {
+          "input": "VALUE"
+        }
+      ]
     },
     {
       "id": "io.ask",
@@ -487,8 +2107,7 @@
       },
       "lowering": "builtin",
       "headers": [
-        "<iostream>",
-        "<string>"
+        "<iostream>"
       ],
       "help": "Asks the user to type something and stores it in a variable.",
       "field": [
@@ -527,6 +2146,48 @@
       ],
       "statement": [],
       "extra": []
+    },
+    {
+      "id": "io.decimals",
+      "version": 1,
+      "category": "io",
+      "shape": "statement",
+      "output": null,
+      "label": {
+        "friendly": "show numbers with %DIGITS decimal places",
+        "cpp": "std::cout << std::fixed << std::setprecision(%DIGITS);"
+      },
+      "lowering": "builtin",
+      "headers": [
+        "<iomanip>",
+        "<iostream>"
+      ],
+      "help": "From here on, prints every decimal number with this many digits after the decimal point, also in join and as text. Whole numbers are not changed.",
+      "field": [],
+      "input": [
+        {
+          "name": "DIGITS",
+          "check": "integer",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "num": "2"
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "int"
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "input": "DIGITS"
+        }
+      ]
     },
     {
       "id": "io.print",
@@ -793,6 +2454,36 @@
       "extra": []
     },
     {
+      "id": "math.abs",
+      "version": 1,
+      "category": "math",
+      "shape": "reporter",
+      "output": "number",
+      "label": {
+        "friendly": "absolute value of %VALUE",
+        "cpp": "std::abs(%VALUE)"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "The number without its minus sign.",
+      "field": [],
+      "input": [
+        {
+          "name": "VALUE",
+          "check": "number",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "num": "-3"
+            }
+          ]
+        }
+      ],
+      "statement": [],
+      "extra": []
+    },
+    {
       "id": "math.arithmetic",
       "version": 1,
       "category": "math",
@@ -855,6 +2546,60 @@
           "default": [
             {
               "num": "0"
+            }
+          ]
+        }
+      ],
+      "statement": [],
+      "extra": []
+    },
+    {
+      "id": "math.clamp",
+      "version": 1,
+      "category": "math",
+      "shape": "reporter",
+      "output": "number",
+      "label": {
+        "friendly": "%VALUE kept between %LOW and %HIGH",
+        "cpp": "std::clamp(%VALUE, %LOW, %HIGH)"
+      },
+      "lowering": "builtin",
+      "headers": [
+        "<algorithm>"
+      ],
+      "help": "The number if it is between the two limits, otherwise the nearer limit. The lower limit must not be above the higher one: a debug build stops the program then.",
+      "field": [],
+      "input": [
+        {
+          "name": "VALUE",
+          "check": "number",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "num": "15"
+            }
+          ]
+        },
+        {
+          "name": "LOW",
+          "check": "number",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "num": "0"
+            }
+          ]
+        },
+        {
+          "name": "HIGH",
+          "check": "number",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "num": "10"
             }
           ]
         }
@@ -978,6 +2723,227 @@
       "extra": []
     },
     {
+      "id": "math.fn",
+      "version": 1,
+      "category": "math",
+      "shape": "reporter",
+      "output": "double",
+      "label": {
+        "friendly": "%FN of %VALUE",
+        "cpp": "std::round(%VALUE)"
+      },
+      "lowering": "builtin",
+      "headers": [
+        "<cmath>"
+      ],
+      "help": "A function of a number: rounding, roots, powers of e, logarithms, and the angle functions, whose angles are in radians. The result is a decimal number.",
+      "field": [
+        {
+          "name": "FN",
+          "kind": "dropdown",
+          "options": [
+            [
+              "round down",
+              "floor"
+            ],
+            [
+              "round up",
+              "ceil"
+            ],
+            [
+              "round",
+              "round"
+            ],
+            [
+              "square root",
+              "sqrt"
+            ],
+            [
+              "cube root",
+              "cbrt"
+            ],
+            [
+              "e to the power",
+              "exp"
+            ],
+            [
+              "natural log",
+              "log"
+            ],
+            [
+              "log base 10",
+              "log10"
+            ],
+            [
+              "sin",
+              "sin"
+            ],
+            [
+              "cos",
+              "cos"
+            ],
+            [
+              "tan",
+              "tan"
+            ],
+            [
+              "asin",
+              "asin"
+            ],
+            [
+              "acos",
+              "acos"
+            ],
+            [
+              "atan",
+              "atan"
+            ]
+          ],
+          "types": [],
+          "default": "round"
+        }
+      ],
+      "input": [
+        {
+          "name": "VALUE",
+          "check": "number",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "num": "2.5"
+            }
+          ]
+        }
+      ],
+      "statement": [],
+      "extra": []
+    },
+    {
+      "id": "math.fn_two",
+      "version": 1,
+      "category": "math",
+      "shape": "reporter",
+      "output": "double",
+      "label": {
+        "friendly": "%FN of %A and %B",
+        "cpp": "std::pow(%A, %B)"
+      },
+      "lowering": "builtin",
+      "headers": [
+        "<cmath>"
+      ],
+      "help": "A function of two numbers: the first to the power of the second; the angle, in radians, of the point whose y is the first and whose x is the second; or the long side of a right-angled triangle whose other sides are the two.",
+      "field": [
+        {
+          "name": "FN",
+          "kind": "dropdown",
+          "options": [
+            [
+              "power",
+              "pow"
+            ],
+            [
+              "atan2",
+              "atan2"
+            ],
+            [
+              "hypotenuse",
+              "hypot"
+            ]
+          ],
+          "types": [],
+          "default": "pow"
+        }
+      ],
+      "input": [
+        {
+          "name": "A",
+          "check": "number",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "num": "2"
+            }
+          ]
+        },
+        {
+          "name": "B",
+          "check": "number",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "num": "10"
+            }
+          ]
+        }
+      ],
+      "statement": [],
+      "extra": []
+    },
+    {
+      "id": "math.minmax",
+      "version": 1,
+      "category": "math",
+      "shape": "reporter",
+      "output": "number",
+      "label": {
+        "friendly": "%FN of %A and %B",
+        "cpp": "std::max(%A, %B)"
+      },
+      "lowering": "builtin",
+      "headers": [
+        "<algorithm>"
+      ],
+      "help": "The larger or the smaller of two numbers.",
+      "field": [
+        {
+          "name": "FN",
+          "kind": "dropdown",
+          "options": [
+            [
+              "larger",
+              "max"
+            ],
+            [
+              "smaller",
+              "min"
+            ]
+          ],
+          "types": [],
+          "default": "max"
+        }
+      ],
+      "input": [
+        {
+          "name": "A",
+          "check": "number",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "num": "3"
+            }
+          ]
+        },
+        {
+          "name": "B",
+          "check": "number",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "num": "7"
+            }
+          ]
+        }
+      ],
+      "statement": [],
+      "extra": []
+    },
+    {
       "id": "math.number",
       "version": 1,
       "category": "math",
@@ -1014,9 +2980,7 @@
         "cpp": "b2c::random_int(%LOW, %HIGH)"
       },
       "lowering": "builtin",
-      "headers": [
-        "<random>"
-      ],
+      "headers": [],
       "help": "A random whole number between the two values, including both.",
       "field": [],
       "input": [
@@ -1047,6 +3011,102 @@
       "extra": []
     },
     {
+      "id": "math.random_real",
+      "version": 1,
+      "category": "math",
+      "shape": "reporter",
+      "output": "double",
+      "label": {
+        "friendly": "random decimal from %LOW to %HIGH",
+        "cpp": "b2c::random_real(%LOW, %HIGH)"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "A random decimal number between the two values.",
+      "field": [],
+      "input": [
+        {
+          "name": "LOW",
+          "check": "number",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "num": "0.0"
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "double"
+          }
+        },
+        {
+          "name": "HIGH",
+          "check": "number",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "num": "1.0"
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "double"
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "input": "LOW"
+        },
+        {
+          "input": "HIGH"
+        }
+      ]
+    },
+    {
+      "id": "program.check",
+      "version": 1,
+      "category": "program",
+      "shape": "statement",
+      "output": null,
+      "label": {
+        "friendly": "check at compile time %COND message %MESSAGE",
+        "cpp": "static_assert(%COND, %MESSAGE);"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Checks a condition when the program is built, not when it runs: if it is false, the program doesn't build and the message says why. The condition may use only numbers, characters, true/false values and constants with fixed values.",
+      "field": [
+        {
+          "name": "MESSAGE",
+          "kind": "text",
+          "options": [],
+          "types": [],
+          "default": "check failed"
+        }
+      ],
+      "input": [
+        {
+          "name": "COND",
+          "check": "bool",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "kw": "true"
+            }
+          ]
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "advanced": true
+    },
+    {
       "id": "program.exit",
       "version": 1,
       "category": "program",
@@ -1057,9 +3117,7 @@
         "cpp": "return %CODE / std::exit(%CODE)"
       },
       "lowering": "builtin",
-      "headers": [
-        "<cstdlib>"
-      ],
+      "headers": [],
       "help": "Ends the program. Exit code 0 means success.",
       "field": [],
       "input": [
@@ -1085,13 +3143,34 @@
       "shape": "hat",
       "output": null,
       "label": {
-        "friendly": "when program starts",
-        "cpp": "int main()"
+        "friendly": "when program starts %ARGS with arguments %ARGV",
+        "cpp": "int main(%ARGS %ARGV)"
       },
       "lowering": "builtin",
       "headers": [],
-      "help": "The program starts here. A project has exactly one of these blocks.",
-      "field": [],
+      "help": "The program starts here. A project has exactly one of these blocks. Tick with arguments to read what the program was started with, as a read-only list of text whose first item is the program's own name.",
+      "field": [
+        {
+          "name": "ARGS",
+          "kind": "checkbox",
+          "options": [],
+          "types": [],
+          "default": false
+        },
+        {
+          "name": "ARGV",
+          "kind": "symbol_decl",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "type",
+            "type": {
+              "std::vector": "std::string"
+            }
+          }
+        }
+      ],
       "input": [],
       "statement": [
         {
@@ -1100,7 +3179,240 @@
           "when": null
         }
       ],
+      "extra": [],
+      "order": [
+        {
+          "field": "ARGV"
+        }
+      ]
+    },
+    {
+      "id": "program.namespace",
+      "version": 1,
+      "category": "program",
+      "shape": "definition",
+      "output": null,
+      "label": {
+        "friendly": "namespace %NAME %DEFINITIONS",
+        "cpp": "namespace %NAME { %DEFINITIONS }"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Groups definitions under one name, so that they are called geo::area in other code and their names cannot clash with others. Put functions, structs, enums, global variables and other namespaces inside it.",
+      "field": [
+        {
+          "name": "NAME",
+          "kind": "symbol_decl",
+          "options": [],
+          "types": [],
+          "default": null
+        }
+      ],
+      "input": [],
+      "statement": [
+        {
+          "name": "DEFINITIONS",
+          "repeat": null,
+          "when": null,
+          "definitions": true
+        }
+      ],
+      "extra": [],
+      "namespaceMember": true
+    },
+    {
+      "id": "program.use_header",
+      "version": 1,
+      "category": "program",
+      "shape": "definition",
+      "output": null,
+      "label": {
+        "friendly": "use header %HEADER",
+        "cpp": "#include %HEADER"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Includes a header of the C++ standard library, such as <cmath>, in the module's code, wherever the block is. The blocks add the headers they need themselves; this is for a header they don't name.",
+      "field": [
+        {
+          "name": "HEADER",
+          "kind": "header",
+          "options": [],
+          "types": [],
+          "default": "<cmath>"
+        }
+      ],
+      "input": [],
+      "statement": [],
+      "extra": [],
+      "advanced": true
+    },
+    {
+      "id": "program.use_module",
+      "version": 1,
+      "category": "program",
+      "shape": "definition",
+      "output": null,
+      "label": {
+        "friendly": "use header of module %MODULE",
+        "cpp": "#include \"%MODULE.hpp\""
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Includes the header of another module of the project in this module's code, wherever the block is. The blocks include the headers of the modules they use themselves; this is for an include written out, as courses write it. A module that shares nothing has no header, and then the block adds nothing.",
+      "field": [
+        {
+          "name": "MODULE",
+          "kind": "module",
+          "options": [],
+          "types": [],
+          "default": null
+        }
+      ],
+      "input": [],
+      "statement": [],
+      "extra": [],
+      "advanced": true
+    },
+    {
+      "id": "program.use_namespace",
+      "version": 1,
+      "category": "program",
+      "shape": "definition",
+      "output": null,
+      "label": {
+        "friendly": "use namespace %NS in this file",
+        "cpp": "using namespace %NS;"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Lets the code of this module name what a namespace holds without writing the namespace's name in front, as textbooks write cout for std::cout. It never changes another module's code.",
+      "field": [
+        {
+          "name": "NS",
+          "kind": "namespace",
+          "options": [],
+          "types": [],
+          "default": "::std"
+        }
+      ],
+      "input": [],
+      "statement": [],
       "extra": []
+    },
+    {
+      "id": "program.use_namespace_here",
+      "version": 1,
+      "category": "program",
+      "shape": "statement",
+      "output": null,
+      "label": {
+        "friendly": "use namespace %NS here",
+        "cpp": "using namespace %NS;"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Lets the blocks after this one, to the end of the blocks it is in, name what a namespace holds without writing the namespace's name in front, as textbooks write cout for std::cout. The blocks before it and other functions keep the full names.",
+      "field": [
+        {
+          "name": "NS",
+          "kind": "namespace",
+          "options": [],
+          "types": [],
+          "default": "::std"
+        }
+      ],
+      "input": [],
+      "statement": [],
+      "extra": []
+    },
+    {
+      "id": "text.as_text",
+      "version": 1,
+      "category": "text",
+      "shape": "reporter",
+      "output": "std::string",
+      "label": {
+        "friendly": "%VALUE as text",
+        "cpp": "std::to_string(%VALUE)"
+      },
+      "lowering": "builtin",
+      "headers": [
+        "<string>"
+      ],
+      "help": "A value as text, written as print writes it: a decimal number with the decimal places 'show numbers with' chose, true or false for a true/false value. A struct cannot be turned into text in one go; join its fields instead.",
+      "field": [],
+      "input": [
+        {
+          "name": "VALUE",
+          "check": "any",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "num": "42"
+            }
+          ]
+        }
+      ],
+      "statement": [],
+      "extra": []
+    },
+    {
+      "id": "text.case",
+      "version": 1,
+      "category": "text",
+      "shape": "reporter",
+      "output": "std::string",
+      "label": {
+        "friendly": "%CASE %TEXT",
+        "cpp": "b2c::to_lower(%TEXT)"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "The text in lowercase or in uppercase. Only the letters A to Z change; every other character stays as it is.",
+      "field": [
+        {
+          "name": "CASE",
+          "kind": "dropdown",
+          "options": [
+            [
+              "lowercase",
+              "lower"
+            ],
+            [
+              "uppercase",
+              "upper"
+            ]
+          ],
+          "types": [],
+          "default": "lower"
+        }
+      ],
+      "input": [
+        {
+          "name": "TEXT",
+          "check": "text",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "str": "Hello"
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "std::string"
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "input": "TEXT"
+        }
+      ]
     },
     {
       "id": "text.char",
@@ -1129,11 +3441,152 @@
       "extra": []
     },
     {
+      "id": "text.find",
+      "version": 1,
+      "category": "text",
+      "shape": "predicate",
+      "output": "bool",
+      "label": {
+        "friendly": "%TEXT %OP %PART",
+        "cpp": "%TEXT.find(%PART) != std::string::npos"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Whether a text contains another text, starts with it or ends with it.",
+      "field": [
+        {
+          "name": "OP",
+          "kind": "dropdown",
+          "options": [
+            [
+              "contains",
+              "contains"
+            ],
+            {
+              "label": "starts with",
+              "value": "starts",
+              "requires": {
+                "standard": "c++20",
+                "fallback": true
+              }
+            },
+            {
+              "label": "ends with",
+              "value": "ends",
+              "requires": {
+                "standard": "c++20",
+                "fallback": true
+              }
+            }
+          ],
+          "types": [],
+          "default": "contains"
+        }
+      ],
+      "input": [
+        {
+          "name": "TEXT",
+          "check": "text",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "str": "hello"
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "std::string"
+          }
+        },
+        {
+          "name": "PART",
+          "check": "text",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "str": "ell"
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "std::string"
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "input": "TEXT"
+        },
+        {
+          "input": "PART"
+        }
+      ]
+    },
+    {
+      "id": "text.format",
+      "version": 1,
+      "category": "text",
+      "shape": "reporter",
+      "output": "std::string",
+      "label": {
+        "friendly": "format %FORMAT with %ITEM …",
+        "cpp": "std::format(%FORMAT, %ITEM, …)"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Text from a pattern: each {} is replaced by the next value, in order, and {:.2f} shows a decimal number with 2 decimal places. With C++20 it is std::format, which needs GCC 13 or newer; with C++17 a helper writes the same text.",
+      "field": [
+        {
+          "name": "FORMAT",
+          "kind": "text",
+          "options": [],
+          "types": [],
+          "default": "{} scored {}"
+        }
+      ],
+      "input": [
+        {
+          "name": "ITEM",
+          "check": "any",
+          "optional": false,
+          "repeat": {
+            "count": "itemCount",
+            "plus": 0
+          },
+          "default": [
+            {
+              "str": ""
+            }
+          ]
+        }
+      ],
+      "statement": [],
+      "extra": [
+        {
+          "name": "itemCount",
+          "kind": "count",
+          "min": 1,
+          "max": 32,
+          "default": "2",
+          "types": []
+        }
+      ],
+      "requires": {
+        "standard": "c++20",
+        "capability": "stdFormat",
+        "fallback": true
+      }
+    },
+    {
       "id": "text.join",
       "version": 1,
       "category": "text",
       "shape": "reporter",
-      "output": "string",
+      "output": "std::string",
       "label": {
         "friendly": "join %ITEM …",
         "cpp": "%ITEM + …"
@@ -1173,19 +3626,113 @@
       ]
     },
     {
+      "id": "text.length",
+      "version": 1,
+      "category": "text",
+      "shape": "reporter",
+      "output": "int",
+      "label": {
+        "friendly": "length of %TEXT",
+        "cpp": "static_cast<int>(%TEXT.size())"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "The number of characters in a text.",
+      "field": [],
+      "input": [
+        {
+          "name": "TEXT",
+          "check": "text",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "str": "hello"
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "std::string"
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "input": "TEXT"
+        }
+      ]
+    },
+    {
+      "id": "text.letter",
+      "version": 1,
+      "category": "text",
+      "shape": "reporter",
+      "output": "char",
+      "label": {
+        "friendly": "letter %INDEX of %TEXT",
+        "cpp": "%TEXT.at(%INDEX)"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "The character at a position of a text, counting from 0. A position outside the text stops the program with an out-of-range error.",
+      "field": [],
+      "input": [
+        {
+          "name": "INDEX",
+          "check": "integer",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "num": "0"
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "int"
+          }
+        },
+        {
+          "name": "TEXT",
+          "check": "text",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "str": "hello"
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "std::string"
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "input": "INDEX"
+        },
+        {
+          "input": "TEXT"
+        }
+      ]
+    },
+    {
       "id": "text.literal",
       "version": 1,
       "category": "text",
       "shape": "reporter",
-      "output": "string",
+      "output": "std::string",
       "label": {
         "friendly": "\"%VALUE\"",
         "cpp": "\"%VALUE\""
       },
       "lowering": "builtin",
-      "headers": [
-        "<string>"
-      ],
+      "headers": [],
       "help": "A piece of text.",
       "field": [
         {
@@ -1201,6 +3748,659 @@
       "extra": []
     },
     {
+      "id": "text.part",
+      "version": 1,
+      "category": "text",
+      "shape": "reporter",
+      "output": "std::string",
+      "label": {
+        "friendly": "part of %TEXT from %START length %LENGTH",
+        "cpp": "%TEXT.substr(%START, %LENGTH)"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "The characters of a text from a position, counting from 0, up to this many of them; fewer when the text ends first. A start past the end of the text stops the program with an out-of-range error.",
+      "field": [],
+      "input": [
+        {
+          "name": "TEXT",
+          "check": "text",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "str": "hello"
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "std::string"
+          }
+        },
+        {
+          "name": "START",
+          "check": "integer",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "num": "1"
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "int"
+          }
+        },
+        {
+          "name": "LENGTH",
+          "check": "integer",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "num": "3"
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "int"
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "input": "TEXT"
+        },
+        {
+          "input": "START"
+        },
+        {
+          "input": "LENGTH"
+        }
+      ]
+    },
+    {
+      "id": "text.replace",
+      "version": 1,
+      "category": "text",
+      "shape": "reporter",
+      "output": "std::string",
+      "label": {
+        "friendly": "replace all %OLD with %NEW in %TEXT",
+        "cpp": "b2c::replace_all(%TEXT, %OLD, %NEW)"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "The text with every place where the first text occurs replaced by the second. An empty first text changes nothing.",
+      "field": [],
+      "input": [
+        {
+          "name": "OLD",
+          "check": "text",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "str": "a"
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "std::string"
+          }
+        },
+        {
+          "name": "NEW",
+          "check": "text",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "str": "o"
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "std::string"
+          }
+        },
+        {
+          "name": "TEXT",
+          "check": "text",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "str": "banana"
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "std::string"
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "input": "OLD"
+        },
+        {
+          "input": "NEW"
+        },
+        {
+          "input": "TEXT"
+        }
+      ]
+    },
+    {
+      "id": "text.split",
+      "version": 1,
+      "category": "text",
+      "shape": "reporter",
+      "output": "std::vector<std::string>",
+      "label": {
+        "friendly": "split %TEXT by %SEPARATOR",
+        "cpp": "b2c::split(%TEXT, %SEPARATOR)"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "A list of the parts of a text between its separators. Two separators in a row give an empty part, and an empty separator gives one part for each character.",
+      "field": [],
+      "input": [
+        {
+          "name": "TEXT",
+          "check": "text",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "str": "a b"
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "std::string"
+          }
+        },
+        {
+          "name": "SEPARATOR",
+          "check": "text",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "str": " "
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "std::string"
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "input": "TEXT"
+        },
+        {
+          "input": "SEPARATOR"
+        }
+      ]
+    },
+    {
+      "id": "text.to_number",
+      "version": 1,
+      "category": "text",
+      "shape": "reporter",
+      "output": "field:TO",
+      "label": {
+        "friendly": "text %TEXT as number %TO",
+        "cpp": "std::stoi(%TEXT)"
+      },
+      "lowering": "builtin",
+      "headers": [
+        "<string>"
+      ],
+      "help": "The number at the start of a text: 12abc gives 12. A text that does not start with a number throws an invalid argument error, and a number too large for its type throws an out-of-range error; the Errors category has the blocks that catch them.",
+      "field": [
+        {
+          "name": "TO",
+          "kind": "type",
+          "options": [],
+          "types": [
+            "int",
+            "double"
+          ],
+          "default": "int"
+        }
+      ],
+      "input": [
+        {
+          "name": "TEXT",
+          "check": "text",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "str": "42"
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "std::string"
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "input": "TEXT"
+        }
+      ]
+    },
+    {
+      "id": "text.trim",
+      "version": 1,
+      "category": "text",
+      "shape": "reporter",
+      "output": "std::string",
+      "label": {
+        "friendly": "trim %TEXT",
+        "cpp": "b2c::trim(%TEXT)"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "The text without the spaces and tabs at its start and end.",
+      "field": [],
+      "input": [
+        {
+          "name": "TEXT",
+          "check": "text",
+          "optional": false,
+          "repeat": null,
+          "default": [
+            {
+              "str": "  hello  "
+            }
+          ],
+          "type": {
+            "kind": "type",
+            "type": "std::string"
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "input": "TEXT"
+        }
+      ]
+    },
+    {
+      "id": "type.enum",
+      "version": 1,
+      "category": "types",
+      "shape": "definition",
+      "output": null,
+      "label": {
+        "friendly": "enum %NAME values … share with other modules %SHARED",
+        "cpp": "enum class %NAME { … };"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Defines an enum: a new type whose values are the names listed here, such as the choices of a menu. Add values with ⊕ and remove them with ⊖.",
+      "field": [
+        {
+          "name": "NAME",
+          "kind": "symbol_decl",
+          "options": [],
+          "types": [],
+          "default": null
+        },
+        {
+          "name": "SHARED",
+          "kind": "checkbox",
+          "options": [],
+          "types": [],
+          "default": false,
+          "omitDefault": true
+        }
+      ],
+      "input": [],
+      "statement": [],
+      "extra": [
+        {
+          "name": "values",
+          "kind": "values",
+          "min": 0,
+          "max": 64,
+          "default": null,
+          "types": []
+        }
+      ],
+      "namespaceMember": true
+    },
+    {
+      "id": "type.enum_value",
+      "version": 1,
+      "category": "types",
+      "shape": "reporter",
+      "output": "E",
+      "typeVars": {
+        "E": "enum"
+      },
+      "label": {
+        "friendly": "%ENUM %VALUE",
+        "cpp": "%ENUM::%VALUE"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "One value of an enum.",
+      "field": [
+        {
+          "name": "ENUM",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "var",
+            "name": "E"
+          }
+        },
+        {
+          "name": "VALUE",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null
+        }
+      ],
+      "input": [],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "field": "ENUM"
+        }
+      ],
+      "members": {
+        "VALUE": "E"
+      }
+    },
+    {
+      "id": "type.field",
+      "version": 1,
+      "category": "types",
+      "shape": "reporter",
+      "output": "symbol:MEMBER",
+      "typeVars": {
+        "S": "struct"
+      },
+      "label": {
+        "friendly": "%MEMBER of %OBJ",
+        "cpp": "%OBJ.%MEMBER"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "The value of one field of a struct value.",
+      "field": [
+        {
+          "name": "MEMBER",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null
+        }
+      ],
+      "input": [
+        {
+          "name": "OBJ",
+          "check": "any",
+          "optional": false,
+          "repeat": null,
+          "default": [],
+          "type": {
+            "kind": "var",
+            "name": "S"
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "input": "OBJ"
+        }
+      ],
+      "members": {
+        "MEMBER": "S"
+      }
+    },
+    {
+      "id": "type.new",
+      "version": 1,
+      "category": "types",
+      "shape": "reporter",
+      "output": "S",
+      "typeVars": {
+        "S": "struct"
+      },
+      "label": {
+        "friendly": "new %TYPE with %FIELD …",
+        "cpp": "%TYPE{%FIELD, …}"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Makes a value of a struct from a value for each of its fields, in the order the struct lists them. An empty part leaves its field empty (0, false or empty text).",
+      "field": [
+        {
+          "name": "TYPE",
+          "kind": "type",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "var",
+            "name": "S"
+          }
+        }
+      ],
+      "input": [
+        {
+          "name": "FIELD",
+          "check": "any",
+          "optional": true,
+          "repeat": {
+            "count": "fieldCount",
+            "plus": 0
+          },
+          "default": [],
+          "type": {
+            "field": "TYPE",
+            "kind": "member"
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [
+        {
+          "name": "fieldCount",
+          "kind": "count",
+          "min": 0,
+          "max": 64,
+          "default": "0",
+          "types": []
+        }
+      ],
+      "order": [
+        {
+          "field": "TYPE"
+        },
+        {
+          "input": "FIELD"
+        }
+      ]
+    },
+    {
+      "id": "type.set_field",
+      "version": 1,
+      "category": "types",
+      "shape": "statement",
+      "output": null,
+      "typeVars": {
+        "S": "struct"
+      },
+      "label": {
+        "friendly": "set %MEMBER of %VAR to %VALUE",
+        "cpp": "%VAR.%MEMBER = %VALUE;"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Gives one field of a struct variable a new value.",
+      "field": [
+        {
+          "name": "MEMBER",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null
+        },
+        {
+          "name": "VAR",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "var",
+            "name": "S"
+          }
+        }
+      ],
+      "input": [
+        {
+          "name": "VALUE",
+          "check": "any",
+          "optional": false,
+          "repeat": null,
+          "default": [],
+          "type": {
+            "field": "MEMBER",
+            "kind": "symbol"
+          },
+          "assign": true
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "field": "VAR"
+        },
+        {
+          "input": "VALUE"
+        }
+      ],
+      "members": {
+        "MEMBER": "S"
+      }
+    },
+    {
+      "id": "type.struct",
+      "version": 1,
+      "category": "types",
+      "shape": "definition",
+      "output": null,
+      "label": {
+        "friendly": "struct %NAME has … comparable %COMPARABLE printable %PRINTABLE share with other modules %SHARED",
+        "cpp": "struct %NAME { … };"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Defines a struct: a new type whose values hold one value of each of its fields. Add fields with ⊕ and remove them with ⊖; each starts with its default value, or empty (0, false or empty text) without one. Tick comparable to compare and sort its values, and printable to print them.",
+      "field": [
+        {
+          "name": "NAME",
+          "kind": "symbol_decl",
+          "options": [],
+          "types": [],
+          "default": null
+        },
+        {
+          "name": "COMPARABLE",
+          "kind": "checkbox",
+          "options": [],
+          "types": [],
+          "default": false
+        },
+        {
+          "name": "PRINTABLE",
+          "kind": "checkbox",
+          "options": [],
+          "types": [],
+          "default": false
+        },
+        {
+          "name": "SHARED",
+          "kind": "checkbox",
+          "options": [],
+          "types": [],
+          "default": false,
+          "omitDefault": true
+        }
+      ],
+      "input": [
+        {
+          "name": "DEFAULT",
+          "check": "any",
+          "optional": true,
+          "repeat": {
+            "count": "fields",
+            "plus": 0
+          },
+          "default": [],
+          "type": {
+            "field": "NAME",
+            "kind": "member"
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [
+        {
+          "name": "fields",
+          "kind": "fields",
+          "min": 0,
+          "max": 64,
+          "default": null,
+          "types": [
+            "int",
+            "double",
+            "bool",
+            "char",
+            "std::string"
+          ],
+          "typeClass": "value"
+        }
+      ],
+      "namespaceMember": true,
+      "order": [
+        {
+          "input": "DEFAULT"
+        }
+      ]
+    },
+    {
       "id": "var.change",
       "version": 1,
       "category": "variables",
@@ -1212,7 +4412,7 @@
       },
       "lowering": "builtin",
       "headers": [],
-      "help": "Adds to a variable (+=); choose down by (-=), times (*=), divided by (/=) or mod (%=) in the menu to subtract, multiply, divide or keep the remainder instead.",
+      "help": "Adds to a variable (+=); choose down by (-=), times (*=), divided by (/=) or mod (%=) in the menu to subtract, multiply, divide or keep the remainder instead, or add to the end (+=) to add text or a character to the end of a text variable. With advanced blocks shown, the menu also has the bitwise forms (&=, |=, ^=, <<=, >>=) for whole numbers.",
       "field": [
         {
           "name": "VAR",
@@ -1244,7 +4444,36 @@
             [
               "mod",
               "mod"
-            ]
+            ],
+            [
+              "add to the end",
+              "append"
+            ],
+            {
+              "label": "bitwise and",
+              "value": "and",
+              "advanced": true
+            },
+            {
+              "label": "bitwise or",
+              "value": "or",
+              "advanced": true
+            },
+            {
+              "label": "bitwise xor",
+              "value": "xor",
+              "advanced": true
+            },
+            {
+              "label": "shifted left by",
+              "value": "shl",
+              "advanced": true
+            },
+            {
+              "label": "shifted right by",
+              "value": "shr",
+              "advanced": true
+            }
           ],
           "types": [],
           "default": "add"
@@ -1253,7 +4482,7 @@
       "input": [
         {
           "name": "BY",
-          "check": "number",
+          "check": "any",
           "optional": false,
           "repeat": null,
           "default": [
@@ -1272,13 +4501,16 @@
       "category": "variables",
       "shape": "statement",
       "output": null,
+      "typeVars": {
+        "T": "value"
+      },
       "label": {
         "friendly": "create %TYPE variable %NAME = %VALUE constant %CONST",
         "cpp": "%TYPE %NAME = %VALUE;"
       },
       "lowering": "builtin",
       "headers": [],
-      "help": "Creates a variable. It can be used by the blocks after it in the same place.",
+      "help": "Creates a variable. It can be used by the blocks after it in the same place. Its ⚙ makes it constexpr (a whole number, decimal number, character or true/false value fixed when the program is built) or static (created once, keeping its value between calls).",
       "field": [
         {
           "name": "TYPE",
@@ -1290,16 +4522,33 @@
             "bool",
             "char",
             "std::string",
-            "auto"
+            "auto",
+            {
+              "std::vector": "int"
+            },
+            {
+              "std::vector": "double"
+            },
+            {
+              "std::vector": "std::string"
+            }
           ],
-          "default": "int"
+          "default": "int",
+          "type": {
+            "kind": "var",
+            "name": "T"
+          }
         },
         {
           "name": "NAME",
           "kind": "symbol_decl",
           "options": [],
           "types": [],
-          "default": null
+          "default": null,
+          "type": {
+            "kind": "var",
+            "name": "T"
+          }
         },
         {
           "name": "CONST",
@@ -1307,6 +4556,27 @@
           "options": [],
           "types": [],
           "default": false
+        },
+        {
+          "name": "CONSTEXPR",
+          "kind": "checkbox",
+          "options": [],
+          "types": [],
+          "default": false,
+          "omitDefault": true,
+          "popover": "constexpr: its value is fixed when the program is built",
+          "mark": "constexpr"
+        },
+        {
+          "name": "STATIC",
+          "kind": "checkbox",
+          "options": [],
+          "types": [],
+          "default": false,
+          "omitDefault": true,
+          "advanced": true,
+          "popover": "static: keeps its value from one call of the function to the next",
+          "mark": "static"
         }
       ],
       "input": [
@@ -1315,11 +4585,61 @@
           "check": "any",
           "optional": true,
           "repeat": null,
-          "default": []
+          "default": [],
+          "type": {
+            "kind": "var",
+            "name": "T"
+          }
         }
       ],
       "statement": [],
-      "extra": []
+      "extra": [],
+      "order": [
+        {
+          "field": "TYPE"
+        },
+        {
+          "field": "NAME"
+        },
+        {
+          "input": "VALUE"
+        }
+      ]
+    },
+    {
+      "id": "var.flip",
+      "version": 1,
+      "category": "variables",
+      "shape": "statement",
+      "output": null,
+      "label": {
+        "friendly": "flip %VAR",
+        "cpp": "%VAR = !%VAR;"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Turns a true/false variable to the other value: true becomes false, and false becomes true.",
+      "field": [
+        {
+          "name": "VAR",
+          "kind": "symbol_ref",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "type",
+            "type": "bool"
+          }
+        }
+      ],
+      "input": [],
+      "statement": [],
+      "extra": [],
+      "order": [
+        {
+          "field": "VAR"
+        }
+      ]
     },
     {
       "id": "var.get",
@@ -1348,11 +4668,122 @@
       "extra": []
     },
     {
+      "id": "var.global",
+      "version": 1,
+      "category": "variables",
+      "shape": "definition",
+      "output": null,
+      "typeVars": {
+        "T": "value"
+      },
+      "label": {
+        "friendly": "global %KIND %TYPE %NAME = %VALUE share with other modules %SHARED",
+        "cpp": "%TYPE %NAME = %VALUE;"
+      },
+      "lowering": "builtin",
+      "headers": [],
+      "help": "Creates a variable, or a constant, that every function of the module can use, wherever the block is. A constant needs a value and never changes.",
+      "field": [
+        {
+          "name": "KIND",
+          "kind": "dropdown",
+          "options": [
+            [
+              "variable",
+              "variable"
+            ],
+            [
+              "constant",
+              "constant"
+            ]
+          ],
+          "types": [],
+          "default": "variable"
+        },
+        {
+          "name": "TYPE",
+          "kind": "type",
+          "options": [],
+          "types": [
+            "int",
+            "double",
+            "bool",
+            "char",
+            "std::string",
+            "auto",
+            {
+              "std::vector": "int"
+            },
+            {
+              "std::vector": "double"
+            },
+            {
+              "std::vector": "std::string"
+            }
+          ],
+          "default": "int",
+          "type": {
+            "kind": "var",
+            "name": "T"
+          }
+        },
+        {
+          "name": "NAME",
+          "kind": "symbol_decl",
+          "options": [],
+          "types": [],
+          "default": null,
+          "type": {
+            "kind": "var",
+            "name": "T"
+          }
+        },
+        {
+          "name": "SHARED",
+          "kind": "checkbox",
+          "options": [],
+          "types": [],
+          "default": false,
+          "omitDefault": true
+        }
+      ],
+      "input": [
+        {
+          "name": "VALUE",
+          "check": "any",
+          "optional": true,
+          "repeat": null,
+          "default": [],
+          "type": {
+            "kind": "var",
+            "name": "T"
+          }
+        }
+      ],
+      "statement": [],
+      "extra": [],
+      "namespaceMember": true,
+      "order": [
+        {
+          "field": "TYPE"
+        },
+        {
+          "field": "NAME"
+        },
+        {
+          "input": "VALUE"
+        }
+      ]
+    },
+    {
       "id": "var.set",
       "version": 1,
       "category": "variables",
       "shape": "statement",
       "output": null,
+      "typeVars": {
+        "T": "value"
+      },
       "label": {
         "friendly": "set %VAR to %VALUE",
         "cpp": "%VAR = %VALUE;"
@@ -1366,7 +4797,11 @@
           "kind": "symbol_ref",
           "options": [],
           "types": [],
-          "default": null
+          "default": null,
+          "type": {
+            "kind": "var",
+            "name": "T"
+          }
         }
       ],
       "input": [
@@ -1375,11 +4810,24 @@
           "check": "any",
           "optional": false,
           "repeat": null,
-          "default": []
+          "default": [],
+          "type": {
+            "kind": "var",
+            "name": "T"
+          },
+          "assign": true
         }
       ],
       "statement": [],
-      "extra": []
+      "extra": [],
+      "order": [
+        {
+          "field": "VAR"
+        },
+        {
+          "input": "VALUE"
+        }
+      ]
     }
   ],
   "toolbox": {
@@ -1400,18 +4848,64 @@
             "block": "program.exit",
             "label": null,
             "preset": null
+          },
+          {
+            "block": "program.use_header",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "program.use_module",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "program.namespace",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "program.use_namespace",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "program.use_namespace_here",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "program.check",
+            "label": null,
+            "preset": null
           }
         ]
       },
       {
         "id": "variables",
         "name": "Variables",
-        "icon": "𝑥",
+        "icon": "x",
         "colour": "variables",
         "dynamic": "variables",
         "entry": [
           {
             "block": "var.declare",
+            "label": null,
+            "preset": {
+              "fields": {
+                "TYPE": "int"
+              },
+              "inputs": {
+                "VALUE": [
+                  {
+                    "num": "0"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "block": "var.global",
             "label": null,
             "preset": {
               "fields": {
@@ -1457,6 +4951,36 @@
           },
           {
             "block": "math.convert",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "math.fn",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "math.abs",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "math.minmax",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "math.fn_two",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "math.clamp",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "math.random_real",
             "label": null,
             "preset": null
           }
@@ -1509,7 +5033,62 @@
             "preset": null
           },
           {
+            "block": "text.format",
+            "label": null,
+            "preset": null
+          },
+          {
             "block": "text.char",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "text.length",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "text.letter",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "text.case",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "text.split",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "text.to_number",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "text.as_text",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "text.find",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "text.part",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "text.trim",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "text.replace",
             "label": null,
             "preset": null
           }
@@ -1518,12 +5097,27 @@
       {
         "id": "control",
         "name": "Control",
-        "icon": "⑂",
+        "icon": "⋔",
         "colour": "control",
         "dynamic": null,
         "entry": [
           {
             "block": "control.if",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "control.switch",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "control.fallthrough",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "control.wait",
             "label": null,
             "preset": null
           }
@@ -1547,6 +5141,11 @@
             "preset": null
           },
           {
+            "block": "control.do_while",
+            "label": null,
+            "preset": null
+          },
+          {
             "block": "control.for_range",
             "label": null,
             "preset": null
@@ -1563,6 +5162,16 @@
           },
           {
             "block": "control.continue",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "coll.for_each",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "coll.for_each_pair",
             "label": null,
             "preset": null
           }
@@ -1592,6 +5201,11 @@
                 ]
               }
             }
+          },
+          {
+            "block": "io.decimals",
+            "label": null,
+            "preset": null
           }
         ]
       },
@@ -1613,7 +5227,307 @@
             "preset": null
           }
         ]
+      },
+      {
+        "id": "collections",
+        "name": "Collections",
+        "icon": "☰",
+        "colour": "collections",
+        "dynamic": null,
+        "entry": [
+          {
+            "block": "coll.add",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "coll.item",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "coll.set_item",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "coll.length",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "coll.is_empty",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "coll.list_of",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "coll.contains",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "coll.remove_at",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "coll.remove_value",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "coll.clear",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "coll.sort",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "coll.next",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "coll.remove_next",
+            "label": null,
+            "preset": null
+          }
+        ]
+      },
+      {
+        "id": "types",
+        "name": "Types",
+        "icon": "◆",
+        "colour": "types",
+        "dynamic": null,
+        "entry": [
+          {
+            "block": "type.struct",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "type.new",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "type.field",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "type.set_field",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "type.enum",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "type.enum_value",
+            "label": null,
+            "preset": null
+          }
+        ]
+      },
+      {
+        "id": "files",
+        "name": "Files",
+        "icon": "▤",
+        "colour": "files",
+        "dynamic": null,
+        "entry": [
+          {
+            "block": "file.for_each_line",
+            "label": null,
+            "preset": {
+              "extra": {
+                "hasFailed": true
+              }
+            }
+          },
+          {
+            "block": "file.open",
+            "label": null,
+            "preset": {
+              "extra": {
+                "hasFailed": true
+              }
+            }
+          },
+          {
+            "block": "file.read_line",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "file.write",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "file.exists",
+            "label": null,
+            "preset": null
+          }
+        ]
+      },
+      {
+        "id": "errors",
+        "name": "Errors",
+        "icon": "⚠",
+        "colour": "errors",
+        "dynamic": null,
+        "entry": [
+          {
+            "block": "error.try",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "error.throw",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "error.message",
+            "label": null,
+            "preset": null
+          },
+          {
+            "block": "error.rethrow",
+            "label": null,
+            "preset": null
+          }
+        ]
       }
     ]
-  }
+  },
+  "types": [
+    {
+      "name": "void",
+      "arity": 0,
+      "label": "void",
+      "header": null
+    },
+    {
+      "name": "bool",
+      "arity": 0,
+      "label": "bool",
+      "header": null
+    },
+    {
+      "name": "char",
+      "arity": 0,
+      "label": "char",
+      "header": null
+    },
+    {
+      "name": "int",
+      "arity": 0,
+      "label": "int",
+      "header": null
+    },
+    {
+      "name": "double",
+      "arity": 0,
+      "label": "double",
+      "header": null
+    },
+    {
+      "name": "std::string",
+      "arity": 0,
+      "label": "string",
+      "header": "<string>"
+    },
+    {
+      "name": "std::vector",
+      "arity": 1,
+      "label": "list of %1",
+      "header": "<vector>"
+    },
+    {
+      "name": "std::deque",
+      "arity": 1,
+      "label": "deque of %1",
+      "header": "<deque>"
+    },
+    {
+      "name": "std::set",
+      "arity": 1,
+      "label": "set of %1",
+      "header": "<set>"
+    },
+    {
+      "name": "std::map",
+      "arity": 2,
+      "label": "map from %1 to %2",
+      "header": "<map>"
+    },
+    {
+      "name": "std::queue",
+      "arity": 1,
+      "label": "queue of %1",
+      "header": "<queue>"
+    },
+    {
+      "name": "std::stack",
+      "arity": 1,
+      "label": "stack of %1",
+      "header": "<stack>"
+    },
+    {
+      "name": "std::priority_queue",
+      "arity": 1,
+      "label": "priority queue of %1",
+      "header": "<queue>"
+    },
+    {
+      "name": "std::ifstream",
+      "arity": 0,
+      "label": "input file",
+      "header": "<fstream>"
+    },
+    {
+      "name": "std::ofstream",
+      "arity": 0,
+      "label": "output file",
+      "header": "<fstream>"
+    },
+    {
+      "name": "std::exception",
+      "arity": 0,
+      "label": "error",
+      "header": "<exception>"
+    },
+    {
+      "name": "std::runtime_error",
+      "arity": 0,
+      "label": "runtime error",
+      "header": "<stdexcept>"
+    },
+    {
+      "name": "std::invalid_argument",
+      "arity": 0,
+      "label": "invalid argument error",
+      "header": "<stdexcept>"
+    },
+    {
+      "name": "std::out_of_range",
+      "arity": 0,
+      "label": "out-of-range error",
+      "header": "<stdexcept>"
+    }
+  ]
 }

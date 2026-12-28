@@ -1,0 +1,152 @@
+{
+  "cases": [
+    {
+      "case": "conversion",
+      "code": "C:-Wconversion",
+      "raw": "/home/student/.cache/blocks2cpp/build/gen/main.cpp:3:17: conversion from 'long long int' to 'int' may change value [-Wconversion]",
+      "severity": "warning",
+      "source": "compiler"
+    },
+    {
+      "case": "float-conversion",
+      "code": "C:-Wfloat-conversion",
+      "raw": "/home/student/.cache/blocks2cpp/build/gen/main.cpp:3:13: conversion from 'double' to 'int' may change value [-Wfloat-conversion]",
+      "severity": "warning",
+      "source": "compiler"
+    },
+    {
+      "case": "sign-conversion",
+      "code": "C:-Wsign-conversion",
+      "raw": "/home/student/.cache/blocks2cpp/build/gen/main.cpp:3:22: conversion to 'unsigned int' from 'int' may change the sign of the result [-Wsign-conversion]",
+      "severity": "warning",
+      "source": "compiler"
+    },
+    {
+      "case": "sign-compare",
+      "code": "C:-Wsign-compare",
+      "raw": "/home/student/.cache/blocks2cpp/build/gen/main.cpp:5:14: comparison of integer expressions of different signedness: 'int' and 'std::vector<int>::size_type' {aka 'long unsigned int'} [-Wsign-compare]",
+      "severity": "warning",
+      "source": "compiler"
+    },
+    {
+      "case": "shadow",
+      "code": "C:-Wshadow",
+      "raw": "/home/student/.cache/blocks2cpp/build/gen/main.cpp:4:13: declaration of 'shadowed' shadows a previous local [-Wshadow]",
+      "severity": "warning",
+      "source": "compiler"
+    },
+    {
+      "case": "shadow-as-error",
+      "code": "C:-Wshadow",
+      "raw": "/home/student/.cache/blocks2cpp/build/gen/main.cpp:3:13: declaration of 'int x' shadows a parameter [-Wshadow]",
+      "severity": "error",
+      "source": "compiler"
+    },
+    {
+      "case": "unused-variable",
+      "code": "C:-Wunused-variable",
+      "raw": "/home/student/.cache/blocks2cpp/build/gen/main.cpp:2:9: unused variable 'unused' [-Wunused-variable]",
+      "severity": "warning",
+      "source": "compiler"
+    },
+    {
+      "case": "unused-but-set-variable",
+      "code": "C:-Wunused-but-set-variable",
+      "raw": "/home/student/.cache/blocks2cpp/build/gen/main.cpp:2:9: variable 'set' set but not used [-Wunused-but-set-variable]",
+      "severity": "warning",
+      "source": "compiler"
+    },
+    {
+      "case": "maybe-uninitialized",
+      "code": "C:-Wmaybe-uninitialized",
+      "raw": "/home/student/.cache/blocks2cpp/build/gen/main.cpp:7:16: 'm' may be used uninitialized [-Wmaybe-uninitialized]",
+      "severity": "warning",
+      "source": "compiler"
+    },
+    {
+      "case": "uninitialized",
+      "code": "C:-Wuninitialized",
+      "raw": "/home/student/.cache/blocks2cpp/build/gen/main.cpp:3:12: 'u' is used uninitialized [-Wuninitialized]",
+      "severity": "warning",
+      "source": "compiler"
+    },
+    {
+      "case": "div-by-zero",
+      "code": "C:-Wdiv-by-zero",
+      "raw": "/home/student/.cache/blocks2cpp/build/gen/main.cpp:2:15: division by zero [-Wdiv-by-zero]",
+      "severity": "warning",
+      "source": "compiler"
+    },
+    {
+      "case": "overflow",
+      "code": "C:-Woverflow",
+      "raw": "/home/student/.cache/blocks2cpp/build/gen/main.cpp:2:14: overflow in conversion from 'int' to 'char' changes value from '300' to '','' [-Woverflow]",
+      "severity": "warning",
+      "source": "compiler"
+    },
+    {
+      "case": "double-promotion",
+      "code": "C:-Wdouble-promotion",
+      "raw": "/home/student/.cache/blocks2cpp/build/gen/main.cpp:3:18: implicit conversion from 'float' to 'double' to match other operand of binary expression [-Wdouble-promotion]",
+      "severity": "warning",
+      "source": "compiler"
+    },
+    {
+      "case": "implicit-fallthrough",
+      "code": "C:-Wimplicit-fallthrough=",
+      "raw": "/home/student/.cache/blocks2cpp/build/gen/main.cpp:5:11: this statement may fall through [-Wimplicit-fallthrough=]",
+      "severity": "warning",
+      "source": "compiler"
+    },
+    {
+      "case": "null-dereference",
+      "code": "C:-Wnull-dereference",
+      "raw": "/home/student/.cache/blocks2cpp/build/gen/main.cpp:3:13: null pointer dereference [-Wnull-dereference]",
+      "severity": "warning",
+      "source": "compiler"
+    },
+    {
+      "case": "missing-header",
+      "code": "C:error",
+      "raw": "/home/student/.cache/blocks2cpp/build/gen/main.cpp:1:10: nothere.h: No such file or directory",
+      "severity": "error",
+      "source": "compiler"
+    },
+    {
+      "case": "format-cxx20",
+      "code": "C:error",
+      "raw": "/home/student/.cache/blocks2cpp/build/gen/main.cpp:1:10: format: No such file or directory",
+      "severity": "error",
+      "source": "compiler"
+    },
+    {
+      "case": "format-cxx17",
+      "code": "C:error",
+      "raw": "/home/student/.cache/blocks2cpp/build/gen/main.cpp:1:10: format: No such file or directory",
+      "severity": "error",
+      "source": "compiler"
+    },
+    {
+      "case": "print-unprintable",
+      "code": "C:error",
+      "raw": "/home/student/.cache/blocks2cpp/build/gen/main.cpp:6:15: no match for 'operator<<' (operand types are 'std::ostream' {aka 'std::basic_ostream<char>'} and 'Point')",
+      "severity": "error",
+      "source": "compiler"
+    },
+    {
+      "case": "undefined-reference",
+      "code": "C:link",
+      "raw": "/home/student/.cache/blocks2cpp/build/gen/main.cpp: In function 'main':\n/home/student/.cache/blocks2cpp/build/gen/main.cpp:3: undefined reference to `f(int)'",
+      "severity": "error",
+      "source": "linker"
+    },
+    {
+      "case": "undefined-reference",
+      "code": "C:link",
+      "raw": "In function 'main':\nld returned 1 exit status",
+      "severity": "error",
+      "source": "linker"
+    }
+  ],
+  "recordedWith": "g++ 12.4.0"
+}

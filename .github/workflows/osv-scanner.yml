@@ -26,6 +26,10 @@ jobs:
       # results to code scanning needs a public repository or GitHub Code
       # Security (then set the repository variable B2C_CODE_SCANNING to "true").
       upload-sarif: ${{ github.event.repository.visibility == 'public' || vars.B2C_CODE_SCANNING == 'true' }}
+      # One configuration for every lockfile: without --config, a lockfile
+      # in another folder (fuzz/Cargo.lock) gets none of the tracked
+      # exceptions, which OSV-Scanner otherwise looks up beside each lockfile.
       scan-args: |-
+        --config=./osv-scanner.toml
         --recursive
         ./

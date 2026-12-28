@@ -19,6 +19,67 @@ export const CANVAS_COLOUR: Readonly<Record<ThemeMode, string>> = Object.freeze(
   dark: '#191d26',
 });
 
+/**
+ * The kinds of slot text the expression editor colours (docs/plans/m3-contracts/expr-slots.md
+ * §2.2): numbers, text and characters, references by symbol kind (variables, functions, types,
+ * fields, enumerators), library names, operators, keywords, and `text` (what is not understood:
+ * a draft, shown with a dotted underline). Each is the CSS class `b2c-tok-<kind>`.
+ */
+export const SLOT_TOKEN_KINDS = [
+  'num',
+  'str',
+  'chr',
+  'var',
+  'fn',
+  'type',
+  'field',
+  'enum',
+  'lib',
+  'op',
+  'kw',
+  'text',
+] as const;
+
+/** A kind of slot text ({@link SLOT_TOKEN_KINDS}). */
+export type SlotTokenKind = (typeof SLOT_TOKEN_KINDS)[number];
+
+/** The colours of an expression slot in one theme. */
+export interface SlotPalette {
+  /** The slot's background: Zelos draws every editable field on white, in both themes. */
+  readonly background: string;
+  /** Each kind's text colour, at 4.5:1 or more on {@link background} (04 §4.8). */
+  readonly tokens: Readonly<Record<SlotTokenKind, string>>;
+  /** The wavy underline under a token range a diagnostic names. */
+  readonly error: string;
+}
+
+/**
+ * The token colours of each theme. Blockly's Zelos renderer draws editable fields on white in the
+ * dark theme too (as the number slots show), so both themes colour on the same background; the
+ * theme test checks every colour of each against it. Colour is never the only cue: errors are
+ * underlined and named in the tooltip and Problems.
+ */
+const SLOT_TOKENS: Readonly<Record<SlotTokenKind, string>> = Object.freeze({
+  num: '#a04000',
+  str: '#2a6b2e',
+  chr: '#2a6b2e',
+  var: '#1d4fb8',
+  fn: '#7a2ea6',
+  type: '#0b6670',
+  field: '#4a4fa8',
+  enum: '#8a4b00',
+  lib: '#6a3ea0',
+  op: '#4d5363',
+  kw: '#a8156a',
+  text: '#b3261e',
+});
+
+/** The expression slots' colours per theme. */
+export const SLOT_PALETTE: Readonly<Record<ThemeMode, SlotPalette>> = Object.freeze({
+  light: Object.freeze({ background: '#ffffff', tokens: SLOT_TOKENS, error: '#c62828' }),
+  dark: Object.freeze({ background: '#ffffff', tokens: SLOT_TOKENS, error: '#c62828' }),
+});
+
 /** The block style for blocks of a category. */
 export function categoryBlockStyle(category: CategoryId): string {
   return `b2c_${category}`;

@@ -16,8 +16,9 @@
 //! enough to answer "what is visible here" later, in memory linear in the
 //! number of declarations.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use b2c_ir::CollectBTree;
 use b2c_ir::ids::{BlockId, SymbolId};
 
 /// A node of the [`Trail`], by index.
@@ -64,6 +65,12 @@ impl ListKey {
 pub(crate) const PARAMS_LIST: &str = "#params";
 /// Pseudo-list holding a `for` loop's counter.
 pub(crate) const COUNTER_LIST: &str = "#counter";
+/// Pseudo-list holding the variables a loop over items declares: a *for
+/// each* item, a map's key and value, a file's line (w2.md §2.13). Like
+/// [`COUNTER_LIST`], it encloses the loop's `BODY` only, which is lowered
+/// joined to it: C++ treats the loop's declaration and its body as one
+/// scope.
+pub(crate) const ITEM_LIST: &str = "#item";
 
 #[derive(Debug)]
 struct Frame {
@@ -84,6 +91,13 @@ pub(crate) struct Scopes {
     trail: Trail,
     /// The current node of the trail (`None`: nothing is visible).
     head: Option<NodeId>,
+    /// The globals of the module being lowered (w2.md §2.7), by name: seen
+    /// beneath every scope of every item, whatever their canvas position.
+    /// They are not on the trail: the scope query lists them with the
+    /// module's other definitions. Kept across [`Scopes::reset`].
+    globals: BTreeMap<String, SymbolId>,
+    /// The same globals, by symbol.
+    global_syms: BTreeSet<SymbolId>,
 }
 
 /// What [`Scopes::hide`] replaced, to give back to [`Scopes::unhide`].
@@ -97,6 +111,67 @@ impl Scopes {
         self.by_sym.clear();
         self.by_name.clear();
         self.head = None;
+    }
+
+    /// Empties the stack and opens one frame (`key`) that holds what is
+    /// visible at trail node `node`: walking back from it, each name C++ sees
+    /// there (the first one met; a hidden name hides the rest of its name)
+    /// becomes visible again, for name lookups and [`Self::contains`]. The
+    /// current node is `node`, so what is declared next extends the trail
+    /// from it. A parked stack is lowered from its module's parked point
+    /// this way (M3-4, `lower/parked.rs`).
+    pub(crate) fn seed(&mut self, node: Option<NodeId>, key: ListKey) {
+        self.reset();
+        self.head = node;
+        let mut declared = Vec::new();
+        let mut seen: BTreeSet<&str> = BTreeSet::new();
+        let mut at = node;
+        while let Some(index) = at {
+            let Some(step) = self.trail.get(index) else {
+                break;
+            };
+            if seen.insert(step.name.as_str())
+                && let Some(sym) = &step.sym
+            {
+                declared.push((step.name.clone(), sym.clone()));
+            }
+            // Parents always come first.
+            at = step.parent.filter(|parent| *parent < index);
+        }
+        for (name, sym) in &declared {
+            self.by_sym.insert(sym.clone(), 0);
+            self.by_name
+                .entry(name.clone())
+                .or_default()
+                .push((0, sym.clone()));
+        }
+        self.frames.push(Frame {
+            key,
+            joined: false,
+            declared,
+            entry: node,
+        });
+    }
+
+    /// Makes `globals` the module's globals, seen beneath every scope (see
+    /// [`Scopes::globals`]).
+    pub(crate) fn set_globals(&mut self, globals: &BTreeMap<String, SymbolId>) {
+        self.globals.clone_from(globals);
+        self.global_syms = globals.values().cloned().collect_set();
+    }
+
+    /// Adds one global to the module's globals (see [`Scopes::set_globals`]),
+    /// unless one of that name is there already: the first one keeps it.
+    pub(crate) fn add_global(&mut self, name: &str, sym: &SymbolId) {
+        if !self.globals.contains_key(name) {
+            self.globals.insert(name.to_owned(), sym.clone());
+            self.global_syms.insert(sym.clone());
+        }
+    }
+
+    /// Whether a symbol is one of the module's globals.
+    pub(crate) fn is_global(&self, sym: &SymbolId) -> bool {
+        self.global_syms.contains(sym)
     }
 
     /// The current trail node: what is visible here (see [`Trail`]).
@@ -182,17 +257,26 @@ impl Scopes {
             .push((index, sym.clone()));
     }
 
-    /// Whether a symbol is visible here.
+    /// Whether a symbol is visible here: declared in an enclosing scope, or
+    /// one of the module's globals.
     pub(crate) fn contains(&self, sym: &SymbolId) -> bool {
-        self.by_sym.contains_key(sym)
+        self.by_sym.contains_key(sym) || self.global_syms.contains(sym)
     }
 
-    /// The symbol C++ finds for a name here (the innermost declaration).
+    /// The symbol C++ finds for a name here: the innermost declaration, else
+    /// the module's global with that name.
     pub(crate) fn lookup(&self, name: &str) -> Option<&SymbolId> {
         self.by_name
             .get(name)
             .and_then(|stack| stack.last())
             .map(|(_, sym)| sym)
+            .or_else(|| self.globals.get(name))
+    }
+
+    /// Whether a local (not a module's global) of this name is declared in
+    /// an enclosing scope here.
+    pub(crate) fn has_local(&self, name: &str) -> bool {
+        self.by_name.get(name).is_some_and(|stack| !stack.is_empty())
     }
 
     /// A symbol with this name declared in the same C++ scope as the
@@ -309,6 +393,39 @@ mod tests {
         let trail = s.take_trail();
         assert_eq!(trail.len(), 5, "a, b, -c, d and p; nothing for `outside`");
         assert_eq!(s.here(), None);
+    }
+
+    /// A seeded stack sees what was visible at the node: the innermost of
+    /// each name, none behind a hidden name, and declares on from there.
+    #[test]
+    fn seeding_makes_a_node_s_names_visible_again() {
+        let mut s = Scopes::default();
+        s.push(key("m", "BODY"), false);
+        s.declare("x", &sym("x1"));
+        s.declare("y", &sym("y1"));
+        s.push(key("if", "DO0"), false);
+        s.declare("x", &sym("x2"));
+        let mark = s.hide("y");
+        let end = s.here();
+        s.unhide(mark);
+        s.reset();
+        assert!(!s.contains(&sym("x2")));
+
+        s.seed(end, key("p", "#seed"));
+        assert_eq!(s.here(), end);
+        assert!(s.contains(&sym("x2")));
+        assert!(!s.contains(&sym("x1")), "the inner x hides the outer one");
+        assert!(!s.contains(&sym("y1")), "a hidden name hides the outer one");
+        assert_eq!(s.lookup("x"), Some(&sym("x2")));
+        s.push(key("p", "#parked"), false);
+        assert!(s.in_same_scope("x").is_none(), "a new list shadows");
+        s.declare("z", &sym("z"));
+        assert_eq!(walk(&s.trail, s.here()), ["z", "-y", "x", "y", "x"]);
+        s.reset();
+        assert!(!s.contains(&sym("z")) && !s.contains(&sym("x2")));
+        s.seed(None, key("q", "#seed"));
+        assert_eq!(s.here(), None);
+        assert!(s.lookup("x").is_none());
     }
 
     #[test]

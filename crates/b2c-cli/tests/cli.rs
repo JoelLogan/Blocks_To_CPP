@@ -302,12 +302,70 @@ fn generate_writes_cpp() {
         export.to_str().unwrap(),
         "--export",
     ]);
-    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(
-        !std::fs::read_to_string(export.join("main.cpp"))
+        !std::fs::read_to_string(export.join("src").join("main.cpp"))
             .unwrap()
             .contains("Edit the blocks")
     );
+    for file in ["CMakeLists.txt", "Makefile", "README.md", ".b2c-export.json"] {
+        assert!(export.join(file).is_file(), "{file}");
+    }
+    // Not over an earlier export, unless asked to replace it.
+    let again = |replace: bool| {
+        let mut args = vec![
+            "generate",
+            example("hello_world").to_str().unwrap(),
+            "--out",
+            export.to_str().unwrap(),
+            "--export",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+        if replace {
+            args.push(String::from("--replace"));
+        }
+        b2c(&args.iter().map(String::as_str).collect::<Vec<_>>())
+    };
+    let refused = again(false);
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(stderr(&refused).contains("--replace"), "{}", stderr(&refused));
+    // A replacement keeps a file the student changed, and says so.
+    std::fs::write(export.join("Makefile"), "edited").unwrap();
+    let replaced = again(true);
+    assert_eq!(replaced.status.code(), Some(0), "{}", stderr(&replaced));
+    assert!(
+        stderr(&replaced).contains(
+            "Makefile was kept because it was changed after the earlier export (this export's version of it was not written)"
+        ),
+        "{}",
+        stderr(&replaced)
+    );
+    assert_eq!(
+        std::fs::read_to_string(export.join("Makefile")).unwrap(),
+        "edited"
+    );
+    // --replace needs --export.
+    let output = b2c(&[
+        "generate",
+        example("hello_world").to_str().unwrap(),
+        "--out",
+        export.to_str().unwrap(),
+        "--replace",
+    ]);
+    assert_eq!(output.status.code(), Some(2));
+    // --out is created with its missing parents, as without --export.
+    let deep = dir.path().join("a").join("b");
+    let output = b2c(&[
+        "generate",
+        example("hello_world").to_str().unwrap(),
+        "--out",
+        deep.to_str().unwrap(),
+        "--export",
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(deep.join("CMakeLists.txt").is_file());
 }
 
 /// Every file below `dir` (recursively), with its contents.
@@ -501,7 +559,7 @@ fn migrate_leaves_every_example_as_it_is() {
 
 /// A file saved before catalog 1.2.0 with *update* blocks: `migrate`
 /// writes them as *change* blocks (the golden file of the replacement),
-/// names catalog 1.2.0 in `generator`, and leaves nothing to upgrade.
+/// names this app's catalog in `generator`, and leaves nothing to upgrade.
 #[test]
 fn migrate_turns_update_blocks_into_change_blocks() {
     let cases = repo_root().join("crates/b2c-catalog/tests/migrations");
@@ -513,7 +571,11 @@ fn migrate_turns_update_blocks_into_change_blocks() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let expected = std::fs::read_to_string(cases.join("var_update.upgraded.b2c"))
         .unwrap()
-        .replacen("\"catalog\": \"1.1.0\"", "\"catalog\": \"1.2.0\"", 1);
+        .replacen(
+            "\"catalog\": \"1.1.0\"",
+            &format!("\"catalog\": \"{}\"", b2c_build::CATALOG_VERSION),
+            1,
+        );
     assert_eq!(std::fs::read_to_string(&copy).unwrap(), expected);
     let backup = dir.path().join("old.b2c.bak");
     assert!(backup.exists());

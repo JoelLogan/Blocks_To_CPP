@@ -303,6 +303,13 @@ describe('The editor’s layout', () => {
     // A new Empty project has no unsaved changes, so the close asks nothing.
     await focusSeparator(app, 'Resize the C++ panel');
     await pressKey(app.driver, Key.HOME);
+    // Settings writes keep their order, so a change made while the one before is still on its way
+    // waits for it (one IPC round trip); let the first land, so the toggle is the change made
+    // right before the close (features/settings/layout.ts).
+    await waitFor(() => Promise.resolve(savedLayout(settingsFile)?.['rightDockWidth'] === 200), {
+      timeout: UI_TIMEOUT_MS,
+      message: () => `settings.json's ui.layout (${JSON.stringify(savedLayout(settingsFile))})`,
+    });
     await app.driver.findElement(By.css('[data-testid="bottom-dock-toggle"]')).click();
     await app.closeWindow();
     await app.waitForExit();

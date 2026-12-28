@@ -9,7 +9,11 @@
  *   another one in its menu while it was in the toolbox) keeps that variable when it is
  *   visible there, and otherwise takes the first variable visible there that it fits, by name; the
  *   value of *set*, while it is still the start value of the old variable's type, becomes the new
- *   type's (./reshape.ts).
+ *   type's (./reshape.ts);
+ * - a value input still empty gets the start value of the type expected there, when its place
+ *   makes that type known (typed slots, docs/plans/m3-contracts/slots.md §6: an empty `return`
+ *   gets `0` in `main`, `0.0` in a function returning `double`; ./reshape.ts
+ *   `landingStartValues`).
  *
  * This runs when the pointer drag that took the block out ends (`B2cBlockDragger.onDragEnd`,
  * ../sync/drag.ts), inside the drag's Blockly event group, so one Undo removes the block together
@@ -23,22 +27,15 @@
  * in, the gesture that took the block out: a block added another way (with the keyboard) and
  * dragged later is left as it is.
  */
-import type { StaticType } from '@blocks2cpp/b2c-core-wasm';
+import type { TypeJson } from '@blocks2cpp/b2c-core-wasm';
 import { B2cSymbolDeclField, B2cSymbolRefField } from '@blocks2cpp/blockly-ext';
 import * as Blockly from 'blockly/core';
 
 import { fitsGenericBlock } from './contents';
-import { firstFreeName, type DefaultNameKind } from './names';
+import { defaultNameKind, firstFreeName, type DefaultNameKind } from './names';
 import type { B2cBlockInfo } from './presets';
-import { reshapeSetValue } from './reshape';
+import { landingStartValues, reshapeSetValue } from './reshape';
 import { symbolsAtConnection, takenNamesAtDrop, type SymbolSource } from './scope';
-
-/** The kind of default name each block that declares something gets. */
-const NAME_KINDS: Readonly<Record<string, DefaultNameKind>> = Object.freeze({
-  'var.declare': 'variable',
-  'control.for_range': 'loop',
-  'func.define': 'function',
-});
 
 /** What a block created from the toolbox still has of its toolbox item. */
 interface ToolboxOrigin {
@@ -88,26 +85,42 @@ export function noteCreatedFromToolbox(original: Blockly.Block, created: Blockly
   if (info === undefined) {
     return;
   }
-  const kind = NAME_KINDS[info.type];
-  const defaults =
-    kind === undefined
-      ? []
-      : Object.entries(info.declares ?? {})
-          .filter(([field, name]) => declarationName(original, field) === name)
-          .map(([field]) => ({ field, kind }));
+  // The kind of default name of each declaration field, by block and field (./names.ts).
+  const defaults = Object.entries(info.declares ?? {}).flatMap(([field, name]) => {
+    const kind = defaultNameKind(info.type, field);
+    return kind !== undefined && declarationName(original, field) === name ? [{ field, kind }] : [];
+  });
   const field = info.retarget;
   const retarget =
     field !== undefined &&
     (original.getFieldValue(field) as unknown) === presetRef(info.fields?.[field])
       ? field
       : null;
-  if (defaults.length > 0 || retarget !== null) {
-    ORIGINS.set(created, { group: Blockly.Events.getGroup(), defaults, retarget });
-  }
+  // Every block from the toolbox is noted: its empty value inputs may get start values where it
+  // lands, even when it declares nothing and refers to nothing.
+  ORIGINS.set(created, { group: Blockly.Events.getGroup(), defaults, retarget });
+}
+
+/**
+ * Takes note that `created` was just made on the canvas from the toolbox item `info` itself, not
+ * from a flyout block (Quick Insert, ../quick-insert/insert.ts): its declarations still have the
+ * item's names and its reference the item's variable, so it is settled where it goes as a block
+ * dragged from the toolbox is ({@link settleDroppedBlock}, in the same event group).
+ */
+export function noteCreatedFromItem(created: Blockly.Block, info: B2cBlockInfo): void {
+  const defaults = Object.keys(info.declares ?? {}).flatMap((field) => {
+    const kind = defaultNameKind(info.type, field);
+    return kind === undefined ? [] : [{ field, kind }];
+  });
+  ORIGINS.set(created, {
+    group: Blockly.Events.getGroup(),
+    defaults,
+    retarget: info.retarget ?? null,
+  });
 }
 
 /** The type of symbol `symId` in the latest analysis, or `null` when it does not know it. */
-export function symbolType(source: SymbolSource, symId: string | null): StaticType | null {
+export function symbolType(source: SymbolSource, symId: string | null): TypeJson | null {
   if (symId === null) {
     return null;
   }
@@ -193,5 +206,8 @@ export function settleDroppedBlock(
   }
   if (origin.retarget !== null) {
     retarget(workspace, block, origin.retarget, source);
+  }
+  for (const change of landingStartValues(block)) {
+    Blockly.Events.fire(change);
   }
 }

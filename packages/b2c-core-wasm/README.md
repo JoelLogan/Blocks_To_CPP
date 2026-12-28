@@ -22,16 +22,17 @@ if (loaded.ok) {
 }
 ```
 
-| Function                                            | Result                                                                                                                                                                                              |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version()`                                         | `{app, catalog, formatVersion, sourceMapVersion}`                                                                                                                                                   |
-| `load(bytes)`                                       | `{ok: true, document, diagnostics}` (migrated, blocks upgraded (05 §5.7), not resolved, canonical key order; a `B2C-E0603` for each block that could not be upgraded) or `{ok: false, diagnostics}` |
-| `canonical(documentJson)`                           | `{ok: true, text, hash, textHash, diagnostics: []}`: what a save writes (05 §5.2), the content hash (05 §5.11) and the SHA-256 of the text                                                          |
-| `update(documentJson, { indentWidth })`             | `{stage, diagnostics, files, sourceMap, buildable, placeholders, contentHash, blockTypes, symbols, textHash}`: the preview and the hash of the canonical text, from one load                        |
-| `symbolsInScope(blockId, input)`                    | `SymbolInfo[]` or `null`: what a block may refer to (06 §6.5), from the **last update's** analysis                                                                                                  |
-| `conversionTable()`                                 | `[{from, to, conversion}]` for all 49 pairs of static types: the analyser's rule (06 §6.6)                                                                                                          |
-| `clipboardMake(documentJson, blockIds)`             | `{ok: true, payload, text?, diagnostics: []}`: the clipboard payload (05 §5.12) and the blocks' C++                                                                                                 |
-| `pastePrepare(text, documentJson, target, seedHex)` | `{ok: true, blocks, unresolved, diagnostics}`: a payload's blocks ready to insert at `target`                                                                                                       |
+| Function                                                      | Result                                                                                                                                                                                              |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version()`                                                   | `{app, catalog, formatVersion, sourceMapVersion}`                                                                                                                                                   |
+| `load(bytes)`                                                 | `{ok: true, document, diagnostics}` (migrated, blocks upgraded (05 §5.7), not resolved, canonical key order; a `B2C-E0603` for each block that could not be upgraded) or `{ok: false, diagnostics}` |
+| `canonical(documentJson)`                                     | `{ok: true, text, hash, textHash, diagnostics: []}`: what a save writes (05 §5.2), the content hash (05 §5.11) and the SHA-256 of the text                                                          |
+| `update(documentJson, { indentWidth })`                       | `{stage, diagnostics, files, sourceMap, buildable, placeholders, contentHash, blockTypes, symbols, slotTypes, textHash}`: the preview and the hash of the canonical text, from one load             |
+| `symbolsInScope(blockId, input)`                              | `SymbolInfo[]` or `null`: what a block may refer to (06 §6.5), from the **last update's** analysis                                                                                                  |
+| `conversionTable()`                                           | `[{from, to, conversion}]` for every pair of static types: the analyser's rule (06 §6.6)                                                                                                            |
+| `clipboardMake(documentJson, blockIds, options, reuse?)`      | `{ok: true, payload, text?, diagnostics: []}`: the clipboard payload (05 §5.12) and the blocks' C++                                                                                                 |
+| `pastePrepare(text, documentJson, target, seedHex, visible?)` | `{ok: true, blocks, unresolved, diagnostics}`: a payload's blocks ready to insert at `target`                                                                                                       |
+| `slotParse({tokens, names, draft?})`                          | `{ok: true, tree}` or `{ok: false, code, start, end, message}`: one expression slot parsed on its own, with the analysis's messages                                                                 |
 
 - **Every document that enters the editor goes through `load()` first.** Never build editor state
   from a plain `JSON.parse` of untrusted text, and never merge loaded objects into others with
@@ -46,8 +47,10 @@ if (loaded.ok) {
   Their TypeScript types come from `@blocks2cpp/ipc-types` (generated from the Rust types) and are
   re-exported here. Messages may quote project text: render them as text, never as HTML.
 - `blockTypes` gives the static type of each value block of the program (what the connection
-  checker and the output types of `var.get` and `func.call` use), and `symbols` every symbol of
-  the program, sorted by name.
+  checker and the output types of `var.get` and `func.call` use), `slotTypes` that of each
+  expression slot, by block ID, then input name (ADR-0018), and `symbols` every symbol of the
+  program, sorted by name. Types are `TypeJson`: type terms (`"int"`, `"std::string"`,
+  `{"std::vector": "int"}`, `{"ref": "sym_x"}`) and `"error"`.
 
 ### One load per edit
 
@@ -75,24 +78,32 @@ document does not have, and for one nested too deeply; `[]` means that nothing i
 An update whose document does not load keeps the analysis of the last one that did, which is
 what the editor still shows.
 `conversionTable()` lets the connection checker refuse exactly the connections the analyser would
-report (`invalid`).
+report (`invalid`). The core's table covers every pair of the sample types of the shared type
+fixture (`packages/blockly-ext/src/types/fixture.json`). The scope query also lists the fields and
+enumerators of each struct and enum it lists (milestone M3), each with its `owner`.
 
 ### Clipboard
 
 The editor uses the DOM `copy`, `cut` and `paste` events with `application/x-blocks2cpp+json`
 (the payload) and `text/plain` (the C++), and an in-memory copy inside the app (05 §5.12).
 
-- `clipboardMake(documentJson, blockIds)` copies blocks, in the given order. A listed block inside
-  another listed block is copied once, as part of it; a top-level block keeps its loose `stack`.
-  Copies have no canvas position. `refs` names each symbol the blocks use but do not declare:
-  variables, parameters and loop counters by their plain name (`score`), functions with the
-  global qualifier (`::area`), because milestone M2 has no namespaces. The payload is checked
-  with the same loader as a paste before it is returned. `text` is the blocks' C++, cut from the
-  last preview when it shows this document (otherwise generated at the last preview's indent
-  width), as whole blocks: whole lines without their indentation for statements and
-  definitions, the exact expression for value blocks. It is absent when none of the blocks
-  produce code (loose or disabled blocks).
-- `pastePrepare(text, documentJson, target, seedHex)` loads the payload with the **same parser,
+- `clipboardMake(documentJson, blockIds, options, reuse?)` copies blocks, in the given order. A
+  listed block inside another listed block is copied once, as part of it; a top-level block keeps
+  its loose `stack`. Copies have no canvas position. `refs` names each symbol the blocks use but
+  do not declare: variables, parameters and loop counters by their plain name (`score`), functions
+  with the global qualifier (`::area`), because milestone M2 has no namespaces. The payload is
+  checked with the same loader as a paste before it is returned. `text` is the blocks' C++ at
+  `options`' indent width, as whole blocks: whole lines without their indentation for statements
+  and definitions, the exact expression for value blocks. It is absent when none of the blocks
+  produce code (loose or disabled blocks). `reuse` is the editor's applied preview,
+  `{contentHash, indentWidth, files, sourceMap}` as `update()` returned them: when the document has
+  that content hash and `options` that indent width, `text` is cut from it and nothing is
+  analysed; otherwise it is ignored, and the core analyses the document (or uses the analysis of
+  its own last `update()` of it) and keeps that one analysis for the next copy or paste
+  ([worker.md §5](../../docs/plans/m3-contracts/worker.md#5-the-clipboard-arguments)). A malformed
+  `reuse` is `invalidArguments`; one whose JSON is longer than `MAX_DOCUMENT_BYTES` characters is
+  not passed.
+- `pastePrepare(text, documentJson, target, seedHex, visible?)` loads the payload with the **same parser,
   limits and `B2C-E01xx` codes as a project file** (a payload that is not clipboard data is
   `B2C-E0138`), gives every block and every symbol the blocks declare a fresh ID that the document
   does not use, and binds the other references again by qualified name and kind among the symbols
@@ -115,6 +126,25 @@ The editor uses the DOM `copy`, `cut` and `paste` events with `application/x-blo
   - `seedHex` is 64 hex digits of fresh randomness; use `randomSeedHex()` (from
     `crypto.getRandomValues`) for every paste or duplicate. The core itself uses no randomness, so
     the same seed always gives the same IDs.
+  - `visible` is the editor's scope index answer at `target`, `{contentHash, symbols}` (its
+    `visibleAt`): when the document has that content hash, references bind against these symbols
+    by the same rules and nothing is analysed; otherwise it is ignored, as `reuse` is.
+
+### Expression slots
+
+`slotParse({tokens, names, draft?})` parses one expression slot's tokens on its own, without a
+document and without touching the kept analysis, with the analysis's own parser (the Rust parser
+of 03 §3.4): what the slot editor asks on every keystroke, so a syntax error is underlined before
+the preview has answered
+([expr-slots.md §2.2](../../docs/plans/m3-contracts/expr-slots.md#22-the-slot-editor)). `tokens`
+are the slot's tokens as a file stores them, `names` the display name of each `ref` token in
+token order (`null` when there is none; the messages quote them), and `draft` whether the slot is
+a draft. The answer is the tree, nodes `{k, op?, start, end, kids?}` with their token ranges, or
+the first problem with the code, token range and message the analysis reports for the same
+tokens (`B2C-E0440` to `B2C-E0443`). A draft is parsed too: its first problem is reported, and a
+draft that parses is `B2C-E0441` over the whole slot. A token a file could not hold, or a `names`
+list without one entry per `ref`, is `invalidArguments`. The editor makes the tokens with
+`lexSlot` of `@blocks2cpp/blockly-ext`, which needs no core.
 
 ### Errors
 
@@ -164,15 +194,15 @@ missing or unsuitable, with how to get it. It then runs `cargo build --profile w
 writes `pkg/` (not committed): `glue.js`, `pkg-bytes.js`, `b2c_core_wasm_bg.wasm`, `sizes.json`
 and, last, `build-info.json`. It stops when the CLI version differs from `Cargo.lock`, when the
 crate's exports differ from `src/glue.d.ts` (change `EXPECTED_EXPORTS` in the script with them),
-or when the module is over the **size budget of 2,000,000 bytes after `wasm-opt -Oz`** (the gzip
+or when the module is over the **size budget of 1,950,000 bytes after `wasm-opt -Oz`** (the gzip
 size is reported only).
 
-| Variable            | Effect                                                                                 |
-| ------------------- | -------------------------------------------------------------------------------------- |
-| `WASM_BINDGEN`      | The wasm-bindgen CLI to run (default: `wasm-bindgen` on `PATH`)                        |
-| `WASM_OPT`          | binaryen's `wasm-opt` (default: `wasm-opt` on `PATH`)                                  |
-| `B2C_SKIP_WASM_OPT` | `1` skips `wasm-opt` for local builds; the budget is checked on the unoptimised module |
-| `CARGO`             | The cargo to run                                                                       |
+| Variable            | Effect                                                                                           |
+| ------------------- | ------------------------------------------------------------------------------------------------ |
+| `WASM_BINDGEN`      | The wasm-bindgen CLI to run (default: `wasm-bindgen` on `PATH`)                                  |
+| `WASM_OPT`          | binaryen's `wasm-opt` (default: `wasm-opt` on `PATH`)                                            |
+| `B2C_SKIP_WASM_OPT` | `1` skips `wasm-opt` for local builds; the unoptimised module has its own limit, 2,400,000 bytes |
+| `CARGO`             | The cargo to run                                                                                 |
 
 ### An out-of-date core stops the app's build
 

@@ -7,7 +7,15 @@ import { buttonKey } from './controller';
 import { MutatorStateError } from './errors';
 import { configureMutators, randomSymbolId } from './hooks';
 import { isB2cMutatorBlock, registerB2cMutators } from './register';
-import { defineTestBlocks, flushEvents, inputNames, labelTexts } from './test-fixtures';
+import {
+  defineHelperBlocks,
+  defineTestBlocks,
+  flushEvents,
+  inputNames,
+  labelTexts,
+  TEST_SHADOW,
+  TEST_UNKNOWN_REPORTER,
+} from './test-fixtures';
 import type { B2cMutatorBlock, ParamRow } from './types';
 
 let workspace: Blockly.Workspace;
@@ -15,6 +23,7 @@ let workspace: Blockly.Workspace;
 beforeAll(() => {
   registerB2cMutators();
   defineTestBlocks();
+  defineHelperBlocks();
 });
 
 beforeEach(() => {
@@ -56,6 +65,26 @@ const greet: ParamRow[] = [
   { sym: 'sym_times', name: 'times', type: 'int', mode: 'copy' },
 ];
 
+describe('func.define rows of library and user types', () => {
+  it('open and give back a template or a user type as the file had it', () => {
+    const block = define();
+    const params = [
+      { sym: 'sym_list', name: 'list', type: { 'std::vector': 'int' }, mode: 'read_only' },
+      {
+        sym: 'sym_map',
+        name: 'map',
+        type: { 'std::map': ['std::string', { 'std::set': 'char' }] },
+        mode: 'editable',
+      },
+      { sym: 'sym_pt', name: 'pt', type: { ref: 'sym_Pt' }, mode: 'copy' },
+      { sym: 'sym_n', name: 'n', type: 'int', mode: 'copy' },
+    ];
+    block.b2cSetExtra({ params });
+    expect(block.b2cGetExtra()).toEqual({ params });
+    expect(block.getFieldValue('B2C_PARAM0_TYPE')).toBe('{"std::vector":"int"}');
+  });
+});
+
 describe('func.define rows', () => {
   it('start with no parameters, the words of the group, and ⊕', () => {
     const block = define();
@@ -74,16 +103,20 @@ describe('func.define rows', () => {
     const block = define();
     block.b2cSetExtra({ params: greet });
     expect(rows(block)).toEqual(greet);
+    // Each row is its default value's input (holding the row's fields, then `=`) and ⊖.
     expect(inputNames(block)).toEqual([
       'b2c_row0',
+      'DEFAULT0',
       'B2C_PARAM0',
+      'DEFAULT1',
       'B2C_PARAM1',
       'B2C_BUTTONS',
       'b2c_repeat',
       'b2c_row1',
       'BODY',
     ]);
-    expect(labelTexts(block, 'B2C_PARAM0')).toEqual(['with']);
+    expect(labelTexts(block, 'DEFAULT0')).toEqual(['with', '=']);
+    expect(labelTexts(block, 'DEFAULT1')).toEqual(['=']);
     expect(block.getFieldValue('B2C_PARAM0_TYPE')).toBe('std::string');
     expect(block.getField('B2C_PARAM0_TYPE')?.getText()).toBe('string');
     expect(block.getFieldValue('B2C_PARAM0_NAME')).toBe('name');
@@ -194,6 +227,127 @@ describe('func.define rows', () => {
     block.b2cSetExtra({ params: [greet[0]] });
     stale?.showEditor();
     expect(rows(block)).toEqual([greet[0]]);
+  });
+});
+
+describe('func.define default values (w2.md §2.8)', () => {
+  const three: ParamRow[] = [
+    { sym: 'sym_a', name: 'a', type: 'int', mode: 'copy' },
+    { sym: 'sym_b', name: 'b', type: 'int', mode: 'copy' },
+    { sym: 'sym_c', name: 'c', type: 'int', mode: 'copy' },
+  ];
+
+  /** A reporter connected to `DEFAULT<row>`. */
+  function giveDefault(block: Blockly.Block, row: number): Blockly.Block {
+    const value = workspace.newBlock(TEST_UNKNOWN_REPORTER);
+    const output = value.outputConnection;
+    const input = block.getInput(`DEFAULT${String(row)}`)?.connection;
+    if (output === null || input === null || input === undefined) {
+      throw new Error('no connection');
+    }
+    input.connect(output);
+    return value;
+  }
+
+  function holder(value: Blockly.Block): string | null {
+    return value.outputConnection?.targetConnection?.getParentInput()?.name ?? null;
+  }
+
+  it('keep a row’s default with its row when a row before it goes', async () => {
+    const block = define();
+    block.b2cSetExtra({ params: three });
+    const first = giveDefault(block, 0);
+    const last = giveDefault(block, 2);
+    await flushEvents();
+    workspace.clearUndo();
+    press(block, 'param:1:remove');
+    expect(rows(block).map((row) => row.name)).toEqual(['a', 'c']);
+    expect(holder(first)).toBe('DEFAULT0');
+    expect(holder(last)).toBe('DEFAULT1');
+    expect(block.getInput('DEFAULT2')).toBeNull();
+    // A row's own default leaves with it, and stays on the canvas.
+    press(block, 'param:0:remove');
+    expect(holder(last)).toBe('DEFAULT0');
+    expect(holder(first)).toBeNull();
+    expect(first.isDisposed()).toBe(false);
+    await flushEvents();
+    // Two undo steps: each click's moves and mutation share one event group.
+    expect(new Set(workspace.getUndoStack().map((event) => event.group)).size).toBe(2);
+    // Undo puts every default back in its row.
+    workspace.undo(false);
+    await flushEvents();
+    expect(rows(block).map((row) => row.name)).toEqual(['a', 'c']);
+    expect(holder(first)).toBe('DEFAULT0');
+    expect(holder(last)).toBe('DEFAULT1');
+    workspace.undo(false);
+    await flushEvents();
+    expect(rows(block).map((row) => row.name)).toEqual(['a', 'b', 'c']);
+    expect(holder(first)).toBe('DEFAULT0');
+    expect(holder(last)).toBe('DEFAULT2');
+  });
+
+  /** The state of the shadow in `input`, or `null`. */
+  function shadowIn(
+    block: Blockly.Block,
+    input: string,
+  ): Blockly.serialization.blocks.State | null {
+    const target = block.getInput(input)?.connection?.targetBlock() ?? null;
+    return target?.isShadow() === true
+      ? (Blockly.serialization.blocks.save(target, { addCoordinates: false }) ?? null)
+      : null;
+  }
+
+  for (const [type, removeKey] of [
+    ['func.define', 'param:1:remove'],
+    ['type.struct', 'field:1:remove'],
+  ] as const) {
+    it(`bring back a removed row’s shadow default with its row on undo (${type})`, async () => {
+      const block = workspace.newBlock(type) as B2cMutatorBlock;
+      const shadowRows = three.map(({ sym, name, type: rowType, mode }) =>
+        type === 'type.struct' ? { sym, name, type: rowType } : { sym, name, type: rowType, mode },
+      );
+      block.b2cSetExtra({ [type === 'type.struct' ? 'fields' : 'params']: shadowRows });
+      const state = { type: TEST_SHADOW, fields: { TEXT: '42' } };
+      block.getInput('DEFAULT1')?.connection?.setShadowState(state);
+      block.getInput('DEFAULT2')?.connection?.setShadowState({ ...state, fields: { TEXT: '7' } });
+      const before = shadowIn(block, 'DEFAULT1');
+      expect(before?.fields).toEqual({ TEXT: '42' });
+      await flushEvents();
+      workspace.clearUndo();
+      press(block, removeKey);
+      expect(shadowIn(block, 'DEFAULT1')?.fields).toEqual({ TEXT: '7' });
+      await flushEvents();
+      workspace.undo(false);
+      await flushEvents();
+      expect(shadowIn(block, 'DEFAULT1')).toEqual(before);
+      expect(shadowIn(block, 'DEFAULT2')?.fields).toEqual({ TEXT: '7' });
+      // Redo removes it again, and a second undo brings it back again.
+      workspace.undo(true);
+      await flushEvents();
+      expect(shadowIn(block, 'DEFAULT1')?.fields).toEqual({ TEXT: '7' });
+      workspace.undo(false);
+      await flushEvents();
+      expect(shadowIn(block, 'DEFAULT1')).toEqual(before);
+    });
+  }
+
+  it('give a new row an empty default', () => {
+    const block = define();
+    block.b2cSetExtra({ params: [three[0]] });
+    const value = giveDefault(block, 0);
+    press(block, 'param:add');
+    expect(holder(value)).toBe('DEFAULT0');
+    expect(block.getInput('DEFAULT1')?.connection?.targetBlock()).toBeNull();
+  });
+
+  it('save each default in its input', () => {
+    const block = define();
+    block.b2cSetExtra({ params: three });
+    giveDefault(block, 1);
+    const state = Blockly.serialization.blocks.save(block);
+    expect(Object.keys(state?.inputs ?? {})).toEqual(['DEFAULT1']);
+    const copy = Blockly.serialization.blocks.append(state ?? { type: 'func.define' }, workspace);
+    expect(copy.getInput('DEFAULT1')?.connection?.targetBlock()?.type).toBe(TEST_UNKNOWN_REPORTER);
   });
 });
 

@@ -104,7 +104,8 @@ Commands (run from anywhere; paths are taken as given):
 
     bench-compare.py compare --os linux (--results a.json b.json | --results-dir DIR) \\
         [--history history.json] [--accepted accepted.json] \\
-        [--update-history history.json --run-id ID --commit SHA] [--summary summary.md]
+        [--update-history history.json --run-id ID --commit SHA] [--summary summary.md] \\
+        [--report-only]
         Compares the metrics of the results files (given, or every *.json in
         DIR) with the history and prints a table (and appends it to --summary,
         such as $GITHUB_STEP_SUMMARY). With --update-history, the run is added
@@ -134,14 +135,19 @@ Commands (run from anywhere; paths are taken as given):
         regression that lasts, re-runs, version 2 histories, acceptances and
         redefinitions restarting a history, A/B comparisons with both kinds
         and with skipped and failed benchmarks, pooled p95 metrics and
-        version 1 results, the criterion conversion, UTF-8 output).
+        version 1 results, the criterion conversion, UTF-8 output, and
+        compare's --report-only).
 
 The output is UTF-8 on every system (a Windows console or pipe would
 otherwise take the locale's code page). Exit status: 0 when nothing regressed
 (or only informational comparisons were made), 1 on a regression of a gated
 metric or, for ab with --runs, a benchmark that failed on the head, 2 when
 the input is not usable (the message says why). A metric over the gate once
-does not fail: it is reported, and a GitHub Actions warning names it.
+does not fail: it is reported, and a GitHub Actions warning names it. With
+compare's --report-only (the nightly's Windows runs, 09 §9.2), a regression
+does not fail either: the table and the history are the same, the summary
+says the system is report-only, and a GitHub Actions warning names the
+metrics that would have failed.
 """
 
 from __future__ import annotations
@@ -756,6 +762,15 @@ def over_once_text(names: list[str]) -> str:
     return f"Over the gate once: {listed} (a regression if one of the next {PREVIOUS_RUNS} runs is over too)."
 
 
+def report_only_text(system: str) -> str:
+    """What the summary says of a system whose regressions only report (--report-only)."""
+    return (
+        f"\nReport only on {system}: a regression here does not fail the job (09 §9.2: the hosted "
+        "runners' speed varies too much from night to night for the gate; the pull request's A/B "
+        "job compares both builds on one runner).\n"
+    )
+
+
 def compare_line(comparisons: list[Comparison]) -> str:
     """The nightly comparison's last line: the metrics that failed, and those over the gate once."""
     line = regressions_line(comparisons)
@@ -903,11 +918,17 @@ def command_compare(arguments: argparse.Namespace) -> int:
         text += "\n"
     write_summary(arguments, text)
 
+    if arguments.report_only:
+        write_summary(arguments, report_only_text(system))
     names = over_once(comparisons)
     if names:
         # A GitHub Actions annotation, so a green job still shows it (metric names are plain,
         # checked by metric_name).
         print(f"::warning title=Benchmarks over the gate ({system})::{over_once_text(names)}")
+    regressed = [c.metric.name for c in comparisons if c.failed]
+    if arguments.report_only and regressed:
+        listed = ", ".join(f"`{name}`" for name in regressed)
+        print(f"::warning title=Benchmarks regressed, report only ({system})::{listed}")
     if arguments.update_history is not None:
         # Every run is kept, also one that failed: the baseline follows the runners, and the next
         # runs see which metrics this one found over the gate.
@@ -915,6 +936,8 @@ def command_compare(arguments: argparse.Namespace) -> int:
         write_json(Path(arguments.update_history), history_json(history))
         count = len(history.runs)
         print(f"The history now has {count} run{'' if count == 1 else 's'}.")
+    if arguments.report_only:
+        return 0
     return 1 if any(comparison.failed for comparison in comparisons) else 0
 
 
@@ -1369,6 +1392,9 @@ def parser() -> argparse.ArgumentParser:
     compare.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD)
     compare.add_argument("--baseline-runs", type=int, default=DEFAULT_BASELINE_RUNS)
     compare.add_argument("--min-samples", type=int, default=DEFAULT_MIN_SAMPLES)
+    compare.add_argument(
+        "--report-only", action="store_true", help="report a regression without failing (exit status 0)"
+    )
 
     ab = commands.add_parser("ab", help="compare a head build's results with a base build's")
     ab.add_argument("--os", required=True, help="linux, windows or macos")
@@ -1581,6 +1607,30 @@ def self_test() -> int:
         higher = _results(root / "higher.json", "linux", [_metric("m.time", 89.0, better="higher")])
         expect("higher-is-better is over the gate when lower", compare(higher, five), 0, "| over the gate:")
         expect("higher-is-better regresses when lower again", compare(higher, five_over), 1, "**regression**")
+        expect(
+            "--report-only reports a regression without failing",
+            compare(plus11, five_over, "--report-only"),
+            0,
+            "**regression**",
+            "Regressed: `m.time`.",
+            "Report only on linux: a regression here does not fail the job",
+            "::warning title=Benchmarks regressed, report only (linux)::`m.time`",
+        )
+        quiet = expect("--report-only with nothing regressed", compare(equal, five, "--report-only"), 0, "| ok |")
+        if "::warning" in quiet:
+            failures.append(f"--report-only with nothing regressed: an annotation\n{quiet}")
+        reported = root / "reported.json"
+        expect(
+            "--report-only keeps the history as a failing run would",
+            compare(
+                plus11, five_over, "--report-only", "--update-history", str(reported),
+                "--run-id", "r1", "--commit", "abc",
+            ),
+            0,
+            "The history now has 6 runs.",
+        )
+        if not reported.exists() or read_history(reported, "linux").runs[-1].over != ["m.time"]:
+            failures.append("--report-only: the history does not note m.time over the gate")
         seconds = _results(root / "seconds.json", "linux", [_metric("m.time", 0.2, unit="s")])
         expect("a changed unit has no baseline", compare(seconds, five), 0, "new: no baseline yet")
 

@@ -60,11 +60,11 @@ async function settle(session: TestSession): Promise<void> {
   await eventsDelivered();
 }
 
-/** The text of every read-only expression on the canvas, in canvas order. */
+/** The text of every several-token expression on the canvas, in canvas order. */
 function labels(workspace: Blockly.Workspace): string[] {
   return workspace.getAllBlocks(true).flatMap((block) => {
-    const field = block.getField('TEXT_BEFORE');
-    return field === null ? [] : [String(field.getValue())];
+    const field = block.getField('EXPR');
+    return field === null ? [] : [field.getText()];
   });
 }
 

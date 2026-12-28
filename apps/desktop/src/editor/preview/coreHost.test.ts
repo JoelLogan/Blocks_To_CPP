@@ -19,6 +19,8 @@ function namedCore(name: string): CoreWasm {
     update: answer('update'),
     symbolsInScope: answer('symbolsInScope'),
     conversionTable: answer('conversionTable'),
+    slotParse: answer('slotParse'),
+    quickLine: answer('quickLine'),
     clipboardMake: answer('clipboardMake'),
     pastePrepare: answer('pastePrepare'),
   };
@@ -41,6 +43,19 @@ describe('the core host', () => {
     expect(getCore()).toBe(core);
     await host.start();
     expect(initCore).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the instance itself, whatever scope index the store holds (w5-performance.md §10.3)', async () => {
+    const core = namedCore('main');
+    const host = createCoreHost({
+      initCore: () => Promise.resolve(core),
+      resetCore: vi.fn(),
+      getCore,
+      setCore,
+    });
+    await host.start();
+    expect(host.current()).toBe(core);
+    expect(host).not.toHaveProperty('applyScope');
   });
 
   it('tries again after a failed start', async () => {
@@ -96,7 +111,9 @@ describe('the live core', () => {
       live.update('{}', { indentWidth: 2 }),
       live.symbolsInScope('b1', null),
       live.conversionTable(),
-      live.clipboardMake('{}', ['b1']),
+      live.slotParse({ tokens: [], names: [] }),
+      live.quickLine({ tokens: [], names: [] }),
+      live.clipboardMake('{}', ['b1'], { indentWidth: 4 }),
       live.pastePrepare('x', '{}', { module: 'm', block: null, input: null }, 'seed'),
     ] as unknown as { name: string; method: string }[];
     expect(calls.map((call) => call.method)).toEqual([
@@ -106,6 +123,8 @@ describe('the live core', () => {
       'update',
       'symbolsInScope',
       'conversionTable',
+      'slotParse',
+      'quickLine',
       'clipboardMake',
       'pastePrepare',
     ]);
@@ -123,10 +142,27 @@ describe('the main-thread preview service', () => {
       getCore,
       setCore,
     });
-    const result = (await mainThreadPreviewService(host).update('{"a":1}', {
-      indentWidth: 4,
-    })) as unknown as { method: string; args: unknown[] };
+    const times = [10, 25];
+    const service = mainThreadPreviewService(host, () => times.shift() ?? 0);
+    expect(service.thread()).toBe('main');
+    const answer = await service.update('{"a":1}', { indentWidth: 4 });
+    const result = answer?.result as unknown as { method: string; args: unknown[] };
     expect(result.method).toBe('update');
     expect(result.args).toEqual(['{"a":1}', { indentWidth: 4 }]);
+    expect(answer?.scope).toBeNull();
+    expect(answer?.timing).toEqual({ startedAt: 10, updateMs: 15, indexMs: 0 });
+  });
+
+  it('recovers by restarting the host’s core', async () => {
+    const resetCore = vi.fn();
+    const host = createCoreHost({
+      initCore: () => Promise.resolve(namedCore('fresh')),
+      resetCore,
+      getCore,
+      setCore,
+    });
+    await mainThreadPreviewService(host).recover();
+    expect(resetCore).toHaveBeenCalledTimes(1);
+    expect((host.current()?.version() as unknown as { name: string }).name).toBe('fresh');
   });
 });

@@ -8,7 +8,6 @@ mod common;
 use b2c_ir::diag::{Part, Severity};
 use b2c_ir::sast::{ExprKind, ItemKind, StmtKind};
 use b2c_ir::types::Type;
-use b2c_lang::analyze;
 use common::*;
 use serde_json::json;
 
@@ -359,7 +358,9 @@ fn hidden_outer_variable_is_an_error() {
     ]);
     assert_codes(&a, &["B2C-E0205", "B2C-W0501"]);
 
-    // A function hidden by a variable.
+    // A function hidden by a variable is no error: C++ can still call it
+    // as `::f()`, which the lookup model writes (06 §6.14.2;
+    // `tests/hidden_names.rs`).
     let a = run(vec![
         main(vec![
             json!({"id": "var_f", "type": "var.declare", "v": 1,
@@ -369,7 +370,7 @@ fn hidden_outer_variable_is_an_error() {
         ]),
         func("f", "void", &[], vec![]),
     ]);
-    assert_codes(&a, &["B2C-W0501", "B2C-E0205"]);
+    assert_codes(&a, &["B2C-W0501"]);
 }
 
 #[test]
@@ -397,22 +398,33 @@ fn duplicate_functions() {
         d.primary.block.as_ref().map(b2c_ir::BlockId::as_str),
         Some("fn_g")
     );
-    assert!(d.message.contains("overloads"), "{}", d.message);
-    assert!(d.message.contains("in this module"), "{}", d.message);
+    // Both take no inputs, so a call could not tell them apart (w2.md §2.8).
+    assert_eq!(
+        d.message,
+        "Two functions called `f` can both be called with no inputs, so a call could not tell them apart."
+    );
     assert_eq!(d.related.len(), 1, "points at the other function");
 }
 
 #[test]
 fn duplicate_functions_in_different_modules() {
-    // Every function is generated with external linkage, so the same name in
-    // two modules would not link.
+    // Functions that are not shared are in their file's anonymous namespace
+    // (w3-modules.md §2.1), so two modules may each have one with a name.
+    let other = |shared: bool| {
+        json!({"id": "fn_h2", "type": "func.define", "v": 1,
+               "fields": {"NAME": {"sym": "sym_helper2", "name": "helper"}, "RETURNS": "void", "SHARED": shared}})
+    };
+    let mut shared_helper = func("helper", "void", &[], vec![]);
+    shared_helper["fields"]["SHARED"] = json!(true);
     let d = doc_modules(vec![
         ("main", vec![main(vec![]), func("helper", "void", &[], vec![])]),
-        (
-            "util",
-            vec![json!({"id": "fn_h2", "type": "func.define", "v": 1,
-                        "fields": {"NAME": {"sym": "sym_helper2", "name": "helper"}, "RETURNS": "void"}})],
-        ),
+        ("util", vec![other(false)]),
+    ]);
+    assert_clean(&analyze(&d));
+    // Two shared ones are not: an overload set lives in one module.
+    let d = doc_modules(vec![
+        ("main", vec![main(vec![]), shared_helper]),
+        ("util", vec![other(true)]),
     ]);
     let a = analyze(&d);
     let e = only(&a, "B2C-E0211");
@@ -420,7 +432,11 @@ fn duplicate_functions_in_different_modules() {
         e.primary.block.as_ref().map(b2c_ir::BlockId::as_str),
         Some("fn_h2")
     );
-    assert!(e.message.contains("in module `main`"), "{}", e.message);
+    assert_eq!(
+        e.message,
+        "`helper` is already shared by module `main`. Overloads of a shared function must be in one module, so \
+         rename this one."
+    );
     // Different names in different modules are fine.
     let d = doc_modules(vec![
         ("main", vec![main(vec![]), func("helper", "void", &[], vec![])]),
@@ -469,7 +485,10 @@ fn duplicate_symbol_ids() {
         .expect("twice");
     assert_eq!(
         twice.kind,
-        b2c_ir::sast::SymbolKind::Function { params: Vec::new() },
+        b2c_ir::sast::SymbolKind::Function {
+            params: Vec::new(),
+            optional: 0,
+        },
         "the duplicate is left out of the program"
     );
 }

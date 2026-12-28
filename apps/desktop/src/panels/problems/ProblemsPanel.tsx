@@ -27,6 +27,14 @@ export const MAX_RAW_DISPLAY_CHARS = 64 * 1024;
  */
 const LEARN_MORE_DESCRIPTION = 'Opens the diagnostics reference in your web browser';
 
+/** A row's quick fix, as the panel offers it (docs/plans/m3-contracts/w4-editor-tools.md §2.5). */
+export interface ProblemFix {
+  /** What it does: `Create variable “score”`. */
+  readonly title: string;
+  /** Makes the change (one undo step); whether it did. */
+  apply(): boolean;
+}
+
 /** The props of {@link ProblemsPanel}. */
 export interface ProblemsPanelProps {
   /** The live and build diagnostics, already merged. */
@@ -37,6 +45,18 @@ export interface ProblemsPanelProps {
   onShowRaw: (item: ProblemItem) => void;
   /** The person asked for the diagnostics reference (it opens in the web browser). */
   onLearnMore: () => void;
+  /**
+   * The quick fix of a row, or its fixes when it has several (one per candidate of `B2C-E0216`), or
+   * `null` (none by default).
+   */
+  fixOf?: (item: ProblemItem) => ProblemFix | readonly ProblemFix[] | null;
+  /**
+   * Whether a row offers *Copy bug report…* (a generator bug, 07 §7.5.3), shown with its
+   * compiler message; none by default.
+   */
+  reportsBug?: (item: ProblemItem) => boolean;
+  /** The person asked to copy a bug report for a row. */
+  onCopyBugReport?: (item: ProblemItem) => void;
 }
 
 /** The grid's columns: the sortable ones, then the details column. */
@@ -56,14 +76,28 @@ interface CellPosition {
  * the last build in a sortable grid with severity (icon and word), message, module, block path and
  * code. It follows the ARIA grid pattern: one Tab stop, arrow keys between cells, Home and End,
  * Ctrl+Home and Ctrl+End, Page Up and Page Down; Enter or a click activates a row. Compiler, linker
- * and toolchain rows can reveal the original compiler text. *Learn more* opens the diagnostics
- * reference in the web browser, and says so.
+ * and toolchain rows can reveal the original compiler text, and a generator bug's row then offers
+ * *Copy bug report…* in its message cell: F2 there moves into it, Escape back to the cell (the
+ * grid's widget-in-a-cell keys), so the grid keeps its one Tab stop. A row with a quick fix offers it in its *Details* cell (*Fix: …*); a row with several shows each, the first as the
+ * cell's control and the others as its widgets, which F2 reaches from it, the arrow keys move
+ * between and Escape leaves. *Learn
+ * more* opens the diagnostics reference in the web browser, and says so.
  */
-export function ProblemsPanel({ items, onActivate, onShowRaw, onLearnMore }: ProblemsPanelProps) {
+export function ProblemsPanel({
+  items,
+  onActivate,
+  onShowRaw,
+  onLearnMore,
+  fixOf,
+  reportsBug,
+  onCopyBugReport,
+}: ProblemsPanelProps) {
   const [sort, setSort] = useState<ProblemSort>(DEFAULT_PROBLEM_SORT);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [focus, setFocus] = useState<CellPosition>({ row: 1, col: 0 });
   const targets = useRef(new Map<string, HTMLElement>());
+  /** The *Copy bug report…* button of each row that shows one, by the row's key. */
+  const reportButtons = useRef(new Map<string, HTMLButtonElement>());
   const moveFocus = useRef(false);
   const baseId = useId();
 
@@ -104,6 +138,13 @@ export function ProblemsPanel({ items, onActivate, onShowRaw, onLearnMore }: Pro
     if (event.key === 'Enter' && item !== undefined && event.target === event.currentTarget) {
       event.preventDefault();
       onActivate(item);
+      return;
+    }
+    // Into the widget of the message cell: its *Copy bug report…*.
+    const report = item === undefined ? undefined : reportButtons.current.get(item.key);
+    if (event.key === 'F2' && report !== undefined && event.target === event.currentTarget) {
+      event.preventDefault();
+      report.focus();
     }
   };
 
@@ -213,6 +254,11 @@ export function ProblemsPanel({ items, onActivate, onShowRaw, onLearnMore }: Pro
                   } as const;
                 };
                 const { diagnostic } = item;
+                const offered = item.stale ? null : (fixOf?.(item) ?? null);
+                const fixes: readonly ProblemFix[] =
+                  offered === null ? [] : 'apply' in offered ? [offered] : offered;
+                const fix = fixes[0] ?? null;
+                const more = fixes.slice(1);
                 return (
                   <div
                     key={item.key}
@@ -236,13 +282,99 @@ export function ProblemsPanel({ items, onActivate, onShowRaw, onLearnMore }: Pro
                           {rawForDisplay(diagnostic.raw ?? '')}
                         </pre>
                       )}
+                      {showRaw && onCopyBugReport !== undefined && reportsBug?.(item) === true && (
+                        <button
+                          type="button"
+                          className="b2c-problems-report"
+                          tabIndex={-1}
+                          ref={(element) => {
+                            if (element === null) {
+                              reportButtons.current.delete(item.key);
+                            } else {
+                              reportButtons.current.set(item.key, element);
+                            }
+                          }}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onCopyBugReport(item);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Escape') {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              targets.current.get(cellKey({ row, col: 1 }))?.focus();
+                            }
+                          }}
+                        >
+                          Copy bug report…
+                        </button>
+                      )}
                     </div>
                     <div {...cell(2)}>{visibleInvisibles(item.modulePath)}</div>
                     <div {...cell(3)}>{visibleInvisibles(item.blockPath)}</div>
                     <div {...cell(4)} className="b2c-problems-cell b2c-problems-code">
                       {visibleInvisibles(diagnostic.code)}
                     </div>
-                    {hasRawText(diagnostic) ? (
+                    {fix !== null ? (
+                      <div className="b2c-problems-cell" role="gridcell">
+                        <button
+                          type="button"
+                          className="b2c-problems-fix"
+                          ref={register({ row, col: DETAILS_COLUMN })}
+                          tabIndex={tabIndex({ row, col: DETAILS_COLUMN })}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setFocus({ row, col: DETAILS_COLUMN });
+                            fix.apply();
+                          }}
+                          onKeyDown={(event) => {
+                            // Into the cell's other fixes, as F2 reaches a message cell's widget.
+                            const next = event.currentTarget.nextElementSibling;
+                            if (event.key === 'F2' && next instanceof HTMLElement) {
+                              event.preventDefault();
+                              next.focus();
+                              return;
+                            }
+                            onCellKeyDown(event, { row, col: DETAILS_COLUMN });
+                          }}
+                        >
+                          {`Fix: ${fix.title}`}
+                        </button>
+                        {more.map((other, index) => (
+                          <button
+                            key={`${String(index)}:${other.title}`}
+                            type="button"
+                            className="b2c-problems-fix"
+                            tabIndex={-1}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setFocus({ row, col: DETAILS_COLUMN });
+                              other.apply();
+                            }}
+                            onKeyDown={(event) => {
+                              const here = event.currentTarget;
+                              const to =
+                                event.key === 'ArrowRight' || event.key === 'ArrowDown'
+                                  ? here.nextElementSibling
+                                  : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+                                    ? here.previousElementSibling
+                                    : event.key === 'Escape'
+                                      ? here.parentElement?.firstElementChild
+                                      : null;
+                              if (to instanceof HTMLElement) {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                to.focus();
+                              } else if (event.key !== 'Enter' && event.key !== ' ') {
+                                event.stopPropagation();
+                              }
+                            }}
+                          >
+                            {`Fix: ${other.title}`}
+                          </button>
+                        ))}
+                      </div>
+                    ) : hasRawText(diagnostic) ? (
                       <div className="b2c-problems-cell" role="gridcell">
                         <button
                           type="button"

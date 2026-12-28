@@ -32,10 +32,10 @@ pub use build::{
 };
 pub use help::OpenHelpLinkRequest;
 pub use project::{
-    ProjectCloseRequest, ProjectNewRequest, ProjectNewResponse, ProjectOpenDialogResponse,
-    ProjectOpenRecentRequest, ProjectOpened, ProjectReloadRequest, ProjectReloadResponse,
-    ProjectSaveAsDialogRequest, ProjectSaveAsDialogResponse, ProjectSaveRequest, ProjectSaveResponse,
-    ProjectSavedAs, ProjectSetDirtyRequest, Template,
+    ProjectCloseRequest, ProjectExportDialogRequest, ProjectExportDialogResponse, ProjectNewRequest,
+    ProjectNewResponse, ProjectOpenDialogResponse, ProjectOpenRecentRequest, ProjectOpened,
+    ProjectReloadRequest, ProjectReloadResponse, ProjectSaveAsDialogRequest, ProjectSaveAsDialogResponse,
+    ProjectSaveRequest, ProjectSaveResponse, ProjectSavedAs, ProjectSetDirtyRequest, Template,
 };
 pub use recent::{RecentEntry, RecentListResponse, RecentRemoveRequest};
 pub use recovery::{
@@ -43,15 +43,15 @@ pub use recovery::{
     RecoverySaveRequest, SnapshotInfo,
 };
 pub use run::{
-    Containment, Crash, ExitStatus, RunAckRequest, RunEvent, RunInputRequest, RunMode, RunOptions,
-    RunResizeRequest, RunStartRequest, RunStartResponse, RunStopRequest, SanitizerKind, SanitizerReport,
-    SanitizerTool,
+    Containment, Crash, ExitStatus, RunAckRequest, RunCloseInputRequest, RunEvent, RunInputFileAction,
+    RunInputFileRequest, RunInputFileResponse, RunInputRequest, RunMode, RunOptions, RunResizeRequest,
+    RunStartRequest, RunStartResponse, RunStopRequest, SanitizerKind, SanitizerReport, SanitizerTool,
 };
 pub use settings::{
-    BuildCacheSettings, CodeStyle, CodeStylePatch, ConsolePatch, ConsoleSettings, IndentWidth, LayoutPatch,
-    LayoutSettings, NewProjectSettings, NoticeReason, OnErrors, RunSettings, RunSettingsPatch, Settings,
-    SettingsGetResponse, SettingsNotice, SettingsPatch, SettingsUpdateResponse, ToolchainSettings, UiPatch,
-    UiSettings,
+    AppearancePatch, AppearanceSettings, BlockLabels, BuildCacheSettings, CodeStyle, CodeStylePatch,
+    ConsolePatch, ConsoleSettings, EditorPatch, EditorSettings, IndentWidth, LayoutPatch, LayoutSettings,
+    NewProjectSettings, NoticeReason, OnErrors, RunSettings, RunSettingsPatch, Settings, SettingsGetResponse,
+    SettingsNotice, SettingsPatch, SettingsUpdateResponse, Theme, ToolchainSettings, UiPatch, UiSettings,
 };
 pub use toolchain::{
     CppStandard, Distro, SkipReason, SkippedToolchain, Toolchain, ToolchainAddDialogResponse,

@@ -158,9 +158,9 @@ describe.skipIf(core === null)('symbol references on the guessing game', () => {
 
     expect(block(workspace, 'b005').getField('VAR')?.getText()).toBe('attempt');
     const condition = connection(block(workspace, 'b010'), 'COND').targetBlock();
-    expect(condition?.getField('TEXT_BEFORE')?.getValue()).toBe('attempt == secret');
+    expect(condition?.getField('EXPR')?.getText()).toBe('attempt == secret');
     const ifConditions = connection(block(workspace, 'b009'), 'COND1').targetBlock();
-    expect(ifConditions?.getField('TEXT_BEFORE')?.getValue()).toBe('attempt > secret');
+    expect(ifConditions?.getField('EXPR')?.getText()).toBe('attempt > secret');
     // The symbol ID is unchanged: references store IDs, not names.
     expect((declaration as B2cSymbolDeclField).getDecl()).toEqual({
       sym: 's_guess',

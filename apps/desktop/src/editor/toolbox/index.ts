@@ -2,9 +2,9 @@
  * The block editor's toolbox (docs/spec/04-user-interface.md §4.2, 03 §3.6–3.7): the catalog's
  * categories with presets and editable defaults, the dynamic Program category (*when program
  * starts* only while the project has none), Variables (the standard set with *Make a variable*, and
- * a getter for each variable of the module) and Functions (with *Your functions*), in the
- * continuous toolbox or Blockly's category toolbox. A block dragged out of it is settled where it
- * lands: a free name, or a variable visible there.
+ * a getter for each variable of the module), Functions (with *Your functions*) and Types (with a
+ * *new … with* for each struct), in the continuous toolbox or Blockly's category toolbox. A block
+ * dragged out of it is settled where it lands: a free name, or a variable visible there.
  *
  * - `toolboxPlugin` is the editor plugin (append it to `EDITOR_PLUGINS`).
  * - `toolboxInjectOptions()` gives the starting toolbox and the continuous toolbox's classes for
@@ -18,12 +18,14 @@ export {
   MAX_LISTED_GETTERS,
   MY_BLOCKS_CATEGORY,
   PROGRAM_CATEGORY,
+  TYPES_CATEGORY,
   VARIABLES_CATEGORY,
   functionsContents,
   initialToolboxDefinition,
   programContents,
   staticCategoryContents,
   toolboxDefinition,
+  typesContents,
   variablesContents,
   type ContentsContext,
   type ModuleInfo,

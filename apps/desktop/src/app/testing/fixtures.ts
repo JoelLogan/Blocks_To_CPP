@@ -2,7 +2,12 @@
  * Test helpers for the shell and the features: a scriptable fake of the IPC client and small
  * fixtures of the backend's types. Only tests import this module; it is never part of the app.
  */
-import type { BdmBuildConfiguration, BdmDocument, PreviewResult } from '@blocks2cpp/b2c-core-wasm';
+import type {
+  BdmBuildConfiguration,
+  BdmDocument,
+  BdmProjectOptions,
+  PreviewResult,
+} from '@blocks2cpp/b2c-core-wasm';
 import {
   type AppEvent,
   type AppInfo,
@@ -16,6 +21,7 @@ import {
 } from '@blocks2cpp/ipc-types';
 import { type Mock, vi } from 'vitest';
 
+import type { EditorHandle } from '../editor-types';
 import type { ProjectState } from '../store/state';
 
 /** The client's method names, from the generated client itself. */
@@ -37,7 +43,7 @@ export function appInfoFixture(overrides: Partial<AppInfo> = {}): AppInfo {
     appVersion: '0.1.0',
     ipcVersion: IPC_VERSION,
     platform: 'linux',
-    catalogVersion: '1.2.0',
+    catalogVersion: '1.3.0',
     ...overrides,
   };
 }
@@ -47,11 +53,13 @@ export function settingsFixture(overrides: Partial<Settings> = {}): Settings {
   return {
     formatVersion: 1,
     codeStyle: { indentWidth: 4 },
-    run: { onErrors: 'disableRun' },
+    run: { onErrors: 'disableRun', externalTerminal: false },
     console: { scrollbackLines: 10000 },
     toolchain: { selectedId: null },
     newProject: { standard: 'c++20' },
     buildCache: { maxBytes: 2 * 1024 * 1024 * 1024 },
+    appearance: { theme: 'system' },
+    editor: { blockLabels: 'friendly', showAdvanced: false },
     ui: { layout: {} },
     ...overrides,
   };
@@ -104,12 +112,19 @@ export function previewFixture(diagnostics: Diagnostic[] = []): PreviewResult {
     placeholders: 0,
     contentHash: 'a'.repeat(64),
     blockTypes: {},
+    slotTypes: {},
     symbols: [],
   };
 }
 
-/** A small loaded document. */
-export function documentFixture(name = 'Guessing Game'): BdmDocument {
+/**
+ * A small loaded document. `options` overrides its project options; *Textbook style*
+ * (`usingNamespaceStd: true`) makes it a format 2 document, as the core saves it.
+ */
+export function documentFixture(
+  name = 'Guessing Game',
+  options: Partial<BdmProjectOptions> = {},
+): BdmDocument {
   const configuration: BdmBuildConfiguration = {
     optimization: 'none',
     debugInfo: true,
@@ -119,8 +134,8 @@ export function documentFixture(name = 'Guessing Game'): BdmDocument {
   };
   return {
     format: 'blocks2cpp/project',
-    formatVersion: 1,
-    generator: { app: '0.1.0', catalog: '1.2.0' },
+    formatVersion: options.usingNamespaceStd === true ? 2 : 1,
+    generator: { app: '0.1.0', catalog: '1.3.0' },
     project: {
       id: 'prj_fixture',
       name,
@@ -131,6 +146,7 @@ export function documentFixture(name = 'Guessing Game'): BdmDocument {
         preferPlainStd: false,
         formattingStyle: 'stream',
         checkedIndexing: true,
+        ...options,
       },
       build: { configurations: { debug: configuration, release: configuration } },
       run: { workingDirectory: 'project' },
@@ -188,3 +204,18 @@ export function createFakeIpc(): FakeIpc {
   };
   return client;
 }
+
+/**
+ * The module edits of a fake editor (`EditorHandle`): each does nothing and says so (`busy`), for
+ * tests whose editor never edits modules.
+ */
+export const NO_MODULE_EDITS: Pick<
+  EditorHandle,
+  'addModule' | 'renameModule' | 'deleteModule' | 'restoreModule' | 'moveModule'
+> = {
+  addModule: () => 'busy',
+  renameModule: () => 'busy',
+  deleteModule: () => ({ outcome: 'busy', kept: null }),
+  restoreModule: () => 'busy',
+  moveModule: () => 'busy',
+};

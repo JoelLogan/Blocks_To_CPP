@@ -11,7 +11,8 @@
 
 use b2c_ir::sast::Origin;
 use b2c_ir::source_map::{MappedRange, Position};
-use b2c_ir::text::{CharLit, Comment, Ident, NumLit, StrLit};
+use b2c_ir::spelling::ShortNames;
+use b2c_ir::text::{CharLit, Comment, FileStem, Ident, NumLit, StrLit};
 
 /// Builds one generated file.
 #[derive(Debug)]
@@ -28,6 +29,11 @@ pub(crate) struct Printer {
     ranges: Vec<MappedRange>,
     /// How many error placeholders (`/* error */`) were written.
     placeholders: usize,
+    /// The standard names generator text writes short from here on, under
+    /// a `using namespace` directive (w3-modules.md §2.12, 06 §6.14.5):
+    /// empty before the directives and in a file without one; a *use
+    /// namespace … here* block's from it to the end of its statement list.
+    short: ShortNames,
 }
 
 /// The marker every error placeholder contains. It can only come from
@@ -53,6 +59,7 @@ impl Printer {
             align_next: None,
             ranges: Vec::new(),
             placeholders: 0,
+            short: ShortNames::default(),
         }
     }
 
@@ -94,17 +101,57 @@ impl Printer {
     }
 
     /// Writes text chosen by the generator (keywords, punctuation, standard
-    /// names, support-helper code).
+    /// names, support-helper code), each standard name of
+    /// [`Printer::write_standard_short`]'s list without `std::`.
     pub(crate) fn fixed(&mut self, text: &'static str) {
         if text.contains(PLACEHOLDER_MARK) {
             self.placeholders += 1;
         }
+        if self.short.is_empty() {
+            self.write_raw(text);
+        } else {
+            let short = crate::lower::names::shorten(text, &self.short);
+            self.write_raw(&short);
+        }
+    }
+
+    /// Writes generator text with every standard name in full, as a
+    /// directive names its namespace (`using namespace std::chrono;`).
+    pub(crate) fn fixed_in_full(&mut self, text: &'static str) {
         self.write_raw(text);
+    }
+
+    /// From here on, generator text writes these standard names short
+    /// (`cout` for `std::cout`, `seconds` for `std::chrono::seconds`): the
+    /// code after a `using namespace` directive (06 §6.14.5).
+    pub(crate) fn write_standard_short(&mut self, names: ShortNames) {
+        self.short = names;
+    }
+
+    /// The standard names generator text writes short here.
+    pub(crate) fn standard_short(&self) -> &ShortNames {
+        &self.short
+    }
+
+    /// The length in bytes of generator text as [`Printer::fixed`] would
+    /// write it here.
+    pub(crate) fn measure(&self, text: &'static str) -> usize {
+        if self.short.is_empty() {
+            text.len()
+        } else {
+            crate::lower::names::shorten(text, &self.short).len()
+        }
     }
 
     /// Writes an identifier.
     pub(crate) fn ident(&mut self, ident: &Ident) {
         self.write_raw(ident.as_str());
+    }
+
+    /// Writes a file stem (`[a-z][a-z0-9_-]{0,63}`, never a device name), as
+    /// in `#include "utils.hpp"`.
+    pub(crate) fn stem(&mut self, stem: &FileStem) {
+        self.write_raw(stem.as_str());
     }
 
     /// Writes a string literal through its encoder.

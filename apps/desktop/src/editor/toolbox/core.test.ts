@@ -10,12 +10,17 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import exitCodeText from '../../../../../examples/exit_code.b2c?raw';
 import factorialText from '../../../../../examples/factorial.b2c?raw';
 import guessingGameText from '../../../../../examples/guessing_game.b2c?raw';
+import studentRecordsText from '../../../../../examples/student_records.b2c?raw';
 import { setCore } from '../../app/core';
 import type { ChoiceOptions, DialogService } from '../../app/dialogs';
 import { resetAppStore, useAppStore } from '../../app/store';
+import { createSymbolServices } from '../services';
 import {
   MAKE_VARIABLE_BUTTON,
   functionsContents,
+  listedFunctionGroups,
+  listedStructGroups,
+  typesContents,
   variablesContents,
   type ContentsContext,
 } from './contents';
@@ -26,6 +31,7 @@ import type { MakeVariableResult } from './makeVariable';
 import { analysisSymbolSource, createToolboxPlugin } from './plugin';
 import { B2C_BLOCK_KIND, type B2cBlockInfo } from './presets';
 import {
+  FLYOUT_TEST_TIMEOUT_MS,
   analyse,
   disposeTestWorkspaces,
   editorContext,
@@ -35,6 +41,10 @@ import {
   realCoreOrSkip,
   setUpToolboxBlocks,
 } from './testing';
+
+// Each test here shows the flyout of every catalog block (FLYOUT_TEST_TIMEOUT_MS): with W2's
+// package C2's blocks its slowest took 2.8 s in the suite under coverage with two workers.
+vi.setConfig({ testTimeout: FLYOUT_TEST_TIMEOUT_MS });
 
 const core: CoreWasm | null = await realCoreOrSkip();
 
@@ -130,6 +140,83 @@ function headlessContext(text: string): ContentsContext {
     activeModuleId: () => document.modules[0]?.id ?? '',
     programModuleId: () => document.modules[0]?.id ?? null,
   };
+}
+
+/**
+ * Module main (shown) with `when program starts` and its own function `count` and struct `Box`,
+ * and module utils sharing a function `count` and a struct `Box`, each in the namespace named
+ * (`null`: at global scope).
+ */
+function sharedNamesText(own: string | null, shared: string | null): string {
+  const define = (prefix: string, isShared: boolean) => ({
+    id: `${prefix}_count`,
+    type: 'func.define',
+    v: 1,
+    fields: { NAME: { sym: `${prefix}_count`, name: 'count' }, RETURNS: 'void', SHARED: isShared },
+    extra: { params: [] },
+  });
+  const struct = (prefix: string, isShared: boolean) => ({
+    id: `${prefix}_box`,
+    type: 'type.struct',
+    v: 1,
+    fields: {
+      NAME: { sym: `${prefix}_Box`, name: 'Box' },
+      COMPARABLE: false,
+      PRINTABLE: false,
+      SHARED: isShared,
+    },
+    extra: { fields: [{ name: 'size', sym: `${prefix}_Box_size`, type: 'int' }] },
+  });
+  const placed = (prefix: string, namespace: string | null, definitions: object[]) =>
+    namespace === null
+      ? definitions
+      : [
+          {
+            id: `${prefix}_ns`,
+            type: 'program.namespace',
+            v: 1,
+            fields: { NAME: { sym: `${prefix}_ns`, name: namespace } },
+            statements: { DEFINITIONS: definitions },
+          },
+        ];
+  return JSON.stringify({
+    format: 'blocks2cpp/project',
+    formatVersion: 2,
+    generator: { app: '0.1.0', catalog: '1.3.0' },
+    project: { id: 'prj_shared_names', name: 'Shared names', language: { standard: 'c++20' } },
+    modules: [
+      {
+        id: 'mod_main',
+        name: 'main',
+        workspace: {
+          blocks: [
+            { id: 'm_main', type: 'program.main', v: 1 },
+            ...placed('m', own, [define('m', false), struct('m', false)]),
+          ],
+        },
+      },
+      {
+        id: 'mod_utils',
+        name: 'utils',
+        workspace: { blocks: placed('u', shared, [define('u', true), struct('u', true)]) },
+      },
+    ],
+  });
+}
+
+/**
+ * The IDs of the structs and enums the type fields' menus and the type picker list on the canvas
+ * of `context` (the symbol service's `userTypes`), over the store's latest analysis.
+ */
+function typeMenuIds(context: ContentsContext): string[] {
+  const { symbols } = createSymbolServices({
+    core: () => theCore(),
+    preview: () => useAppStore.getState().analysis.preview,
+    scope: () => useAppStore.getState().analysis.scope,
+    workspace: context.workspace,
+    activeModule: () => context.activeModuleId(),
+  });
+  return (symbols.userTypes?.() ?? []).map((symbol) => symbol.id);
 }
 
 function blocksOf(items: readonly Blockly.utils.toolbox.FlyoutItemInfo[]): B2cBlockInfo[] {
@@ -264,6 +351,84 @@ describe.skipIf(core === null)('the toolbox with the compiler core', { timeout: 
     expect(block?.outputConnection).not.toBeNull();
     expect(block?.previousConnection).toBeNull();
     expect(block?.getField(argLabelField(0))?.getText()).toBe('n:');
+  });
+
+  it('offers new Student with … for the struct of student_records.b2c, its parts labelled', async () => {
+    const items = blocksOf(typesContents(headlessContext(studentRecordsText)));
+    const made = items.filter((item) => item.type === 'type.new');
+    expect(made.map((item): unknown => item.fields?.['TYPE'])).toEqual([
+      undefined,
+      '{"ref":"s_Student"}',
+    ]);
+    expect(made[1]?.extraState).toEqual({ fieldCount: 2 });
+    expect(made[1]?.argLabels).toEqual(['name:', 'mark:']);
+
+    const workspace = open(studentRecordsText);
+    await settle();
+    const block = flyoutBlocks(workspace).find(
+      (candidate) => candidate.type === 'type.new' && candidate.getInput('FIELD0') !== null,
+    );
+    expect(block?.getFieldValue('TYPE')).toBe('{"ref":"s_Student"}');
+    expect(block?.getInput('FIELD1')).not.toBeNull();
+    expect(block?.getInput('FIELD2')).toBeNull();
+    expect(block?.getField(argLabelField(0))?.getText()).toBe('name:');
+    expect(block?.getField(argLabelField(1))?.getText()).toBe('mark:');
+  });
+
+  it.each([
+    ['in namespace a beside a shared one in namespace b', 'a', 'b', true],
+    ['at global scope beside a shared one in a namespace', null, 'geo', true],
+    ['in a namespace beside a shared one at global scope', 'geo', null, true],
+    ['in the shared one’s namespace', 'geo', 'geo', false],
+    ['at global scope beside a shared one there', null, null, false],
+  ])(
+    'lists a shared count and Box beside own ones %s only as the scope query does (06 §6.14.7)',
+    (_case, own: string | null, shared: string | null, listed: boolean) => {
+      const context = headlessContext(sharedNamesText(own, shared));
+      const groups = (lists: { module: { id: string }; ids: string[] }[]) =>
+        lists.map((group) => [group.module.id, group.ids]);
+      const utils = listed ? [['mod_utils', ['u_count']]] : [];
+      expect
+        .soft(
+          groups(
+            listedFunctionGroups(context).map((group) => ({
+              module: group.module,
+              ids: group.functions.map((fn) => fn.id),
+            })),
+          ),
+        )
+        .toEqual([['mod_main', ['m_count']], ...utils]);
+      expect
+        .soft(
+          groups(
+            listedStructGroups(context).map((group) => ({
+              module: group.module,
+              ids: group.structs.map((struct) => struct.id),
+            })),
+          ),
+        )
+        .toEqual([['mod_main', ['m_Box']], ...(listed ? [['mod_utils', ['u_Box']]] : [])]);
+      // The type fields' menus and the type picker list the structs as new … with does.
+      expect.soft(typeMenuIds(context)).toEqual(['m_Box', ...(listed ? ['u_Box'] : [])]);
+      // The toolbox lists what a call or a new … with on main's canvas may name there.
+      const visible = new Set(
+        theCore()
+          .symbolsInScope('m_main', 'BODY')
+          ?.map((symbol) => symbol.id),
+      );
+      expect([visible.has('u_count'), visible.has('u_Box')]).toEqual([listed, listed]);
+      expect([visible.has('m_count'), visible.has('m_Box')]).toEqual([true, true]);
+    },
+  );
+
+  it('lists a shared geo::Box in the type menus only while the own Box is out of geo', () => {
+    const shown = headlessContext(sharedNamesText('geo', 'geo'));
+    expect(typeMenuIds(shown)).toEqual(['m_Box']);
+    // The own Box moved out of geo (its record unchanged): the next menu lists the shared one.
+    analyse(theCore(), loadDocument(theCore(), sharedNamesText(null, 'geo')));
+    expect(typeMenuIds(shown)).toEqual(['m_Box', 'u_Box']);
+    analyse(theCore(), loadDocument(theCore(), sharedNamesText('geo', 'geo')));
+    expect(typeMenuIds(shown)).toEqual(['m_Box']);
   });
 
   it('shows the void function of exit_code.b2c as a statement', async () => {

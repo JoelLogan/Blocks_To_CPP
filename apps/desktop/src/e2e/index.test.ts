@@ -1,12 +1,13 @@
 /** The end-to-end test hook: what it reads, what it checks, and how it is installed. */
 import type { CoreWasm } from '@blocks2cpp/b2c-core-wasm';
+import type { CoreWorkerClient, CoreWorkerState } from '@blocks2cpp/b2c-core-wasm/worker';
 import type * as Blockly from 'blockly/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BootPhase } from '../app/bootstrap';
 import type { EditorHandle } from '../app/editor-types';
 import { resetAppStore, useAppStore } from '../app/store';
-import { projectFixture } from '../app/testing/fixtures';
+import { NO_MODULE_EDITS, projectFixture } from '../app/testing/fixtures';
 import { ConsoleBridge } from '../features/build-run';
 import { FakeConsole } from '../features/build-run/testing';
 import { resetTimings, timed, TIMING_SPANS } from '../lib/timing';
@@ -38,6 +39,7 @@ function fakeEditor(): EditorHandle & { readonly selectBlockMock: ReturnType<typ
     updateProjectInfo: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
+    ...NO_MODULE_EDITS,
     workspace: {} as Blockly.WorkspaceSvg,
     selectBlockMock,
   };
@@ -71,8 +73,18 @@ function deps(overrides: Partial<E2eHookDeps> = {}): E2eHookDeps {
     core: () => null,
     console: new ConsoleBridge(),
     trustedTypes: () => report,
+    trustedTypesCount: () => 1,
     elementAt: () => null,
     parseHtml: vi.fn(),
+    workerClient: () => {
+      throw new Error('no worker in this test');
+    },
+    spawnUnwrappedWorker: () => {
+      throw new Error('no worker in this test');
+    },
+    pageRequest: () => Promise.resolve('failed'),
+    coreMemoryBytes: () => null,
+    previewService: () => null,
     ...overrides,
   };
 }
@@ -288,6 +300,110 @@ describe('createE2eHook', () => {
     expect(() => {
       createE2eHook(withoutParser, new ConsoleTranscript()).probeTrustedTypes();
     }).not.toThrow();
+  });
+});
+
+describe('the preview thread', () => {
+  it('is where the editor’s next preview runs, in every build, or null without an editor', () => {
+    let thread: 'worker' | 'main' = 'main';
+    const service = { thread: () => thread, client: () => null };
+    let open = false;
+    const hook = createE2eHook(
+      deps({ previewService: () => (open ? service : null) }),
+      new ConsoleTranscript(),
+    );
+    expect(hook.previewThread()).toBeNull();
+    open = true;
+    expect(hook.previewThread()).toBe('main');
+    thread = 'worker';
+    expect(hook.previewThread()).toBe('worker');
+  });
+});
+
+describe('the editor’s preview worker', () => {
+  /** A worker client whose probe and measurement answer at once. */
+  function fakeClient(
+    state: CoreWorkerState = 'ready',
+    measure = vi.fn(() => Promise.resolve(1_310_720)),
+  ): CoreWorkerClient {
+    return {
+      state,
+      probe: vi.fn(() =>
+        Promise.resolve({
+          eval: 'blocked' as const,
+          request: 'failed' as const,
+          directives: ['a'],
+        }),
+      ),
+      measure,
+    } as unknown as CoreWorkerClient;
+  }
+
+  it('probes the editor’s own worker, and refuses without one', async () => {
+    const client = fakeClient();
+    let open = true;
+    const hook = createE2eHook(
+      deps({
+        previewService: () => (open ? { thread: () => 'worker', client: () => client } : null),
+      }),
+      new ConsoleTranscript(),
+    );
+    await expect(hook.probePreviewWorker()).resolves.toEqual({
+      eval: 'blocked',
+      request: 'failed',
+      directives: ['a'],
+    });
+    open = false;
+    await expect(hook.probePreviewWorker()).rejects.toThrow('The editor has no preview worker');
+  });
+
+  it('holds the preview’s answers and lets them go, and refuses without an editor', () => {
+    const holdAnswers = vi.fn<(held: boolean) => void>();
+    let open = true;
+    const hook = createE2eHook(
+      deps({
+        previewService: () =>
+          open ? { thread: () => 'worker', client: () => null, holdAnswers } : null,
+      }),
+      new ConsoleTranscript(),
+    );
+    hook.holdPreviewAnswers(true);
+    hook.holdPreviewAnswers(false);
+    expect(holdAnswers.mock.calls).toEqual([[true], [false]]);
+    expect(() => {
+      hook.holdPreviewAnswers('yes' as unknown as boolean);
+    }).toThrow('held must be true or false');
+    open = false;
+    expect(() => {
+      hook.holdPreviewAnswers(true);
+    }).toThrow('The editor is not open');
+    expect(holdAnswers).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports the memory of the main thread’s instance and of the worker’s', async () => {
+    const core = fakeCore();
+    const coreMemoryBytes = vi.fn(() => 1_245_184);
+    let client: CoreWorkerClient | null = fakeClient();
+    let started = false;
+    const hook = createE2eHook(
+      deps({
+        core: () => (started ? core : null),
+        coreMemoryBytes,
+        previewService: () => ({ thread: () => 'worker', client: () => client }),
+      }),
+      new ConsoleTranscript(),
+    );
+    await expect(hook.coreMemory()).resolves.toEqual({ main: null, worker: 1_310_720 });
+    started = true;
+    await expect(hook.coreMemory()).resolves.toEqual({ main: 1_245_184, worker: 1_310_720 });
+    expect(coreMemoryBytes).toHaveBeenCalledWith(core);
+    // A failed client has no worker, and a main-thread preview service has no client.
+    const measure = vi.fn(() => Promise.resolve(0));
+    client = fakeClient('failed', measure);
+    await expect(hook.coreMemory()).resolves.toEqual({ main: 1_245_184, worker: null });
+    expect(measure).not.toHaveBeenCalled();
+    client = null;
+    await expect(hook.coreMemory()).resolves.toEqual({ main: 1_245_184, worker: null });
   });
 });
 

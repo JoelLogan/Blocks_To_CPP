@@ -62,6 +62,30 @@ platform: Platform,
 catalogVersion: string, };
 
 /**
+ * A change to `AppearanceSettings`.
+ */
+export type AppearancePatch = {
+/**
+ * The new colour scheme, when it changes.
+ */
+theme?: Theme, };
+
+/**
+ * The app's appearance.
+ */
+export type AppearanceSettings = {
+/**
+ * The colour scheme.
+ */
+theme: Theme, };
+
+/**
+ * How blocks read (`docs/spec/03-block-language.md` §3.5.2); both give
+ * the same code.
+ */
+export type BlockLabels = "friendly" | "cpp";
+
+/**
  * The response of `build_cache_clear`.
  */
 export type BuildCacheClearResponse = {
@@ -277,6 +301,32 @@ id: string,
 idLike: Array<string>, };
 
 /**
+ * A change to `EditorSettings`.
+ */
+export type EditorPatch = {
+/**
+ * The new block labels, when they change.
+ */
+blockLabels?: BlockLabels,
+/**
+ * Whether advanced blocks are now shown.
+ */
+showAdvanced?: boolean, };
+
+/**
+ * The editor's mode; expert mode is C++ labels with advanced blocks shown.
+ */
+export type EditorSettings = {
+/**
+ * The block labels.
+ */
+blockLabels: BlockLabels,
+/**
+ * Whether the toolbox shows advanced categories and blocks.
+ */
+showAdvanced: boolean, };
+
+/**
  * The empty response `{}` of commands that return nothing.
  */
 export type Empty = Record<string, never>;
@@ -312,6 +362,11 @@ export type FileMap = {
  */
 path: string,
 /**
+ * The module of the file, as in `GeneratedFile::module`; omitted when
+ * not set.
+ */
+module?: string,
+/**
  * The ranges, sorted by start position.
  */
 ranges: Array<MappedRange>, };
@@ -329,6 +384,11 @@ path: string,
  * Source or header.
  */
 kind: FileKind,
+/**
+ * The module the file belongs to (ADR-0019); omitted for
+ * `b2c_support.hpp` and while code generation does not set it.
+ */
+module?: string,
 /**
  * The contents: UTF-8 text with `\n` line endings, ending with one newline.
  */
@@ -386,7 +446,7 @@ needs: string | null, } | { "code": "restricted" } | { "code": "changedOnDisk" }
 /**
  * How many errors.
  */
-count: number, } | { "code": "notRunning" } | { "code": "rateLimited" } | { "code": "busy" } | { "code": "tooManyHandles" } | { "code": "tooManySessions" } | { "code": "toolchainRejected",
+count: number, } | { "code": "notRunning" } | { "code": "inputClosed" } | { "code": "noExternalTerminal" } | { "code": "inputFileUnreadable" } | { "code": "defineNotExportable" } | { "code": "rateLimited" } | { "code": "busy" } | { "code": "tooManyHandles" } | { "code": "tooManySessions" } | { "code": "toolchainRejected",
 /**
  * The `B2C-T1xxx` problems found. Their messages may name the picked
  * file, for display only, like a toolchain's `displayPath`.
@@ -586,6 +646,43 @@ export type ProjectCloseRequest = {
  * The project.
  */
 handle: Handle, };
+
+/**
+ * The request of `project_export_dialog`: export the document as a C++
+ * project (generated sources, `CMakeLists.txt`, `Makefile`,
+ * `README.md`) into a folder named after the project (its name made a
+ * plain file name, else the program's name), inside a folder the user
+ * picks in a native dialog
+ * (`docs/spec/06-compiler-pipeline.md` §6.11).
+ */
+export type ProjectExportDialogRequest = {
+/**
+ * The project.
+ */
+handle: Handle,
+/**
+ * The project as BDM JSON text.
+ */
+document: string, };
+
+/**
+ * The response of `project_export_dialog`.
+ */
+export type ProjectExportDialogResponse = {
+/**
+ * Whether the user cancelled a dialog (the folder picker or the question
+ * whether to replace an earlier export); nothing was written.
+ */
+cancelled: boolean,
+/**
+ * The name of the folder the export was written into (never its path),
+ * with hidden characters made visible; `null` when cancelled.
+ */
+folderName: string | null,
+/**
+ * How many files were written, the manifest included.
+ */
+files: number, };
 
 /**
  * The request of `project_new`.
@@ -920,6 +1017,16 @@ runId: RunId,
 seq: number, };
 
 /**
+ * The request of `run_close_input`: end the program's input, so its next
+ * read gives end-of-file. Later `run_input` calls give `inputClosed`.
+ */
+export type RunCloseInputRequest = {
+/**
+ * The run.
+ */
+runId: RunId, };
+
+/**
  * A message on the `onEvent` channel of `run_start`. `RunEvent::Started` comes
  * first and `RunEvent::Exit` last, exactly once each.
  */
@@ -935,7 +1042,17 @@ mode: RunMode,
 /**
  * Whether the IDE helper unit was linked in (UTF-8 console on Windows).
  */
-ideHelpers: boolean, } | { "kind": "skipped",
+ideHelpers: boolean,
+/**
+ * Whether the program reads its input from the project's input file
+ * (`run_input_file`); its input is then closed for the console.
+ */
+inputFile: boolean,
+/**
+ * Whether the program runs in a terminal window of its own; the
+ * console then shows no output, only how it ended.
+ */
+externalTerminal: boolean, } | { "kind": "skipped",
 /**
  * How many lines were dropped.
  */
@@ -973,6 +1090,43 @@ message: string, };
  * A run session.
  */
 export type RunId = `rn_${string}`;
+
+/**
+ * What `run_input_file` does.
+ */
+export type RunInputFileAction = "get" | "choose" | "clear";
+
+/**
+ * The request of `run_input_file`: the file the project's programs read as
+ * their standard input, chosen in a native dialog and kept by the backend
+ * for the project (by its ID) until the app ends. The path never crosses
+ * IPC.
+ */
+export type RunInputFileRequest = {
+/**
+ * The project.
+ */
+handle: Handle,
+/**
+ * What to do.
+ */
+action: RunInputFileAction, };
+
+/**
+ * The response of `run_input_file`.
+ */
+export type RunInputFileResponse = {
+/**
+ * The chosen file's name for display (never its folder), with hidden
+ * characters made visible and cut to 100 characters; `null` when
+ * programs read the console.
+ */
+fileName: string | null,
+/**
+ * Whether the dialog was cancelled (`choose` only); the file chosen
+ * before is kept.
+ */
+cancelled: boolean, };
 
 /**
  * The request of `run_input`: bytes typed into the program's terminal.
@@ -1030,7 +1184,12 @@ export type RunSettings = {
 /**
  * What Run does while the project has errors.
  */
-onErrors: OnErrors, };
+onErrors: OnErrors,
+/**
+ * Whether programs run in a terminal window of their own rather than
+ * the console (`docs/spec/07-toolchain-build-run.md` §7.6.2).
+ */
+externalTerminal: boolean, };
 
 /**
  * A change to `RunSettings`.
@@ -1039,7 +1198,11 @@ export type RunSettingsPatch = {
 /**
  * The new behaviour, when it changes.
  */
-onErrors?: OnErrors, };
+onErrors?: OnErrors,
+/**
+ * Whether to run programs in an external terminal, when it changes.
+ */
+externalTerminal?: boolean, };
 
 /**
  * The request of `run_start`: run the program of a successful build whose
@@ -1134,6 +1297,14 @@ newProject: NewProjectSettings,
  */
 buildCache: BuildCacheSettings,
 /**
+ * The app's appearance.
+ */
+appearance: AppearanceSettings,
+/**
+ * The editor's mode.
+ */
+editor: EditorSettings,
+/**
  * The window's own state.
  */
 ui: UiSettings, };
@@ -1181,6 +1352,14 @@ run?: RunSettingsPatch,
  * Console changes.
  */
 console?: ConsolePatch,
+/**
+ * Appearance changes.
+ */
+appearance?: AppearancePatch,
+/**
+ * Changes to the editor's mode.
+ */
+editor?: EditorPatch,
 /**
  * Changes to the window's own state (the editor's layout).
  */
@@ -1260,13 +1439,6 @@ version: number,
 files: Array<FileMap>, };
 
 /**
- * A static type (spec 06 §6.6). `string` is `std::string`; `error` is the
- * type of an expression that already has an error and is compatible with
- * everything.
- */
-export type StaticType = "void" | "bool" | "char" | "int" | "double" | "string" | "error";
-
-/**
  * A symbol as the editor sees it (spec 06 §6.5): enough to fill a dropdown,
  * label a getter block or pick the type of a reporter.
  */
@@ -1280,9 +1452,10 @@ id: string,
  */
 name: string,
 /**
- * Its type; for a function, the type it gives back.
+ * Its type; for a function, the type it gives back; for a struct or an
+ * enum, the type itself, and for an enumerator, its enum.
  */
-type: StaticType,
+type: TypeJson,
 /**
  * The module that declares it.
  */
@@ -1291,7 +1464,12 @@ module: string,
  * The block that declares it (`var.declare`, `control.for_range`, or the
  * `func.define` of a function and of its parameters).
  */
-declBlock: string, } & ({ "kind": "variable",
+declBlock: string,
+/**
+ * Whether its definition goes into its module's header (ADR-0019);
+ * omitted when false, as it always is in a single-module project.
+ */
+shared?: boolean, } & ({ "kind": "variable",
 /**
  * Whether it was declared `const`.
  */
@@ -1299,7 +1477,11 @@ isConst: boolean, } | { "kind": "parameter",
 /**
  * How the argument is passed.
  */
-mode: PassMode, } | { "kind": "loopVariable" } | { "kind": "function",
+mode: PassMode, } | { "kind": "loopVariable" } | { "kind": "global",
+/**
+ * Whether it is a constant.
+ */
+isConst: boolean, } | { "kind": "function",
 /**
  * Its parameters' symbol IDs, in order.
  */
@@ -1307,7 +1489,43 @@ params: Array<string>,
 /**
  * The type it gives back (`void` for nothing).
  */
-returns: StaticType, });
+returns: TypeJson,
+/**
+ * How many of the last parameters have a default value, so that a
+ * call may leave their arguments out; omitted when 0.
+ */
+optional?: number, } | { "kind": "struct",
+/**
+ * Its fields' symbol IDs, in order.
+ */
+fields: Array<string>,
+/**
+ * Whether it is comparable: ticked, and every field's type is
+ * comparable.
+ */
+comparable: boolean,
+/**
+ * Whether it is printable: ticked, and every field's type is
+ * printable.
+ */
+printable: boolean, } | { "kind": "field",
+/**
+ * The struct's symbol ID.
+ */
+owner: string, } | { "kind": "enum",
+/**
+ * Its enumerators' symbol IDs, in order.
+ */
+values: Array<string>, } | { "kind": "enumerator",
+/**
+ * The enum's symbol ID.
+ */
+owner: string, } | { "kind": "namespace",
+/**
+ * The symbol ID of the namespace it is nested in; omitted at global
+ * scope.
+ */
+parent?: string, });
 
 /**
  * The kind of a `SymbolInfo`, with the details of that kind.
@@ -1320,7 +1538,11 @@ isConst: boolean, } | { "kind": "parameter",
 /**
  * How the argument is passed.
  */
-mode: PassMode, } | { "kind": "loopVariable" } | { "kind": "function",
+mode: PassMode, } | { "kind": "loopVariable" } | { "kind": "global",
+/**
+ * Whether it is a constant.
+ */
+isConst: boolean, } | { "kind": "function",
 /**
  * Its parameters' symbol IDs, in order.
  */
@@ -1328,12 +1550,53 @@ params: Array<string>,
 /**
  * The type it gives back (`void` for nothing).
  */
-returns: StaticType, };
+returns: TypeJson,
+/**
+ * How many of the last parameters have a default value, so that a
+ * call may leave their arguments out; omitted when 0.
+ */
+optional?: number, } | { "kind": "struct",
+/**
+ * Its fields' symbol IDs, in order.
+ */
+fields: Array<string>,
+/**
+ * Whether it is comparable: ticked, and every field's type is
+ * comparable.
+ */
+comparable: boolean,
+/**
+ * Whether it is printable: ticked, and every field's type is
+ * printable.
+ */
+printable: boolean, } | { "kind": "field",
+/**
+ * The struct's symbol ID.
+ */
+owner: string, } | { "kind": "enum",
+/**
+ * Its enumerators' symbol IDs, in order.
+ */
+values: Array<string>, } | { "kind": "enumerator",
+/**
+ * The enum's symbol ID.
+ */
+owner: string, } | { "kind": "namespace",
+/**
+ * The symbol ID of the namespace it is nested in; omitted at global
+ * scope.
+ */
+parent?: string, };
 
 /**
  * The bundled templates a new project can start from.
  */
 export type Template = "empty" | "helloWorld";
+
+/**
+ * The app's colour scheme.
+ */
+export type Theme = "system" | "light" | "dark";
 
 /**
  * A compiler toolchain the backend found or the user added.
@@ -1556,6 +1819,15 @@ export type TrustSource = "createdHere" | "project" | "folder";
  * Whether a project may be built and run.
  */
 export type TrustState = "trusted" | "restricted";
+
+/**
+ * A static type as the wire writes it (spec 06 §6.6, types.md §3.1): its
+ * type term (`"int"`, `"std::string"`, `{"std::vector": "int"}`,
+ * `{"std::map": ["std::string", "int"]}`, `{"ref": "sym_x"}` for a user
+ * struct or enum), or `"error"` for the type of an expression that already
+ * has an error, which is compatible with everything.
+ */
+export type TypeJson = string | { readonly [name: string]: TypeJson | readonly TypeJson[] };
 
 /**
  * A change to `UiSettings`.

@@ -11,7 +11,8 @@
 //     the desktop app's own dependencies do not);
 //   - rust-toolchain.toml (the compiler);
 //   - catalog/ (compiled into b2c-catalog with include_str!);
-//   - for each crate in CORE_CRATES, its Cargo.toml and every file under its src/ (tests,
+//   - for each crate in CORE_CRATES, its Cargo.toml, its build script if it has one (b2c-catalog's
+//     makes the JSON of catalog/core/ that the crate embeds) and every file under its src/ (tests,
 //     benches and examples outside src/ are not compiled into the module);
 //   - this script and scripts/build.mjs.
 // Not covered: the wasm-bindgen CLI (build.mjs checks its version against Cargo.lock), wasm-opt
@@ -49,6 +50,12 @@ export const CORE_CRATES = Object.freeze([
   'b2c-codegen',
 ]);
 
+/**
+ * The crates of CORE_CRATES that have a build script (build.rs), which is an input
+ * (test/build-info.test.ts checks this list against the crates' folders).
+ */
+const BUILD_SCRIPT_CRATES = Object.freeze(['b2c-catalog']);
+
 /** The crate whose Cargo.lock entries, with their dependencies, are an input. */
 const ROOT_CRATE = 'b2c-core-wasm';
 
@@ -68,7 +75,11 @@ export const INPUT_GROUPS = Object.freeze(
     { name: 'catalog', paths: ['catalog'] },
     ...CORE_CRATES.map((crate) => ({
       name: `crates/${crate}`,
-      paths: [`crates/${crate}/Cargo.toml`, `crates/${crate}/src`],
+      paths: [
+        `crates/${crate}/Cargo.toml`,
+        ...(BUILD_SCRIPT_CRATES.includes(crate) ? [`crates/${crate}/build.rs`] : []),
+        `crates/${crate}/src`,
+      ],
     })),
     {
       name: `${CORE_PACKAGE_DIR}/scripts`,

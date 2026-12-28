@@ -3,12 +3,13 @@
  * (docs/spec/05-project-format.md §5.4, 03 §3.4): what the editor writes for each kind of change.
  * These tests need no compiler core.
  */
-import type { BdmBlock, BdmDocument } from '@blocks2cpp/b2c-core-wasm';
+import type { BdmBlock, BdmDocument, TypeJson } from '@blocks2cpp/b2c-core-wasm';
 import {
   B2cSymbolRefField,
   EXPR_SHADOW_TYPE,
   hasB2cMutator,
   isPlaceholder,
+  parseType,
   readExprShadow,
   setManuallyDisabled,
   staticConversion,
@@ -275,6 +276,29 @@ describe('block state', () => {
     });
   });
 
+  it('keeps a type field holding a template or a user type, by its key (types.md §3.2)', () => {
+    const declare = (id: string, type: TypeJson): BdmBlock => ({
+      id,
+      type: 'var.declare',
+      v: 1,
+      fields: { TYPE: type, NAME: { sym: `s_${id}`, name: id }, CONST: false },
+    });
+    const blocks = [
+      declare('d1', 'int'),
+      declare('d2', { 'std::vector': 'int' }),
+      declare('d3', { 'std::map': ['std::string', { ref: 's_point' }] }),
+      declare('d4', { ref: 's_point' }),
+    ];
+    const { workspace } = load([mainWith(blocks)]);
+    // Real blocks, not placeholders, and every value reads back as the file wrote it.
+    for (const block of blocks) {
+      expect(isPlaceholder(blockOf(workspace, block.id))).toBe(false);
+    }
+    expect(readBack(workspace)).toEqual([mainWith(blocks)]);
+    expect(blockOf(workspace, 'd2').getFieldValue('TYPE')).toBe('{"std::vector":"int"}');
+    expect(blockOf(workspace, 'd1').getFieldValue('TYPE')).toBe('int');
+  });
+
   it('writes every key for a block the editor created', () => {
     const { workspace } = load([mainWith([])]);
     const created = workspace.newBlock('io.print', 'np');
@@ -454,10 +478,18 @@ const core = await testCore();
 
 describe.skipIf(core === null)('the connection checker and the analyser', () => {
   it('agree on every conversion (blockly-ext staticConversion = the core conversion table)', () => {
+    // Every pair of the shared fixture's sample types, M2's and M3's, as type terms.
     const table = core?.conversionTable() ?? [];
-    expect(table).toHaveLength(49);
+    expect(table.length).toBeGreaterThanOrEqual(28 * 28);
     for (const row of table) {
-      expect(staticConversion(row.from, row.to), `${row.from} → ${row.to}`).toBe(row.conversion);
+      const from = parseType(row.from);
+      const to = parseType(row.to);
+      const where = `${JSON.stringify(row.from)} → ${JSON.stringify(row.to)}`;
+      expect(from, where).not.toBeNull();
+      expect(to, where).not.toBeNull();
+      if (from !== null && to !== null) {
+        expect(staticConversion(from, to), where).toBe(row.conversion);
+      }
     }
   });
 });

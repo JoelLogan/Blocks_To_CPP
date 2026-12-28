@@ -9,6 +9,7 @@
 import type * as Blockly from 'blockly/core';
 
 import type { BlockDefJson, InputDefJson, TokenJson } from '../generated/catalog';
+import { ERROR_TYPE, prim, sameType, termFromKey, typeFromTerm } from '../types/static-type';
 import { blockDef } from './catalog';
 import { isStaticType, type OutputTypeOracle, type StaticType } from './types';
 
@@ -29,10 +30,11 @@ const INT_MAX = 2147483647n;
 /**
  * The static type of the value `block` gives, where `def` is its catalog definition:
  *
- * * a fixed `output` (`bool`, `int`, `double`, `char`, `string`) is that type;
+ * * a fixed `output` (`bool`, `int`, `double`, `char`, `std::string`) is that type;
  * * `field:NAME` reads the type chosen in field `NAME` (`math.convert`'s `TO`);
  * * `number` comes from the literal text of the block's number field (`math.number`) or from its
- *   operand types (`math.arithmetic`, with `mod` giving a whole number);
+ *   operand types (`math.arithmetic`, with `mod` giving a whole number, and `+` on text giving
+ *   `std::string`);
  * * `symbol` asks the oracle (`var.get`, `func.call`), and so does `any` (`logic.ternary`), which
  *   falls back to the common type of its two choices while the oracle does not know the block.
  *
@@ -61,8 +63,8 @@ function outputType(
     case 'int':
     case 'double':
     case 'char':
-    case 'string':
-      return output;
+    case 'std::string':
+      return prim(output);
     case 'symbol':
       return askOracle(oracle, block);
     case 'any':
@@ -70,7 +72,10 @@ function outputType(
     case 'number':
       return numberType(block, def, oracle, depth);
     default:
-      return typeNameToStatic(fieldText(block, output.slice('field:'.length)));
+      // The other patterns of milestone M3 (`T`, `elem(C)`) are typed slots' (../types/slots.ts).
+      return output.startsWith('field:')
+        ? typeNameToStatic(fieldText(block, output.slice('field:'.length)))
+        : null;
   }
 }
 
@@ -94,22 +99,24 @@ function fieldText(block: Blockly.Block, name: string): string {
   return typeof value === 'number' ? String(value) : '';
 }
 
-/** A catalog type name (as type fields store it) as a static type. */
-function typeNameToStatic(name: string): StaticType | null {
-  switch (name) {
-    case 'void':
-    case 'bool':
-    case 'char':
-    case 'int':
-    case 'double':
-      return name;
-    case 'std::string':
-    case 'string':
-      return 'string';
-    default:
-      // `auto` and types this editor does not know yet.
-      return null;
-  }
+/**
+ * A type field's value (a name, or a term's key, types.md §3.2) as a static type; `null` for `auto`
+ * and anything this editor does not know.
+ */
+function typeNameToStatic(value: string): StaticType | null {
+  const term = termFromKey(value);
+  return term === null ? null : typeFromTerm(term);
+}
+
+/** Whether a type is `int`, `double` or `char`: the types b2c-lang calls numbers. */
+function isNumeric(type: StaticType): boolean {
+  return (
+    type.kind === 'prim' && (type.name === 'int' || type.name === 'double' || type.name === 'char')
+  );
+}
+
+function isPrimNamed(type: StaticType | null, name: string): boolean {
+  return type !== null && type.kind === 'prim' && type.name === name;
 }
 
 // --- `number` outputs -------------------------------------------------------------------------
@@ -122,14 +129,13 @@ function numberType(
 ): StaticType | null {
   const literal = def.fields.find((field) => field.kind === 'number');
   if (literal !== undefined) {
-    return literalType(fieldText(block, literal.name));
+    return literalStatic(fieldText(block, literal.name));
   }
   const operands = def.inputs
     .filter((input) => input.repeat === null)
     .map((input) => operandType(block, input, oracle, depth));
-  const remainder =
-    def.fields.some((field) => field.name === 'OP') && fieldText(block, 'OP') === 'mod';
-  return arithmeticType(operands, remainder);
+  const op = def.fields.some((field) => field.name === 'OP') ? fieldText(block, 'OP') : 'add';
+  return arithmeticType(operands, op);
 }
 
 /**
@@ -153,26 +159,44 @@ function operandType(
 }
 
 /**
- * The type of an arithmetic result after the usual promotions (b2c-lang `binary_type` and
- * `arithmetic_result`): text, `void` (an error already reported at the call) or an error on either
- * side gives `error`; `mod` gives `int`, or `error` with a decimal operand; otherwise `double` if
- * either side is `double`, else `int`.
+ * The type of an arithmetic result after the usual promotions (b2c-lang `binary_type`,
+ * `joins_text` and `arithmetic_result`):
+ *
+ * * an error on either side gives `error`;
+ * * `+` with `std::string` on one side and `std::string` or `char` on the other joins text and
+ *   gives `std::string` (L16, docs/plans/m3-contracts/types.md §11.1); with text and anything else
+ *   (a number, `bool`, `void`, a library or user type) it gives `error`, which the analyser reports;
+ * * otherwise an operand that is not a number or `bool` gives `error`; `mod` gives `int`, or
+ *   `error` with a decimal operand; else `double` if either side is `double`, else `int`.
+ *
+ * An operand that is not known gives `null`, unless a known one already decides.
  */
-function arithmeticType(
-  operands: readonly (StaticType | null)[],
-  remainder: boolean,
-): StaticType | null {
-  if (operands.some((type) => type === 'error' || type === 'void' || type === 'string')) {
-    return 'error';
+function arithmeticType(operands: readonly (StaticType | null)[], op: string): StaticType | null {
+  if (operands.some((type) => type?.kind === 'error')) {
+    return ERROR_TYPE;
+  }
+  if (operands.some((type) => isPrimNamed(type, 'std::string'))) {
+    if (op !== 'add' || operands.some((type) => type !== null && !isText(type))) {
+      return ERROR_TYPE;
+    }
+    return operands.some((type) => type === null) ? null : prim('std::string');
+  }
+  if (operands.some((type) => type !== null && !isNumeric(type) && !isPrimNamed(type, 'bool'))) {
+    return ERROR_TYPE;
   }
   if (operands.some((type) => type === null)) {
     return null;
   }
-  const decimal = operands.includes('double');
-  if (remainder) {
-    return decimal ? 'error' : 'int';
+  const decimal = operands.some((type) => isPrimNamed(type, 'double'));
+  if (op === 'mod') {
+    return decimal ? ERROR_TYPE : prim('int');
   }
-  return decimal ? 'double' : 'int';
+  return prim(decimal ? 'double' : 'int');
+}
+
+/** Whether a type is `std::string` or `char`, what `+` joins as text (b2c-lang `joins_text`). */
+function isText(type: StaticType): boolean {
+  return isPrimNamed(type, 'std::string') || isPrimNamed(type, 'char');
 }
 
 // --- `any` outputs ----------------------------------------------------------------------------
@@ -194,21 +218,20 @@ function conditionalType(
   }
   const a = operandType(block, first, oracle, depth);
   const b = operandType(block, second, oracle, depth);
-  if (a === 'error' || b === 'error') {
-    return 'error';
+  if (a?.kind === 'error' || b?.kind === 'error') {
+    return ERROR_TYPE;
   }
   if (a === null || b === null) {
     return null;
   }
-  if (a === b && a !== 'void') {
+  if (sameType(a, b) && !isPrimNamed(a, 'void')) {
     return a;
   }
-  const numeric = (type: StaticType): boolean =>
-    type === 'int' || type === 'double' || type === 'char';
-  if ((numeric(a) || a === 'bool') && (numeric(b) || b === 'bool') && (numeric(a) || numeric(b))) {
-    return a === 'double' || b === 'double' ? 'double' : 'int';
+  const numberOrBool = (type: StaticType): boolean => isNumeric(type) || isPrimNamed(type, 'bool');
+  if (numberOrBool(a) && numberOrBool(b) && (isNumeric(a) || isNumeric(b))) {
+    return prim(isPrimNamed(a, 'double') || isPrimNamed(b, 'double') ? 'double' : 'int');
   }
-  return 'error';
+  return ERROR_TYPE;
 }
 
 // --- Literals and default tokens --------------------------------------------------------------
@@ -223,18 +246,24 @@ function tokensType(tokens: readonly TokenJson[]): StaticType | null {
     return null;
   }
   if ('num' in token) {
-    return literalType(token.num);
+    return literalStatic(token.num);
   }
   if ('str' in token) {
-    return 'string';
+    return prim('std::string');
   }
   if ('chr' in token) {
-    return 'char';
+    return prim('char');
   }
   if ('kw' in token && (token.kw === 'true' || token.kw === 'false')) {
-    return 'bool';
+    return prim('bool');
   }
   return null;
+}
+
+/** {@link literalType} as a static type. */
+function literalStatic(raw: string): StaticType {
+  const type = literalType(raw);
+  return type === 'error' ? ERROR_TYPE : prim(type);
 }
 
 /**

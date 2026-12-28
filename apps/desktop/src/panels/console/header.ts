@@ -8,8 +8,11 @@ import type { ExitStatus, RunExit } from '../types';
 /** Where the program is. */
 export type ConsoleState = 'idle' | 'running' | 'exited';
 
-/** Notices next to the state: IDE helpers linked in, and no cgroup on Linux (08 §8.14). */
-export type ConsoleNotice = 'ideHelpers' | 'processGroupOnly';
+/**
+ * Notices next to the state: IDE helpers linked in, no cgroup on Linux (08 §8.14), input from a
+ * file, and a program in a terminal window of its own.
+ */
+export type ConsoleNotice = 'ideHelpers' | 'processGroupOnly' | 'inputFile' | 'externalTerminal';
 
 /** What the header shows. */
 export interface ConsoleHeader {
@@ -19,6 +22,21 @@ export interface ConsoleHeader {
   /** How long the current or last run took. */
   elapsedMs: number;
   notices: readonly ConsoleNotice[];
+  /**
+   * While a program runs: whether its input is still open, so *End input* can end it. Absent
+   * means closed.
+   */
+  inputOpen?: boolean;
+  /**
+   * The name (never the path) of the file the program reads as its input, for the *inputFile*
+   * notice; absent or `null` while it is not known.
+   */
+  inputFileName?: string | null;
+  /**
+   * Whether the console offers to run the program in the app instead, after a Run that could not
+   * open a terminal window of its own (`noExternalTerminal`).
+   */
+  consoleOffer?: boolean;
 }
 
 /** How an exit is highlighted; the icon and the text always say the same as the colour. */
@@ -35,10 +53,26 @@ export interface HeaderStatus {
 /** The most characters of the backend's exit message shown. */
 export const MAX_EXIT_MESSAGE_CHARS = 300;
 
+/**
+ * What the console says when a program could not run in a terminal window of its own
+ * (`noExternalTerminal`, docs/plans/m3-contracts/w3-export-run.md §3.3 and §13 item 13): why, and
+ * what its offer to run the program here does.
+ */
+export const CONSOLE_OFFER_TEXT =
+  'The program could not run in a separate window: no terminal program was found, or this system cannot keep a program in one under the app’s control (Stop could not end it). Run in the console runs it here instead, and from then on programs run in the console (Settings, Where programs run).';
+
+/** The button that takes the console's offer. */
+export const CONSOLE_OFFER_BUTTON = 'Run in the console';
+
+/** The most characters of the input file's name shown in its notice. */
+export const MAX_NOTICE_NAME_CHARS = 60;
+
 /** The text of each notice. */
 export const NOTICE_TEXT: Readonly<Record<ConsoleNotice, string>> = {
   ideHelpers: 'Running with IDE helpers',
   processGroupOnly: 'Process group only',
+  inputFile: 'Input from a file',
+  externalTerminal: 'In a separate window',
 };
 
 /** A longer explanation of each notice, for its tooltip. */
@@ -47,7 +81,31 @@ export const NOTICE_DETAIL: Readonly<Record<ConsoleNotice, string>> = {
     'A small helper is linked into IDE runs (it sets up the console); the C++ you see is unchanged.',
   processGroupOnly:
     'This Linux system cannot put the program in a cgroup, so it is contained by its process group only.',
+  inputFile:
+    'The program reads its input from the file chosen in Project settings, so typing here does not reach it.',
+  externalTerminal:
+    'The program runs in a terminal window of its own (Settings); its output is there, and this console shows how it ended.',
 };
+
+/**
+ * The text of a notice in `header`: the input file's notice names the file, _Input from
+ * “answers.txt”_ (docs/plans/m3-contracts/w3-export-run.md §3.2), shortened and with invisible
+ * characters shown; until its name is known it says _Input from a file_.
+ */
+export function noticeText(header: ConsoleHeader, notice: ConsoleNotice): string {
+  const name = header.inputFileName;
+  if (notice !== 'inputFile' || name === undefined || name === null || name === '') {
+    return NOTICE_TEXT[notice];
+  }
+  const short =
+    name.length > MAX_NOTICE_NAME_CHARS ? `${name.slice(0, MAX_NOTICE_NAME_CHARS)}…` : name;
+  return `Input from “${visibleInvisibles(short)}”`;
+}
+
+/** Whether the running program reads what is typed in the console (not a file, not a window). */
+export function takesTyping(header: ConsoleHeader): boolean {
+  return !header.notices.includes('inputFile') && !header.notices.includes('externalTerminal');
+}
 
 /** The state line for a header. */
 export function headerStatus(header: ConsoleHeader): HeaderStatus {
@@ -55,7 +113,13 @@ export function headerStatus(header: ConsoleHeader): HeaderStatus {
     case 'idle':
       return { text: 'Not running', tone: 'neutral', icon: '' };
     case 'running':
-      return { text: 'Running', tone: 'neutral', icon: '▶' };
+      // Said here, in the status line that is announced, once End input has ended it.
+      return {
+        text:
+          header.inputOpen === false && takesTyping(header) ? 'Running, input ended' : 'Running',
+        tone: 'neutral',
+        icon: '▶',
+      };
     case 'exited':
       return header.exit === null
         ? { text: 'Finished', tone: 'neutral', icon: '' }

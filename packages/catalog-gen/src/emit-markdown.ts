@@ -31,13 +31,16 @@ const TABLE_HEADER = [
   '| --- | --- | --- | --- | --- | --- |',
 ];
 
-/** The reference's files, by file name, in a fixed order: README.md first. */
+/**
+ * The reference's files, by file name, in a fixed order: README.md first. A category without
+ * blocks that the editor does not fill (one of W2's before its blocks exist, w2.md §2.1) gets no
+ * page, as the editor does not show it.
+ */
 export function blockReference(model: Model): Map<string, string> {
   const files = new Map<string, string>();
-  const pages = model.toolbox.map((category) => ({
-    category,
-    blocks: blocksOf(category, model.blocks),
-  }));
+  const pages = model.toolbox
+    .map((category) => ({ category, blocks: blocksOf(category, model.blocks) }))
+    .filter(({ category, blocks }) => blocks.length > 0 || category.dynamic !== null);
   const listed = pages.reduce((sum, page) => sum + page.blocks.length, 0);
   if (listed !== model.blocks.length) {
     throw new Error(
@@ -168,12 +171,11 @@ function outputText(block: BlockDefJson): string {
       return 'a value of any type';
     case 'number':
       return `${code('int')} or ${code('double')}`;
-    case 'string':
-      return code('std::string');
     case 'bool':
     case 'int':
     case 'double':
     case 'char':
+    case 'std::string':
       return code(output);
     case 'symbol': {
       const reference = block.fields.find((field) => field.kind === 'symbol_ref');
@@ -182,34 +184,66 @@ function outputText(block: BlockDefJson): string {
         : `the type of ${code(reference.name)}`;
     }
     default:
-      return `the type chosen in ${code(output.slice('field:'.length))}`;
+      return output.startsWith('field:')
+        ? `the type chosen in ${code(output.slice('field:'.length))}`
+        : `a value of type ${code(output)}`;
   }
 }
 
 function fieldText(field: FieldDefJson, block: BlockDefJson): string {
-  const name = code(field.name);
+  const name = field.repeat === null ? code(field.name) : partNames(field.name, field.repeat);
+  const what = fieldKindText(field, block);
+  return field.repeat === null
+    ? what(name)
+    : what(name).replace(/\.$/u, `${repeatText(field.repeat)}.`);
+}
+
+/** What a field holds, as a sentence about `name`. */
+function fieldKindText(field: FieldDefJson, block: BlockDefJson): (name: string) => string {
+  const kind = DECLARED_KIND_OF_BLOCK[block.id] ?? DECLARED_KIND[block.category] ?? 'variable';
   switch (field.kind) {
     case 'dropdown': {
       // The label as shown, with the stored value when it differs.
       const options = field.options.map(([label, value]) =>
         label === value ? code(value) : `${text(label)} (${code(value)})`,
       );
-      return `${name}: one of ${list(options)}${defaultText(field)}.`;
+      return (name) => `${name}: one of ${list(options)}${defaultText(field)}.`;
     }
     case 'checkbox':
-      return `${name}: on or off${defaultText(field)}.`;
+      return (name) => `${name}: on or off${defaultText(field)}.`;
     case 'text':
-      return `${name}: text${defaultText(field)}.`;
+      return (name) => `${name}: text${defaultText(field)}.`;
     case 'number':
-      return `${name}: a number${defaultText(field)}.`;
+      return (name) => `${name}: a number${defaultText(field)}.`;
     case 'type':
-      return `${name}: a type, ${list(field.types.map(code))}${defaultText(field)}.`;
+      // A type field with no listed types offers the module's own types (w2.md §2.1).
+      return field.types.length === 0
+        ? (name) => `${name}: a type the module defines${defaultText(field)}.`
+        : (name) => `${name}: a type, ${list(field.types.map(typeCode))}${defaultText(field)}.`;
     case 'symbol_decl':
-      return `${name}: the name of the new ${block.category === 'functions' ? 'function' : 'variable'}.`;
+      return (name) => `${name}: the name of the new ${kind}.`;
     case 'symbol_ref':
-      return `${name}: the ${block.category === 'functions' ? 'function' : 'variable'} it uses.`;
+      return (name) => `${name}: the ${kind} it uses.`;
+    case 'header':
+      return (name) => `${name}: a standard header${defaultText(field)}.`;
+    case 'namespace':
+      return (name) =>
+        `${name}: \`std\`, one of its sub-namespaces such as \`std::chrono\`, or a namespace of the program${defaultText(field)}.`;
+    case 'module':
+      return (name) => `${name}: a module of the project, kept by its ID${defaultText(field)}.`;
   }
 }
+
+/** What a declaration names, for a block that declares no variable in its category. */
+const DECLARED_KIND_OF_BLOCK: Readonly<Record<string, string>> = {
+  'program.namespace': 'namespace',
+};
+
+/** What a declaration or a reference names, by category (a variable elsewhere). */
+const DECLARED_KIND: Readonly<Partial<Record<BlockDefJson['category'], string>>> = {
+  functions: 'function',
+  types: 'type or member',
+};
 
 function defaultText(field: FieldDefJson): string {
   if (field.default === null) {
@@ -227,6 +261,25 @@ const CHECKS: Readonly<Record<TypeClass, string>> = {
   integer: 'a whole number',
   bool: 'a condition',
   text: 'text',
+  value: 'a value a variable can hold',
+  collection: 'a list, deque, set, queue, stack, priority queue or map',
+  sequence: 'a list or deque',
+  indexable: 'a list, deque or map',
+  insertable: 'a list, deque, set, queue, stack or priority queue',
+  searchable: 'a list, deque, set or map',
+  iterable: 'a list, deque, set or text',
+  keyed: 'a set or map',
+  adaptor: 'a queue, stack or priority queue',
+  listable: 'a list, deque or set',
+  sortable: 'a list or deque of comparable items',
+  switchable: 'a whole number, character or enum',
+  comparable: 'a comparable value',
+  printable: 'a printable value',
+  struct: 'a struct',
+  enum: 'an enum',
+  input_file: 'an input file',
+  output_file: 'an output file',
+  exception: 'an error',
 };
 
 function inputText(input: InputDefJson): string {
@@ -241,7 +294,8 @@ function inputText(input: InputDefJson): string {
 
 function statementText(statement: StatementDefJson): string {
   const when = statement.when === null ? '' : `, while ${code(statement.when)} is on`;
-  return `${partNames(statement.name, statement.repeat)}: blocks${repeatText(statement.repeat)}${when}.`;
+  const what = statement.definitions === true ? 'definitions' : 'blocks';
+  return `${partNames(statement.name, statement.repeat)}: ${what}${repeatText(statement.repeat)}${when}.`;
 }
 
 function extraText(extra: ExtraDefJson): string {
@@ -257,7 +311,11 @@ function extraText(extra: ExtraDefJson): string {
       return `${name}: on or off${value}.`;
     }
     case 'params':
-      return `${name}: up to ${String(extra.max ?? 0)} parameters, each ${list(extra.types.map(code))}.`;
+      return `${name}: up to ${String(extra.max ?? 0)} parameters, each ${list(extra.types.map(typeCode))}.`;
+    case 'fields':
+      return `${name}: up to ${String(extra.max ?? 0)} fields, each ${list(extra.types.map(typeCode))}.`;
+    case 'values':
+      return `${name}: up to ${String(extra.max ?? 0)} values, each with its name.`;
   }
 }
 
@@ -367,6 +425,30 @@ export function code(value: string): string {
   // Every `|` here follows a character other than a backslash (checked above).
   const cell = Array.from(flat, (c) => (c === '|' ? '\\|' : c)).join('');
   return `${fence}${pad}${cell}${pad}${fence}`;
+}
+
+/**
+ * A type field's value as inline code, in C++ syntax: a name stays itself, and a template's key
+ * (canonical compact JSON, `{"std::vector":"int"}`) reads `std::vector<int>`, as the catalog
+ * writes it.
+ */
+export function typeCode(value: string): string {
+  return code(value.startsWith('{') ? termText(JSON.parse(value) as unknown) : value);
+}
+
+/** A type term (docs/plans/m3-contracts/types.md §3.1) in C++ syntax. */
+function termText(term: unknown): string {
+  if (typeof term === 'string') {
+    return term;
+  }
+  if (Array.isArray(term)) {
+    return term.map(termText).join(', ');
+  }
+  if (typeof term === 'object' && term !== null) {
+    const [name, args] = Object.entries(term as Record<string, unknown>)[0] ?? ['?', ''];
+    return name === 'ref' ? String(args) : `${name}<${termText(args)}>`;
+  }
+  return String(term);
 }
 
 function lines(all: readonly string[]): string {

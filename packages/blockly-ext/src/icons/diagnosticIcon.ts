@@ -15,6 +15,7 @@
  */
 import * as Blockly from 'blockly/core';
 
+import { deferDrawing } from '../shadows/live';
 import { BADGE_FILL, DIAGNOSTIC_CSS_CLASS, registerDiagnosticCss } from './css';
 import { syncPartMarks } from './parts';
 import {
@@ -318,7 +319,9 @@ function syncOutline(block: Blockly.Block, summary: DiagnosticBadgeSummary | nul
 /**
  * Shows `items` on `block`: the badge (added, updated or removed), the severity outline, and the
  * marks on the parts the items point at. An empty list removes everything. Items with an unknown
- * severity are ignored. Fires no Blockly events, so it never touches undo or the document.
+ * severity are ignored. Fires no Blockly events, so it never touches undo or the document. While
+ * the expression editor of one of the block's slots is open, they are shown when typing pauses or
+ * the editor closes.
  */
 export function setBlockDiagnostics(
   block: Blockly.Block,
@@ -326,6 +329,15 @@ export function setBlockDiagnostics(
 ): void {
   registerDiagnosticIcon();
   if (block.isDeadOrDying()) {
+    return;
+  }
+  // While the expression editor of one of the block's slots is open, the badge, outline and marks
+  // change when typing pauses or the editor closes: a badge that comes or goes draws the block
+  // again with its whole stack (../shadows/live.ts).
+  const later = (): void => {
+    setBlockDiagnostics(block, items);
+  };
+  if (deferDrawing(block, 'diagnostics', later)) {
     return;
   }
   const summary = summariseDiagnostics(items);

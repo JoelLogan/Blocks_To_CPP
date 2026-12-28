@@ -10,7 +10,7 @@
  */
 import * as Blockly from 'blockly/core';
 
-import type { FieldDefJson } from '../generated/catalog';
+import type { FieldDefJson, TypeClass } from '../generated/catalog';
 import { PARAM_MODES, type ParamMode } from './types';
 
 function isRegistered(type: string): boolean {
@@ -40,11 +40,23 @@ export function friendlyModeName(mode: ParamMode): string {
   return mode === 'read_only' ? 'read-only' : mode;
 }
 
-/** A field choosing one of `types` (a `b2c_type`), set to `value`. */
-export function createTypeField(types: readonly string[], value: string): Blockly.Field {
+/**
+ * A field choosing one of `types` (a `b2c_type`), set to `value`, which may be a type term's key
+ * that is not in the menu (a row's library or user type): the `b2c_type` field keeps it, and the
+ * plain dropdown used without one gets it as an extra option. `typeClass` is the class of the
+ * other types the row takes: the `b2c_type` field lists the module's structs and enums it allows
+ * (docs/plans/m3-contracts/w2.md §2.3).
+ */
+export function createTypeField(
+  types: readonly string[],
+  value: string,
+  ariaLabel = 'Parameter type',
+  typeClass: TypeClass | null = null,
+): Blockly.Field {
+  const options = types.includes(value) ? types : [...types, value];
   const field =
-    fromRegistry('b2c_type', { types: [...types], value, ariaLabel: 'Parameter type' }) ??
-    new Blockly.FieldDropdown(types.map((type) => [friendlyTypeName(type), type]));
+    fromRegistry('b2c_type', { types: [...types], value, ariaLabel, typeClass }) ??
+    new Blockly.FieldDropdown(options.map((type) => [friendlyTypeName(type), type]));
   field.setValue(value);
   return field;
 }
@@ -131,8 +143,57 @@ export function createModeField(mode: ParamMode): Blockly.Field {
   );
 }
 
+/** A dropdown's options as the menu's [label, value] pairs, without their gating keys. */
+function optionPairs(def: FieldDefJson): (readonly [string, string])[] {
+  return def.options.map(([label, value]) => [label, value] as const);
+}
+
 /** The field that joins repeated parts, as its catalog definition describes it. */
 export function createJoinField(def: FieldDefJson): Blockly.Field {
   const value = typeof def.default === 'string' ? def.default : (def.options[0]?.[1] ?? '');
-  return createDropdownField(def.options, value, 'Operator');
+  return createDropdownField(optionPairs(def), value, 'Operator');
+}
+
+/** The kinds of field that may be repeated (docs/plans/m3-contracts/w2.md §2.1). */
+export const REPEATABLE_FIELD_KINDS: readonly FieldDefJson['kind'][] = [
+  'dropdown',
+  'checkbox',
+  'type',
+  'symbol_decl',
+];
+
+/**
+ * A part of a repeated field (w2.md §2.1), holding the field's catalog default: a dropdown, a
+ * checkbox, a type (`b2c_type`, which may list no types) or, for a declaration, the symbol `decl`.
+ * Built-in fields stand in where the blockly-ext names are not registered.
+ */
+export function createMemberField(def: FieldDefJson, decl: Decl): Blockly.Field {
+  const text = typeof def.default === 'string' ? def.default : null;
+  switch (def.kind) {
+    case 'symbol_decl':
+      return createNameField(decl.sym, decl.name).field;
+    case 'checkbox':
+      return (
+        fromRegistry('b2c_checkbox', { value: def.default === true }) ??
+        new Blockly.FieldCheckbox(def.default === true)
+      );
+    case 'type': {
+      const field =
+        fromRegistry('b2c_type', {
+          types: [...def.types],
+          ...(text === null ? {} : { value: text }),
+        }) ??
+        new Blockly.FieldDropdown(
+          def.types.length === 0
+            ? [['', '']]
+            : def.types.map((type): [string, string] => [friendlyTypeName(type), type]),
+        );
+      if (text !== null) {
+        field.setValue(text);
+      }
+      return field;
+    }
+    default:
+      return createDropdownField(optionPairs(def), text ?? def.options[0]?.[1] ?? '', 'Choice');
+  }
 }

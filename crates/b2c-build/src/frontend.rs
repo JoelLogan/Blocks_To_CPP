@@ -12,7 +12,7 @@
 
 use std::convert::Infallible;
 
-use b2c_codegen::{CodegenOptions, HelperPlacement};
+use b2c_codegen::CodegenOptions;
 use b2c_ir::sast::Program;
 use b2c_ir::source_map::GeneratedProject;
 use b2c_ir::{DiagSource, Diagnostic, Location};
@@ -50,8 +50,6 @@ pub enum Stage {
 pub struct FrontendOptions {
     /// Add the "Edit the blocks, not this file" banner (off for export).
     pub do_not_edit_banner: bool,
-    /// Where support helpers go.
-    pub helper_placement: HelperPlacement,
     /// Spaces per indentation level: 2 or 4 ([`INDENT_WIDTHS`]; the app's
     /// code style setting). Any other value is treated as
     /// [`DEFAULT_INDENT_WIDTH`]; see [`FrontendOptions::indent`].
@@ -74,7 +72,6 @@ impl Default for FrontendOptions {
     fn default() -> Self {
         Self {
             do_not_edit_banner: true,
-            helper_placement: HelperPlacement::Inline,
             indent_width: DEFAULT_INDENT_WIDTH,
         }
     }
@@ -113,7 +110,8 @@ impl Frontend {
 /// both run, even when the catalog rejects some blocks, so `b2c check`, the
 /// build and the editor's preview list the same problems (spec §6.1). The
 /// analyser does not repeat what the catalog reported
-/// (`b2c_lang::analyze_checked`), so one mistake gives one message.
+/// (`b2c_lang::analyze_checked_with`, with the catalog's signatures), so one
+/// mistake gives one message.
 /// Generated C++ is produced only for a project without errors (building
 /// requires stages ①–⑤ to report zero errors). Warnings, such as a parked
 /// block's `B2C-W0505`, never stop it.
@@ -163,14 +161,16 @@ fn run_stages<E>(
     let project_hash = Some(b2c_model::content_hash(&loaded));
     checkpoint()?;
 
-    let resolved = b2c_catalog::resolve_report(&loaded, b2c_catalog::core_catalog());
+    let catalog = b2c_catalog::core_catalog();
+    let resolved = b2c_catalog::resolve_report(&loaded, catalog);
     let (document, mut diagnostics) = (resolved.document, resolved.diagnostics);
     let catalog_errors = b2c_ir::has_errors(&diagnostics);
     checkpoint()?;
 
     // The analyser accepts a document the catalog rejected (it skips what it
     // cannot lower), as the editor's preview relies on.
-    let analysis = b2c_lang::analyze_checked(&document, &diagnostics, &resolved.unchecked);
+    let analysis =
+        b2c_lang::analyze_checked_with(&document, &diagnostics, &resolved.unchecked, catalog.sigs());
     diagnostics.extend(analysis.diagnostics);
     if catalog_errors || b2c_ir::has_errors(&diagnostics) {
         return Ok(Frontend {
@@ -193,7 +193,6 @@ fn run_stages<E>(
         app_version: String::from(env!("CARGO_PKG_VERSION")),
         do_not_edit_banner: options.do_not_edit_banner,
         indent_width: options.indent(),
-        helper_placement: options.helper_placement,
     };
     let generation = b2c_codegen::generate_with_report(&analysis.program, &codegen_options);
     // Code with placeholders compiles but does not do what the blocks say, so

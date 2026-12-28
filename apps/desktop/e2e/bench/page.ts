@@ -406,10 +406,10 @@ export const MAX_TASKS = 1_000;
  * Runs in the webview (`executeScript(TASKS_START_SCRIPT, TASKS_KEY, longTaskMs)`): starts timing
  * the page's tasks for a click that follows, until {@link TASKS_SETTLE_SCRIPT}. A heartbeat (a
  * message the page posts to itself again and again, as in {@link EDIT_SCRIPT}) notes every gap of
- * at least `longTaskMs` between its beats: a task, or the page's rendering, ran then. A listener
- * on the window's capture phase notes when the pointer is first pressed, and the app's User
- * Timing spans are observed; both only observe. Returns `false` when a recorder is already
- * running.
+ * at least `longTaskMs` between its beats: a task, or the page's rendering, ran then. Listeners
+ * on the window's capture phase note when the pointer, or a key other than a modifier alone
+ * (the C of Ctrl+C, a keyboard shortcut), is first pressed, and the app's User Timing spans are
+ * observed; all of them only observe. Returns `false` when a recorder is already running.
  */
 export const TASKS_START_SCRIPT = `
   const [key, longTaskMs] = arguments;
@@ -435,12 +435,20 @@ export const TASKS_START_SCRIPT = `
       state.pressed = performance.now();
     }
   };
+  const modifiers = ['Alt', 'Control', 'Meta', 'Shift'];
+  const onKey = (event) => {
+    if (state.pressed === null && !modifiers.includes(String(event && event.key))) {
+      state.pressed = performance.now();
+    }
+  };
   window.addEventListener('pointerdown', onDown, true);
+  window.addEventListener('keydown', onKey, true);
   ${SPANS_OBSERVER}
   state.stop = () => {
     state.stopped = true;
     channel.port1.close();
     window.removeEventListener('pointerdown', onDown, true);
+    window.removeEventListener('keydown', onKey, true);
     return takeSpans();
   };
   Object.defineProperty(window, key, { value: state, configurable: true });
@@ -451,7 +459,7 @@ export const TASKS_START_SCRIPT = `
 export type ClickResult =
   | {
       readonly kind: 'settled';
-      /** When the pointer was pressed. */
+      /** When the pointer, or a key other than a modifier alone, was pressed. */
       readonly pressed: number;
       /**
        * The end of the last long task before the page was quiet for the settle time, or, when
@@ -471,10 +479,10 @@ export type ClickResult =
 
 /**
  * Runs in the webview (`executeAsyncScript(TASKS_SETTLE_SCRIPT, TASKS_KEY, settleMs, timeoutMs)`):
- * waits until the pointer has been pressed and then no long task has run for `settleMs`, stops
- * the recorder of {@link TASKS_START_SCRIPT} and calls back with a {@link ClickResult}: `no-press`
- * when no press came within `timeoutMs`, `busy` when the page did not settle within `timeoutMs`
- * of the press.
+ * waits until the pointer or a key has been pressed and then no long task has run for
+ * `settleMs`, stops the recorder of {@link TASKS_START_SCRIPT} and calls back with a
+ * {@link ClickResult}: `no-press` when no press came within `timeoutMs`, `busy` when the page did
+ * not settle within `timeoutMs` of the press.
  *
  * With two more arguments, a CSS selector and a regular expression (its source), the page counts
  * as busy until the first element the selector finds has shown text that the expression does not
@@ -558,8 +566,8 @@ export const TASKS_SETTLE_SCRIPT = `
 `;
 
 /**
- * The longest task after the press of a click (one that ended after it, so the task that handled
- * the press counts): `null` when none was long.
+ * The longest task after the press of a click or a key (one that ended after it, so the task that
+ * handled the press counts): `null` when none was long.
  */
 export function longestAfterPress(
   result: Extract<ClickResult, { kind: 'settled' }>,

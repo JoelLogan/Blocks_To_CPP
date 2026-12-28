@@ -10,7 +10,14 @@ export {
   type BuildOutputLine,
   type BuildOutputPanelProps,
 } from './build-output/BuildOutputPanel';
-export { CodePanel, IDE_INIT_UNIT_PATH, isHiddenFile, type CodePanelProps } from './code/CodePanel';
+export {
+  CodePanel,
+  IDE_INIT_UNIT_PATH,
+  isHiddenFile,
+  switcherEntries,
+  type CodeFileGroup,
+  type CodePanelProps,
+} from './code/CodePanel';
 export {
   buildSourceMapIndex,
   MAX_INDEXED_RANGES,
@@ -36,6 +43,7 @@ export { MIN_WRITE_INTERVAL_MS } from './console/outputScheduler';
 export {
   MAX_RAW_DISPLAY_CHARS,
   ProblemsPanel,
+  type ProblemFix,
   type ProblemItem,
   type ProblemsPanelProps,
 } from './problems/ProblemsPanel';

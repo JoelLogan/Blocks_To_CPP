@@ -52,6 +52,7 @@ fn show(expr: &Expr) -> String {
                 UnaryOp::Neg => "-",
                 UnaryOp::Plus => "+",
                 UnaryOp::Not => "!",
+                UnaryOp::BitNot => "~",
             };
             format!("({op}{})", show(operand))
         }
@@ -70,6 +71,11 @@ fn show(expr: &Expr) -> String {
                 BinaryOp::Ne => "!=",
                 BinaryOp::And => "&&",
                 BinaryOp::Or => "||",
+                BinaryOp::BitAnd => "&",
+                BinaryOp::BitXor => "^",
+                BinaryOp::BitOr => "|",
+                BinaryOp::Shl => "<<",
+                BinaryOp::Shr => ">>",
             };
             format!("({} {op} {})", show(lhs), show(rhs))
         }
@@ -252,17 +258,22 @@ fn parse_errors() {
         (1, 2),
         "separate the values given to a function",
     );
-    syntax_error("* a", "B2C-E0440", (0, 1), "A value is missing before `*`");
+    syntax_error("/ a", "B2C-E0440", (0, 1), "A value is missing before `/`");
     syntax_error("5 (3)", "B2C-E0440", (1, 2), "Only functions can be called");
     syntax_error("a = b", "B2C-E0440", (1, 2), "'set' block");
     syntax_error("a += 1", "B2C-E0440", (1, 2), "'change' block");
-    syntax_error("a << 1", "B2C-E0440", (1, 2), "bit operator");
-    syntax_error("a . b", "B2C-E0440", (1, 2), "can't be used in expressions yet");
+    syntax_error("a ; 1", "B2C-E0440", (1, 2), "an expression is a single value");
+    syntax_error(
+        "a -> b",
+        "B2C-E0440",
+        (1, 2),
+        "pointers come in a later version (M4)",
+    );
     syntax_error(
         "nullptr",
         "B2C-E0440",
         (0, 1),
-        "only keywords allowed are `true` and `false`",
+        "`nullptr` is a pointer, and pointers come in a later version (M4).",
     );
     syntax_error("a + \"x\" \"y\"", "B2C-E0440", (3, 4), "the text \"y\"");
     syntax_error("a + $foo", "B2C-E0441", (2, 3), "`foo` isn't understood here");
@@ -270,8 +281,9 @@ fn parse_errors() {
 
 #[test]
 fn drafts_and_empty_slots() {
+    // A draft that parses is unfinished, over the whole slot.
     let mut body = vars();
-    body.push(declare("int", "r", Some(draft("a +"))));
+    body.push(declare("int", "r", Some(draft("a + 1"))));
     let a = run_main(body);
     let d = only(&a, "B2C-E0441");
     assert!(d.message.contains("isn't finished"), "{}", d.message);
@@ -280,6 +292,21 @@ fn drafts_and_empty_slots() {
         Part::Tokens {
             input: String::from("VALUE"),
             start: 0,
+            end: 3
+        }
+    );
+    // A draft that does not parse reports its first problem at its tokens
+    // (expr-slots.md, decision EXP-3).
+    let mut body = vars();
+    body.push(declare("int", "r", Some(draft("a +"))));
+    let a = run_main(body);
+    let d = only(&a, "B2C-E0440");
+    assert!(d.message.contains("missing after `+`"), "{}", d.message);
+    assert_eq!(
+        d.primary.part,
+        Part::Tokens {
+            input: String::from("VALUE"),
+            start: 1,
             end: 2
         }
     );
@@ -383,4 +410,62 @@ fn every_slot_input_is_parsed() {
         func("f", "int", &[("v", "int", "copy")], vec![ret(Some(e("v")))]),
     ]);
     assert_clean(&a);
+}
+
+/// The editor's `slot_parse` (expr-slots.md §2.2) gives the analysis's code,
+/// token range and message for the same tokens, for every kind of parse
+/// error: the slot, Problems and Quick Insert say the same words.
+#[test]
+fn parse_slot_says_what_the_analysis_says() {
+    let long = vec!["1"; MAX_EXPR_TOKENS / 2 + 1].join(" + ");
+    let deep = vec!["1"; MAX_EXPR_DEPTH + 2].join(" + ");
+    let cases: [(&str, bool); 16] = [
+        (&long, false),          // too many tokens
+        (&deep, false),          // too deep
+        ("a + 1", true),         // a draft that parses
+        ("a + $foo", false),     // a text token
+        ("a +", false),          // incomplete
+        ("a +", true),           // a draft that does not parse
+        ("* a", false),          // a value is missing
+        ("a b", false),          // an operator is missing
+        ("(a + b", false),       // an unclosed `(`
+        ("a + b)", false),       // an unmatched `)`
+        ("a ? b", false),        // a `?` without `:`
+        ("a : b", false),        // a `:` without `?`
+        ("a , b", false),        // a stray `,`
+        ("5(3)", false),         // not callable
+        ("a = b", false),        // an operator slots do not support
+        ("a == nullptr", false), // a keyword
+    ];
+    let name_of = |sym: &b2c_ir::SymbolId| sym.as_str().strip_prefix("sym_").map(str::to_owned);
+    for (src, is_draft) in cases {
+        let slot = if is_draft { draft(src) } else { e(src) };
+        let tokens: Vec<b2c_model::Token> = serde_json::from_value(slot["expr"].clone()).unwrap();
+        let problem = b2c_lang::parse_slot(&tokens, is_draft, &name_of).expect_err(src);
+        let mut body = vars();
+        body.push(declare("int", "r", Some(slot)));
+        let a = run_main(body);
+        let d = only(&a, problem.code);
+        assert_eq!(d.message, problem.message, "{src}");
+        assert_eq!(
+            d.primary.part,
+            Part::Tokens {
+                input: String::from("VALUE"),
+                start: u32::try_from(problem.start).unwrap(),
+                end: u32::try_from(problem.end).unwrap(),
+            },
+            "{src}"
+        );
+    }
+    // A slot that parses gives its tree.
+    let tokens: Vec<b2c_model::Token> = serde_json::from_value(e("a * (b + 1)")["expr"].clone()).unwrap();
+    let tree = b2c_lang::parse_slot(&tokens, false, &name_of).unwrap();
+    assert_eq!(
+        (tree.kind, tree.op, tree.start, tree.end),
+        ("binary", Some("*"), 0, 7)
+    );
+    assert_eq!(
+        (tree.kids[1].kind, tree.kids[1].start, tree.kids[1].end),
+        ("binary", 2, 7)
+    );
 }

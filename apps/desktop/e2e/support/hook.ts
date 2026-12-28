@@ -33,8 +33,13 @@ const INVOKE = `
 /** A method of the hook. */
 type HookMethod = keyof E2eHookContract;
 
-/** What a hook method's result looks like after WebDriver: elements become WebElements. */
-type Wire<T> = [T] extends [Element]
+/**
+ * What a hook method's result looks like after WebDriver: elements become WebElements, and a
+ * promise the method returns is awaited in the webview (WebDriver's Execute Script).
+ */
+type Wire<T> = [T] extends [PromiseLike<infer U>] ? WireValue<U> : WireValue<T>;
+
+type WireValue<T> = [T] extends [Element]
   ? WebElement
   : [T] extends [Element | null]
     ? WebElement | null

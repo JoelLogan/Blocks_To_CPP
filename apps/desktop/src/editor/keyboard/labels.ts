@@ -10,7 +10,7 @@ import type { BdmBlock, FieldValue } from '@blocks2cpp/b2c-core-wasm';
 import * as Blockly from 'blockly/core';
 
 import { visibleInvisibles } from '../../panels/shared/invisibles';
-import { blockLabel, MAX_LABEL_CHARS, shorten } from '../diagnostics/blockPath';
+import { blockLabelOf, MAX_LABEL_CHARS, shorten } from '../diagnostics/blockPath';
 import { readFields } from '../sync/blockState';
 import { blockDefOf } from '../sync/catalog';
 import { flyoutGroupOf, flyoutLabelKind, flyoutNoteText } from './flyoutItems';
@@ -57,8 +57,15 @@ function describeFlyoutButton(button: Blockly.FlyoutButton): string {
 }
 
 /** The name a block's fields declare (a variable's or a loop counter's), or `null`. */
-function declaredName(fields: Readonly<Record<string, FieldValue>> | undefined): string | null {
-  for (const value of Object.values(fields ?? {})) {
+function declaredName(
+  block: Blockly.Block,
+  fields: Readonly<Record<string, FieldValue>> | undefined,
+): string | null {
+  for (const [field, value] of Object.entries(fields ?? {})) {
+    // A hidden name (`when program starts` without its arguments, w2.md §1.9) is not shown.
+    if (block.getField(field)?.isVisible() === false) {
+      continue;
+    }
     if (
       typeof value === 'object' &&
       !Array.isArray(value) &&
@@ -87,13 +94,13 @@ export function describeBlock(block: Blockly.Block, names: SymbolNames = NO_NAME
         v: def.version,
         ...(fields === undefined ? {} : { fields }),
       };
-      const label = blockLabel(node, names);
-      const declared = declaredName(fields);
-      if (declared === null) {
+      const { text: label, named } = blockLabelOf(node, names);
+      const declared = declaredName(block, fields);
+      if (declared === null || named) {
         return label;
       }
-      const name = shownText(declared);
-      return label.endsWith(name) ? label : shorten(`${label} ${name}`, MAX_LABEL_CHARS);
+      // Always added, also when the label ends with the same word: `open file` and its `file`.
+      return shorten(`${label} ${shownText(declared)}`, MAX_LABEL_CHARS);
     }
     const text = shownText(block.toString(MAX_LABEL_CHARS * 2));
     return text === '' ? block.type : text;
@@ -117,16 +124,25 @@ function ownerOf(block: Blockly.Block): Blockly.Block | null {
   return parent;
 }
 
-/** The words shown on an input's row (`else`, `then`), or `''`. */
-function inputCaption(input: Blockly.Input): string {
+/**
+ * The words shown on an input's row (`else`, `then`), or `''`; with `editable`, also the text of
+ * the fields a user sets there (`catch std::exception as e`, `int x =`).
+ */
+function inputCaption(input: Blockly.Input, editable = false): string {
   const words = input.fieldRow
-    .filter((field) => !field.EDITABLE)
+    .filter((field) => editable || !field.EDITABLE)
     .map((field) => field.getText().trim())
     .filter((text) => text !== '');
   return shownText(words.join(' '));
 }
 
-/** Which of a block's inputs of one kind `name` is, when it has more than one: ` (“else” part)`. */
+/**
+ * Which of a block's inputs of one kind `name` is, when it has more than one: ` (“else” part)`.
+ * Repeated parts show the same words (each case of *switch on*, each catch of *try*, each row's
+ * default value), so a caption another input of the kind shares takes the text of the row's fields
+ * too (` (“catch int as e” part)`), or else a number among those that share it (` (“case” part
+ * 2)`).
+ */
 function whichInput(owner: Blockly.Block, name: string, kind: Blockly.ConnectionType): string {
   const inputs = owner.inputList.filter((input) => input.connection?.type === kind);
   if (inputs.length < 2) {
@@ -137,8 +153,27 @@ function whichInput(owner: Blockly.Block, name: string, kind: Blockly.Connection
   if (input === undefined) {
     return '';
   }
+  const unique = (caption: string, of: (other: Blockly.Input) => string): boolean =>
+    caption !== '' && inputs.every((other) => other === input || of(other) !== caption);
   const caption = inputCaption(input);
-  return caption === '' ? ` (part ${String(index + 1)})` : ` (${quoted(caption)} part)`;
+  const captions = inputs.map((other) => inputCaption(other));
+  // A block with repeated parts names each of them by its fields, the first one included.
+  const repeated = new Set(captions).size < captions.length;
+  if (!repeated && unique(caption, (other) => inputCaption(other))) {
+    return ` (${quoted(caption)} part)`;
+  }
+  const full = inputCaption(input, true);
+  if (unique(full, (other) => inputCaption(other, true))) {
+    return ` (${quoted(full)} part)`;
+  }
+  if (unique(caption, (other) => inputCaption(other))) {
+    return ` (${quoted(caption)} part)`;
+  }
+  if (caption === '') {
+    return ` (part ${String(index + 1)})`;
+  }
+  const same = inputs.filter((other) => inputCaption(other) === caption);
+  return ` (${quoted(caption)} part ${String(same.indexOf(input) + 1)})`;
 }
 
 /**
@@ -172,6 +207,20 @@ export function describeTarget(target: DropTarget, names: SymbolNames = NO_NAMES
 }
 
 /**
+ * A checkbox by its words, the label right before it in its row (*share with other modules*,
+ * *constant*; in both label modes, docs/plans/m3-contracts/w3-modules.md §2.11), and its state:
+ * `checkbox “share with other modules”, ticked`.
+ */
+function describeCheckbox(field: Blockly.FieldCheckbox): string {
+  const row = field.getParentInput().fieldRow;
+  const before = row[row.indexOf(field) - 1];
+  const words =
+    before instanceof Blockly.FieldLabel && before.isVisible() ? shownText(before.getText()) : '';
+  const state = field.getValueBoolean() === true ? 'ticked' : 'not ticked';
+  return words === '' ? `checkbox, ${state}` : `checkbox ${quoted(words)}, ${state}`;
+}
+
+/**
  * What the keyboard cursor is on, as one short phrase: `block “print”`, `field “int” of “create
  * guess”`, `value “0” in “create guess”`, `empty input of “print”`, `the canvas`; in the toolbox's
  * flyout also `block “i”, in greet`, `button “Make a variable”`, `category “Variables”`, `heading
@@ -182,7 +231,12 @@ export function describeNode(node: unknown, names: SymbolNames = NO_NAMES): stri
     if (node instanceof Blockly.Field) {
       const block = node.getSourceBlock();
       const text = shownText(node.getText());
-      const what = text === '' ? 'empty field' : `field ${quoted(text)}`;
+      const what =
+        node instanceof Blockly.FieldCheckbox
+          ? describeCheckbox(node)
+          : text === ''
+            ? 'empty field'
+            : `field ${quoted(text)}`;
       if (block === null) {
         return what;
       }

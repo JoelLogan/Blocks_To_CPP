@@ -41,7 +41,9 @@ proptest.workspace = true
 # Tests parse the exports' JSON and compare numbers exactly (tests/round_trip.rs);
 # with this feature serde_json parses floats with correct rounding, as the
 # loader and JavaScript do. Tests only: the WebAssembly build does not get it.
-serde_json = { workspace = true, features = ["float_roundtrip"] }
+# `unbounded_depth`: a parsed slot's tree (`slot_parse`) nests deeper than
+# serde_json's default limit, as JavaScript's JSON.parse allows (tests/slot.rs).
+serde_json = { workspace = true, features = ["float_roundtrip", "unbounded_depth"] }
 
 # The native pipeline benchmark: `cargo bench -p b2c-core-wasm --bench pipeline`.
 [[bench]]

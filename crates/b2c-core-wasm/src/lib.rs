@@ -13,11 +13,13 @@
 //! | [`version`] | `{app, catalog, formatVersion, sourceMapVersion}` |
 //! | [`load`] | `{ok, document?, diagnostics}`: the loaded document (migrated, blocks upgraded, not resolved), in canonical key order |
 //! | [`canonical`] | `{ok, text?, hash?, textHash?, diagnostics}`: the canonical file text (05 §5.2), the content hash (05 §5.11) and the hash of the text |
-//! | [`update`] | `{stage, diagnostics, files, sourceMap, buildable, placeholders, contentHash, blockTypes, symbols, textHash}`: the preview and the hash of the canonical text, from one load |
+//! | [`update`] | `{stage, diagnostics, files, sourceMap, buildable, placeholders, contentHash, blockTypes, symbols, slotTypes, textHash}`: the preview and the hash of the canonical text, from one load |
 //! | [`symbols_in_scope`] | `[SymbolInfo, …]` or `null`: what a block may refer to, from the last update's analysis (06 §6.5) |
 //! | [`conversion_table`] | `[{from, to, conversion}, …]`: the analyser's conversion rule for every pair of static types (06 §6.6) |
 //! | [`clipboard_make`] | `{ok, payload?, text?, diagnostics}`: the clipboard payload of copied blocks and their C++ (05 §5.12) |
 //! | [`paste_prepare`] | `{ok, blocks?, unresolved, diagnostics}`: a payload's blocks with fresh IDs and re-bound references |
+//! | [`slot_parse`] | `{ok: true, tree}` or `{ok: false, code, start, end, message}`: one expression slot parsed on its own, as the analysis parses it |
+//! | [`quick_line`] | `{ok: true, stmt}` or `{ok: false, code, start, end, message}`: one Quick Insert line read as a statement block, its expressions as slots |
 //!
 //! Diagnostics, generated files, source maps and symbols keep the `b2c-ir`
 //! serde shapes, the same as `b2c check --format json`
@@ -31,10 +33,12 @@
 //! [`update`] keeps the analysis of the document it previewed, and
 //! [`symbols_in_scope`] answers from it, so opening a dropdown never re-runs
 //! the pipeline. The editor asks only after its own update has finished, so
-//! the answer is about the document it shows. The clipboard exports use the
-//! kept analysis when it belongs to the document they are given, and
-//! analyse that document otherwise. Each WebAssembly instance has one such
-//! [`Session`]; a fresh instance starts without one.
+//! the answer is about the document it shows. The clipboard exports use
+//! what the editor passes about the document they are given (its applied
+//! preview, its scope index's answer at a paste target) when it belongs to
+//! that document, else the kept analysis when it does, and otherwise analyse
+//! that document and keep that one analysis. Each WebAssembly instance has
+//! one such [`Session`]; a fresh instance starts without one.
 //!
 //! # One load per edit
 //!
@@ -63,12 +67,16 @@
 
 pub mod args;
 pub mod clipboard;
+pub mod compact;
 mod cut;
 pub mod error;
 pub mod facade;
+mod json;
 pub mod options;
 pub mod scope;
+mod scope_index;
 mod session;
+mod slot;
 mod tree;
 mod wire;
 
@@ -76,8 +84,9 @@ use std::cell::RefCell;
 
 use wasm_bindgen::prelude::wasm_bindgen;
 
-pub use args::PasteTarget;
+pub use args::{PasteTarget, Reuse, Visible};
 pub use clipboard::{NOT_DECLARED, Unresolved};
+pub use compact::PREVIEW_SOURCE_MAP_VERSION;
 pub use error::{FacadeError, Failure};
 pub use facade::{
     APP_VERSION, Canonical, GENERATOR_INCOMPLETE, Loaded, Preview, SOURCE_MAP_VERSION, Stage, Update,
@@ -86,7 +95,9 @@ pub use facade::{
 };
 pub use options::{IndentWidth, MAX_OPTIONS_BYTES, PreviewOptions};
 pub use scope::{ConversionRow, STATIC_TYPES};
+pub use scope_index::SCOPE_INDEX_VERSION;
 pub use session::{ClipboardMade, Pasted, Session};
+pub use slot::MAX_SLOT_REQUEST_BYTES;
 
 thread_local! {
     /// The session of this instance (WebAssembly has one thread; natively,
@@ -112,9 +123,9 @@ fn with_session(call: impl FnOnce(&mut Session) -> String) -> String {
         .unwrap_or_else(|_| unavailable())
 }
 
-/// The versions of the app, the catalog, the project format and the source
-/// map format this core implements:
-/// `{"app": "0.1.0", "catalog": "1.2.0", "formatVersion": 1, "sourceMapVersion": 1}`.
+/// The versions of the app, the catalog, the newest project format and the
+/// source map format this core implements:
+/// `{"app": "0.1.0", "catalog": "1.3.0", "formatVersion": 2, "sourceMapVersion": 2}`.
 #[wasm_bindgen]
 pub fn version() -> String {
     wire::version(&version_info())
@@ -152,8 +163,8 @@ pub fn canonical(document_json: &str) -> String {
 /// [`symbols_in_scope`] and the clipboard exports.
 ///
 /// Returns the preview, `{"stage", "diagnostics", "files", "sourceMap",
-/// "buildable", "placeholders", "contentHash", "blockTypes", "symbols"}`,
-/// with `"textHash"`: the hash of the document's canonical text, the same as
+/// "buildable", "placeholders", "contentHash", "blockTypes", "symbols",
+/// "slotTypes"}`, with `"textHash"`: the hash of the document's canonical text, the same as
 /// [`canonical`] reports, so the editor knows whether there are unsaved
 /// changes without the text itself (`null`, like `contentHash`, when the
 /// document does not load).
@@ -161,7 +172,8 @@ pub fn canonical(document_json: &str) -> String {
 /// Unlike a build, the preview carries on through catalog and analyser
 /// errors, so the editor always shows as much C++ as it can; see
 /// [`preview_document`] for the exact rules. `symbols` lists every symbol of
-/// the program and `blockTypes` the static type of each value block. A
+/// the program, `blockTypes` the static type of each value block and
+/// `slotTypes` that of each expression slot, by block and input. A
 /// document that does not load gives stage `load` with the loader's
 /// diagnostics and keeps the analysis of the last one that did. Invalid
 /// options give `{"error": {"kind": "invalidOptions", …}}` and change
@@ -201,11 +213,21 @@ pub fn symbols_in_scope(block_id: &str, input: Option<String>) -> String {
     with_session(|session| wire::symbols(session.symbols_in_scope(block_id, input.as_deref()).as_deref()))
 }
 
+/// The scope index of the last update whose document loaded
+/// ([`Session::scope_index`]; the format is in `scope_index.rs`), or `null`
+/// before one: what the editor answers the scope query from while the
+/// preview runs in its worker (docs/plans/m3-contracts/worker.md §4).
+#[wasm_bindgen]
+pub fn scope_index() -> String {
+    with_session(|session| session.scope_index().unwrap_or_else(|| String::from("null")))
+}
+
 /// The analyser's conversion rule ([`b2c_lang::conversion`]) for every
 /// pair of static types: a JSON list of
 /// `{"from": <type>, "to": <type>, "conversion": "same" | "widening" |
-/// "narrowing" | "boolNumber" | "invalid"}`, 49 entries. Only `invalid` is
-/// an analyser error; the editor's connection checker refuses exactly those.
+/// "narrowing" | "boolNumber" | "invalid"}`. Only `invalid` is an analyser
+/// error; the editor's connection checker refuses exactly those. The rows
+/// are every pair of the sample types ([`scope::conversion_table`]).
 #[wasm_bindgen]
 pub fn conversion_table() -> String {
     wire::conversion_table(&scope::conversion_table())
@@ -214,19 +236,46 @@ pub fn conversion_table() -> String {
 /// Copies blocks of a document (05 §5.12).
 ///
 /// `block_ids_json` is a JSON list of distinct block IDs of the document,
-/// in copy order. Returns `{"ok": true, "payload": "<canonical clipboard
-/// JSON>", "text": "<their C++>", "diagnostics": []}`, where `text` is
-/// absent when none of the blocks produce code. A document that does not
-/// load gives `{"ok": false, "diagnostics": [...]}`; a malformed list or an
-/// ID that is not a block of the document gives
+/// in copy order; `options_json` is the preview options,
+/// `{"indentWidth": 2 | 4}`, the indent width of the C++ on `text/plain`.
+/// `reuse_json` is `null` (absent) or the editor's applied preview,
+/// `{"contentHash", "indentWidth", "files", "sourceMap"}` with the files
+/// and the compact source map as `update` returned them: when the
+/// document's content hash and the indent width equal these, the C++ is cut
+/// from them and nothing is analysed; otherwise they are ignored
+/// (docs/plans/m3-contracts/worker.md §5).
+///
+/// Returns `{"ok": true, "payload": "<canonical clipboard JSON>", "text":
+/// "<their C++>", "diagnostics": []}`, where `text` is absent when none of
+/// the blocks produce code. A document that does not load gives
+/// `{"ok": false, "diagnostics": [...]}`; invalid options give
+/// `{"error": {"kind": "invalidOptions", …}}`; a malformed list or
+/// `reuse_json`, or an ID that is not a block of the document, gives
 /// `{"error": {"kind": "invalidArguments", …}}`. See
 /// [`Session::clipboard_make`].
 #[wasm_bindgen]
-pub fn clipboard_make(document_json: &str, block_ids_json: &str) -> String {
-    match args::block_ids(block_ids_json) {
-        Ok(ids) => with_session(|session| wire::clipboard_made(&session.clipboard_make(document_json, &ids))),
-        Err(error) => wire::error(&error),
-    }
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen passes an optional string by value"
+)]
+pub fn clipboard_make(
+    document_json: &str,
+    block_ids_json: &str,
+    options_json: &str,
+    reuse_json: Option<String>,
+) -> String {
+    let made = || -> Result<String, FacadeError> {
+        let ids = args::block_ids(block_ids_json)?;
+        let options = PreviewOptions::from_json(options_json)?;
+        let reuse = match reuse_json.as_deref() {
+            Some(text) => Some(args::reuse(text)?),
+            None => None,
+        };
+        Ok(with_session(|session| {
+            wire::clipboard_made(&session.clipboard_make(document_json, &ids, &options, reuse.as_ref()))
+        }))
+    };
+    made().unwrap_or_else(|error| wire::error(&error))
 }
 
 /// Prepares a clipboard payload for pasting (05 §5.12).
@@ -255,18 +304,100 @@ pub fn clipboard_make(document_json: &str, block_ids_json: &str) -> String {
 /// in `blocks` and no block has a `stack`, so the list can be inserted into
 /// the statement list as it is.
 ///
+/// `visible_json` is `null` (absent) or the editor's scope index answer at
+/// the target, `{"contentHash", "symbols"}` (its `visibleAt`): when the
+/// document's content hash equals `contentHash`, references are bound
+/// against these symbols and nothing is analysed; otherwise it is ignored
+/// (docs/plans/m3-contracts/worker.md §5). The binding rules are the same
+/// either way.
+///
 /// A payload or document that does not load gives `{"ok": false,
 /// "unresolved": [], "diagnostics": [...]}` with the loader's codes; a
-/// malformed target or seed, or a target the document does not have, gives
-/// `{"error": {"kind": "invalidArguments", …}}`. See
+/// malformed target, seed or `visible_json`, or a target the document does
+/// not have, gives `{"error": {"kind": "invalidArguments", …}}`. See
 /// [`Session::paste_prepare`].
 #[wasm_bindgen]
-pub fn paste_prepare(clipboard_text: &str, document_json: &str, target_json: &str, seed_hex: &str) -> String {
-    let arguments = args::paste_target(target_json).and_then(|target| Ok((target, args::seed(seed_hex)?)));
-    match arguments {
-        Ok((target, seed)) => with_session(|session| {
-            wire::pasted(&session.paste_prepare(clipboard_text, document_json, &target, seed))
-        }),
-        Err(error) => wire::error(&error),
-    }
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen passes an optional string by value"
+)]
+pub fn paste_prepare(
+    clipboard_text: &str,
+    document_json: &str,
+    target_json: &str,
+    seed_hex: &str,
+    visible_json: Option<String>,
+) -> String {
+    let pasted = || -> Result<String, FacadeError> {
+        let target = args::paste_target(target_json)?;
+        let seed = args::seed(seed_hex)?;
+        let visible = match visible_json.as_deref() {
+            Some(text) => Some(args::visible(text)?),
+            None => None,
+        };
+        Ok(with_session(|session| {
+            wire::pasted(&session.paste_prepare(
+                clipboard_text,
+                document_json,
+                &target,
+                seed,
+                visible.as_ref(),
+            ))
+        }))
+    };
+    pasted().unwrap_or_else(|error| wire::error(&error))
+}
+
+/// Parses one expression slot on its own, without a document, with the
+/// analysis's parser and messages (docs/plans/m3-contracts/expr-slots.md
+/// §2.2; [`b2c_lang::parse_slot`]): what the editor's slot field asks on
+/// every keystroke, so a syntax error is underlined before the analysis has
+/// answered. It needs no session.
+///
+/// `request_json` is `{"tokens": [<token>, …], "names": [<name> | null, …],
+/// "draft": true | false}`: the slot's tokens as a project file stores them
+/// (05 §5.4), each `ref` token's display name in token order (`null` when
+/// the editor has none), for the messages, and whether the slot is a draft
+/// (absent: `false`). At most [`MAX_SLOT_REQUEST_BYTES`] bytes.
+///
+/// Returns `{"ok": true, "tree": <node>}`, where a node is `{"k", "op"?,
+/// "start", "end", "kids"?}`: its kind (`num`, `str`, `chr`, `bool`, `ref`,
+/// `call`, `unary`, `binary` or `cond`), a `unary` or `binary` node's
+/// operator in its C++ spelling, the token range it covers, and its
+/// operands (a call's arguments; the condition and both values of a
+/// `cond`). Or `{"ok": false, "code", "start", "end", "message"}`: the first
+/// problem, with the code, token range and message the analysis gives for
+/// the same tokens (`B2C-E0440` to `B2C-E0443`); a draft that parses is
+/// `B2C-E0441` over the whole slot. A request that is not of this form
+/// gives `{"error": {"kind": "invalidArguments", …}}`, which never repeats
+/// it.
+#[wasm_bindgen]
+pub fn slot_parse(request_json: &str) -> String {
+    slot::slot_parse(request_json).unwrap_or_else(|error| wire::error(&error))
+}
+
+/// Reads one Quick Insert line as the statement block it stands for
+/// (docs/plans/m3-contracts/expr-slots.md §2.4; [`b2c_lang::parse_line`]),
+/// each of its expressions checked by the slot parser, so a line's errors
+/// are the slots'. It needs no session.
+///
+/// `request_json` is `{"tokens": [<token>, …], "names": [<name> | null, …],
+/// "std": true | false}`: the line as the editor's lexer made it, in the
+/// form of a slot's tokens (05 §5.4), each `ref` token's display name in
+/// token order, and whether unqualified standard names are visible where
+/// the block goes (absent: `false`). At most [`MAX_SLOT_REQUEST_BYTES`]
+/// bytes.
+///
+/// Returns `{"ok": true, "stmt": {"block", "fields"?, "refs"?, "declare"?,
+/// "slots"?, "extra"?}}`: the catalog block, its dropdown, checkbox and type
+/// values by field, the token index of the `ref` each reference field names,
+/// each declaration's new name, each value input's slot as a token range
+/// `[start, end]` of the line (`ITEM0`, `ITEM1`, … for a repeated input),
+/// and the count of its repeated input. Or `{"ok": false, "code", "start",
+/// "end", "message"}`: why the line gives no block, with the token range
+/// to mark. A request that is not of this form gives `{"error": {"kind":
+/// "invalidArguments", …}}`, which never repeats it.
+#[wasm_bindgen]
+pub fn quick_line(request_json: &str) -> String {
+    slot::quick_line(request_json).unwrap_or_else(|error| wire::error(&error))
 }

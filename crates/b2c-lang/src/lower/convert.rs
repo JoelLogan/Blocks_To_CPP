@@ -39,6 +39,16 @@ pub(super) enum Subject {
     RandomLow,
     /// The upper bound of `random integer`.
     RandomHigh,
+    /// Any other part of one of W2's blocks, by a phrase that starts a
+    /// sentence about it ("An item of `scores`", "The position in 'letter
+    /// of'"), and whether the value is stored (an item of a list is; a
+    /// position, like a count, is not).
+    Phrase {
+        /// The phrase.
+        text: String,
+        /// Whether the value is stored, as in [`Subject::Variable`].
+        stores: bool,
+    },
 }
 
 impl Subject {
@@ -46,7 +56,10 @@ impl Subject {
     /// is dropped when it becomes a whole number), rather than being a count,
     /// bound or code that should simply be a whole number.
     fn stores_value(&self) -> bool {
-        matches!(self, Self::Variable(_) | Self::Argument { .. } | Self::Result(_))
+        matches!(
+            self,
+            Self::Variable(_) | Self::Argument { .. } | Self::Result(_) | Self::Phrase { stores: true, .. }
+        )
     }
 
     /// The subject at the start of a sentence.
@@ -65,6 +78,7 @@ impl Subject {
             Self::LoopStep => String::from("The step of the loop"),
             Self::RandomLow => String::from("The lowest random number"),
             Self::RandomHigh => String::from("The highest random number"),
+            Self::Phrase { text, .. } => text.clone(),
         }
     }
 }
@@ -86,12 +100,33 @@ pub(super) fn constant_int(expr: &Expr) -> Option<i64> {
 }
 
 impl Lowerer<'_> {
-    /// Checks that `value` can be used where `target` is expected.
+    /// Checks that `value` can be used where `target` is expected, and
+    /// warns `B2C-W0510` when a decimal number is expected and `value`
+    /// divides two whole numbers.
     pub(super) fn check_conversion(&mut self, value: &Expr, target: &Type, subject: &Subject) {
+        self.check_fit(value, target, subject);
+        if *target == Type::Double && self.checking() {
+            self.warn_integer_division(value);
+        }
+    }
+
+    /// [`Self::check_conversion`] without the `B2C-W0510` check, for a value
+    /// whose place says whether it is converted to a decimal number only
+    /// once all the values are known (the values of a library call,
+    /// [`Self::warn_decimal_values`]).
+    pub(super) fn check_fit(&mut self, value: &Expr, target: &Type, subject: &Subject) {
+        if !self.checking() {
+            return;
+        }
+        let fit = conversion(&value.ty, target);
+        if matches!(fit, Conversion::Same | Conversion::Widening) {
+            return;
+        }
+        // The words of the report, built only for one.
         let location = value.origin.location();
         let phrase = subject.phrase();
-        let (want, have) = (a_type(target), a_type(&value.ty));
-        match conversion(&value.ty, target) {
+        let (want, have) = (a_type(target, &self.symbols), a_type(&value.ty, &self.symbols));
+        match fit {
             Conversion::Same | Conversion::Widening => {}
             Conversion::Narrowing => {
                 let message = if *target == Type::Char {
@@ -142,8 +177,22 @@ impl Lowerer<'_> {
                 );
             }
         }
-        if *target == Type::Double {
-            self.warn_integer_division(value);
+    }
+
+    /// Warns `B2C-W0510` for each of the values of a math call (*square
+    /// root*, *larger*, `std::pow(…)`) that divides two whole numbers and
+    /// is converted to a decimal number: when `decimal`, that is when the
+    /// call takes decimal numbers, as `std::sqrt` does and `std::max` does
+    /// when one of its values is decimal (`std::max<double>(i / 2, d)`). A
+    /// whole-number call (`std::max<int>(i / 2, 1)`) converts nothing, so
+    /// its values are not warned about, wherever its result goes. Both the
+    /// blocks and their slot forms are checked here (expr-slots.md §12,
+    /// R13q).
+    pub(super) fn warn_decimal_values(&mut self, values: &[Expr], decimal: bool) {
+        if decimal && self.checking() {
+            for value in values {
+                self.warn_integer_division(value);
+            }
         }
     }
 

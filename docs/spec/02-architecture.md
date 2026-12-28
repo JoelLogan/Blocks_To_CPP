@@ -28,9 +28,16 @@
 │  │  Blockly workspace + b2c extensions (custom fields, connection checker,      │                            │
 │  │        │          renderer theme, quick-insert, mutators)                    │                            │
 │  │        ▼                                                                     │                            │
-│  │  Workspace ↔ BDM sync layer ─────────► b2c-core (WASM): validate, analyse,   │                            │
-│  │                                        generate preview C++ + source map,    │                            │
-│  │                                        parse expression slots, scope queries │                            │
+│  │  Workspace ↔ BDM sync layer ──┬──► Preview worker (dedicated, own CSP):      │                            │
+│  │        ▲                      │    b2c-core (WASM): validate, analyse,       │                            │
+│  │        │                      │    generate preview C++ + source map,        │                            │
+│  │        │                      │    scope index (postMessage) ──┐             │                            │
+│  │        └─ preview, index ◄────┼────────────────────────────────┘             │                            │
+│  │           → badges, code      │                                              │                            │
+│  │             panel, dropdowns  └──► b2c-core (WASM), main instance: load,     │                            │
+│  │                                    canonical text, clipboard, parse          │                            │
+│  │                                    expression slots; the preview until       │                            │
+│  │                                    the worker has started, and if it fails   │                            │
 │  └───────────────────────────────┬──────────────────────────────────────────────┘                            │
 │                                  │  Tauri IPC (typed commands + channels; capability-restricted;             │
 │                                  │  isolation pattern; no fs/shell plugins exposed)                          │
@@ -106,7 +113,8 @@ Blocks_To_CPP/
 │   └── b2c-cli/                    # `b2c` command-line tool                        [native, forbid(unsafe)]
 ├── packages/
 │   ├── ipc-types/                  # TS types and client generated from b2c-ipc (ts-rs)
-│   ├── b2c-core-wasm/              # builds the WASM core; loader for the embedded bytes
+│   ├── b2c-core-wasm/              # builds the WASM core; loader for the embedded bytes;
+│   │                               #   the preview worker's client and host; the scope index
 │   ├── blockly-ext/                # block registration, custom fields, theme, connection checker, mutators
 │   └── catalog-gen/                # build time only: catalog.json → TS block definitions + block reference
 ├── catalog/
@@ -161,9 +169,12 @@ Blocks_To_CPP/
 
 Test-only exceptions: `b2c-lang` may use `b2c-codegen` (its end-to-end tests
 compile what the analyser accepts) and `b2c-catalog` (its scope and robustness
-tests analyse documents as the resolve stage completes or rejects them), and
-`b2c-app` may use `b2c-core-wasm`
-(the test that the live preview and the build generate identical files).
+tests analyse documents as the resolve stage completes or rejects them),
+`b2c-codegen` may use `b2c-model`, `b2c-catalog` and `b2c-lang` (its
+every-g++ test loads, resolves and analyses a project that uses every
+catalog block before it generates, compiles and runs it), and `b2c-app` may
+use `b2c-core-wasm` (the test that the live preview and the build generate
+identical files).
 
 * `b2c-ir` holds the types that cross a stage boundary: validated IDs,
   diagnostics, the typed text leaves of [§6.8.2](06-compiler-pipeline.md#682-typed-text-parse-dont-validate),
@@ -207,13 +218,27 @@ tests analyse documents as the resolve stage completes or rejects them), and
 ```text
 user drags block ─► Blockly change event ─► (debounce 50 ms) ─► sync layer serialises workspace → BDM
                                                                        │
-                                     b2c-core (WASM): validate → lower → analyse → generate
-                                                                       │
+                    preview worker, b2c-core (WASM): validate → lower → analyse → generate
+                                                                       │ (postMessage)
               ┌────────────────────────────────┬───────────────────────┴───────────────┐
               ▼                                ▼                                       ▼
-    diagnostics → block badges      C++ text + source map → code panel      scope/type info → dropdowns,
+    diagnostics → block badges      C++ text + source map → code panel      scope index, block types → dropdowns,
                   + Problems list                                            connection checks, quick-insert
 ```
+
+The serialised document crosses to the preview worker with `postMessage`,
+and its answer comes back the same way: the preview (diagnostics, the C++
+text and its source map, the block types, the symbols) and the **scope
+index**, from which the main thread answers the dropdowns, the call labels,
+the landing of a block from the toolbox and *Make a variable*'s taken names
+at once, without calling the core
+([06 §6.5](06-compiler-pipeline.md#65-stage--names-and-scopes)). The
+connection checker reads the preview's block types. An answer is applied
+only onto the document it was read against, and none is applied while a
+block is dragged: the newest is held and applied when the drag ends. Copy,
+paste, duplicate, save, build and autosave call the core's main-thread
+instance, synchronously (§2.6), and so do typing in a slot and Quick Insert,
+whose lexer runs in the editor with the scope index's symbols.
 
 ### 2.4.2 Building (IPC to the backend)
 
@@ -281,13 +306,30 @@ commands.
   ([07 §7.9](07-toolchain-build-run.md#79-command-line-interface)); their
   field names are single words, so they fit the convention. `SymbolInfo` has
   one shape in WASM and IPC ([06 §6.5](06-compiler-pipeline.md#65-stage--names-and-scopes)),
-  and its parameter mode keeps the value `read_only`. `b2c_ipc::diag` and
-  `b2c_ipc::pipeline` hold copies of these shared `b2c-ir` types
-  (`Diagnostic`, `GeneratedFile`, `FileKind`, `SourceMap`, `FileMap`,
-  `MappedRange`, `Position`, `StaticType`, `SymbolInfo`, `SymbolInfoKind` and
-  `PassMode`) whose JSON is byte-identical to theirs, which tests check, so
-  `packages/ipc-types` declares them for every frontend package, including
-  the shapes the WASM core returns, even before a command carries them.
+  and its parameter mode keeps the value `read_only`. A static type crosses
+  as `TypeJson`: its type term as files write it
+  ([05 §5.4](05-project-format.md#54-block-nodes)), such as `"int"`,
+  `"std::string"`, `{"std::vector": "int"}` or `{"ref": "sym_x"}` for a
+  struct or enum, or `"error"` for the type of an expression that already
+  has an error. `SymbolInfo`'s `type` and a function's `returns`,
+  `update()`'s `blockTypes` and `slotTypes` and the conversion table use it;
+  text is `"std::string"` everywhere. `SymbolInfoKind` also has the kinds
+  `struct` (its `fields`, `comparable` and `printable`), `enum` (its
+  `values`), `field` and `enumerator` (each with its `owner`), and `global`
+  (its `isConst`), a module's global variable or constant; a `function`
+  has `optional`, how many of its last parameters have a default value,
+  left out when 0.
+  `GeneratedFile` and `FileMap` have an optional `module` key and
+  `SymbolInfo` an optional `shared` key
+  ([ADR-0019](../adr/0019-multi-module-header-split.md)), each left out while
+  unset, as it is until multi-module projects (M3) set them.
+  `b2c_ipc::diag` and `b2c_ipc::pipeline` hold copies of these shared
+  `b2c-ir` types (`Diagnostic`, `GeneratedFile`, `FileKind`, `SourceMap`,
+  `FileMap`, `MappedRange`, `Position`, `Type` as `TypeJson`, `SymbolInfo`,
+  `SymbolInfoKind` and `PassMode`) whose JSON is byte-identical to theirs,
+  which tests check, so `packages/ipc-types` declares them for every
+  frontend package, including the shapes the WASM core returns, even before
+  a command carries them.
 * **Dialogs.** A command that shows a native dialog returns
   `{ status: "cancelled" }` or `{ status: "ok", … }`. A cancel is not an error.
 * **No paths in requests.** No request carries a filesystem path. Paths come
@@ -297,8 +339,10 @@ commands.
 
 ### 2.5.2 Commands
 
-M2 registers these 36 commands. The *Request* column shows the `request`
-object, or `{}` for a command without arguments; channel arguments are named
+M2 registers 36 commands, and M3's wave W3 adds three
+(`project_export_dialog`, `run_close_input` and `run_input_file`), so the
+contract has these 39. The *Request* column shows the `request` object, or
+`{}` for a command without arguments; channel arguments are named
 separately.
 
 | Command | Request | Response | Notes |
@@ -307,12 +351,13 @@ separately.
 | `app_subscribe` | none; channel `onEvent` | `{}` | The channel for app events (§2.5.3). Called once at startup; a later call replaces the channel. |
 | `app_quit` | `{}` | `{}` | Shuts down (§2.6) and exits. |
 | `project_new` | `{ template }` | `{ handle, document, trust }` | `template` is `empty` or `helloWorld`, bundled in the binary. The handle has no path and is trusted (`createdHere`). |
-| `project_open_dialog` | `{}` | cancelled, or `{ handle, document, trust, fileName, migratedFrom, blocksUpgraded }` | Native open dialog **in the backend**, filtered to `*.b2c`. `migratedFrom` is the file's older `formatVersion`, or `null`. `blocksUpgraded` is true when [05 §5.7](05-project-format.md#57-versioning-and-migration) upgraded a block in memory. |
+| `project_open_dialog` | `{}` | cancelled, or `{ handle, document, trust, fileName, migratedFrom, blocksUpgraded }` | Native open dialog **in the backend**, filtered to `*.b2c`. `migratedFrom` is the file's `formatVersion` when opening it ran a migration step (a version older than the oldest that loads as it is, [05 §5.7](05-project-format.md#57-versioning-and-migration)), or `null`, as for every version 1 or 2 file. `blocksUpgraded` is true when [05 §5.7](05-project-format.md#57-versioning-and-migration) upgraded a block in memory. |
 | `project_open_recent` | `{ recentId }` | `{ handle, document, trust, fileName, migratedFrom, blocksUpgraded }` | A file that no longer exists gives `notFound` and stays in the list. `blocksUpgraded` is true when 05 §5.7 upgraded a block in memory. |
 | `project_reload` | `{ handle }` | `{ document, trust, migratedFrom, blocksUpgraded }` | Reads the bound file again after an outside change; trust is evaluated again. The unsaved changes are discarded, and so is their recovery snapshot. `blocksUpgraded` is true when 05 §5.7 upgraded a block in memory. |
 | `project_save` | `{ handle, document }` | `{ savedAt, hash }` | Atomic write, only to the path bound to `handle` ([05 §5.10](05-project-format.md#510-saving-and-recovery)). |
 | `project_save_as_dialog` | `{ handle, document }` | cancelled, or `{ handle, savedAt, hash, fileName }` | Rebinds the handle to the path chosen in a native dialog. |
 | `project_close` | `{ handle }` | `{}` | Cancels the project's build, stops its program and forgets the handle. A `build_start` or `run_start` still preparing when the close comes stops what it started ([07 §7.6.1](07-toolchain-build-run.md#761-preconditions)). |
+| `project_export_dialog` | `{ handle, document }` | `{ cancelled, folderName, files }` | Exports the document as a C++ project (generated sources, `CMakeLists.txt`, `Makefile`, `README.md`) into a folder named after the project, inside a folder chosen in a native dialog **in the backend** ([06 §6.11](06-compiler-pipeline.md#611-export)). `folderName` is a name, never a path, and `null` when cancelled; `files` counts the files written. A text define that the build files cannot pass gives `defineNotExportable`. Allowed in Restricted Mode (it runs nothing). |
 | `project_set_dirty` | `{ handle, dirty }` | `{}` | Lets the backend ask before the window closes (§2.6). The backend's flag is only what this command last reported: a save never clears it, since the editor may have changed while the save was on its way. Open, new and reload start clean unless `blocksUpgraded` is true; a restore starts dirty. |
 | `recent_list` | `{}` | `{ entries: [{ recentId, projectName, displayPath, lastOpenedAt }] }` | Newest first, at most 10. |
 | `recent_remove` | `{ recentId }` | `{}` | |
@@ -332,7 +377,9 @@ separately.
 | `build_cancel` | `{ buildId }` | `{}` | Kills the compiler process tree. A no-op for a finished build. |
 | `build_cache_clear` | `{}` | `{ freedBytes, skippedInUse }` | Deletes the build cache except entries in use ([07 §7.5.1](07-toolchain-build-run.md#751-build-directory)). |
 | `run_start` | `{ buildId, runOptions: { cols, rows } }` + channels `onOutput`, `onEvent` | `{ runId }` | Requires a successful build of the current content ([07 §7.6.1](07-toolchain-build-run.md#761-preconditions)). Arguments and the working directory come from the built document. |
-| `run_input` | `{ runId, data }` | `{}` | `data` is base64 of at most 65,536 bytes. |
+| `run_input` | `{ runId, data }` | `{}` | `data` is base64 of at most 65,536 bytes. After `run_close_input` it gives `inputClosed`. |
+| `run_close_input` | `{ runId }` | `{}` | Ends the program's input, so its next read gives end-of-file (pipes: the pipe is closed; a terminal: its end-of-file character is sent). |
+| `run_input_file` | `{ handle, action }` | `{ fileName, cancelled }` | `action` is `get`, `choose` (a native dialog **in the backend**) or `clear`. The project's programs then read that file as their input; the backend keeps it for the project until the app ends, and only its name crosses (`null` while programs read the console). A file that is gone when a run starts gives `inputFileUnreadable`. |
 | `run_resize` | `{ runId, cols, rows }` | `{}` | Bounds-checked (§2.5.6). |
 | `run_stop` | `{ runId }` | `{}` | Kills the whole process tree. |
 | `run_ack` | `{ runId, seq }` | `{}` | Flow control for the output channel (§2.5.3). |
@@ -340,12 +387,9 @@ separately.
 | `settings_update` | `{ codeStyle?, run?, console?, ui? }`; `ui` takes a partial `layout` ([05 §5.9](05-project-format.md#59-machine-local-data)) | `{ settings }` | A strict partial update. Any other key, including `toolchain`, `newProject` and `buildCache`, is rejected. |
 | `open_help_link` | `{ linkId }` | `{}` | `msys2Install`, `winlibs` or `diagnosticsReference`, each mapped to a fixed `https` URL. No arbitrary URLs ([08 §8.8](08-security.md#88-webview-and-ipc-hardening)). |
 
-**Not in M2:** `project_export_dialog { handle, document, options }` (export
-plain C++ with CMake and Make files to a folder chosen in a native dialog,
-with a progress channel) arrives with export in M3. There are deliberately no
-commands to set the window title, write to the log, inspect the cache, use
-the clipboard or watch a file: the dirty marker is shown inside the app, the
-clipboard uses DOM events in the webview
+There are deliberately no commands to set the window title, write to the
+log, inspect the cache, use the clipboard or watch a file: the dirty marker
+is shown inside the app, the clipboard uses DOM events in the webview
 ([05 §5.12](05-project-format.md#512-clipboard-format)), and opening a
 project starts watching it.
 
@@ -373,9 +417,12 @@ permission, so the webview cannot call `listen()`.
 * **Run output** (`run_start`, `onOutput`): raw bytes, batched at most every
   16 ms, and numbered from 1 in send order.
 * **Run events** (`run_start`, `onEvent`), JSON tagged by `kind`:
-  * `started { containment, mode, ideHelpers }` first, with `containment` one
-    of `jobObject`, `cgroup`, `processGroupOnly` and `mode` one of `pty`,
-    `pipes`;
+  * `started { containment, mode, ideHelpers, inputFile, externalTerminal }`
+    first, with `containment` one of `jobObject`, `cgroup`,
+    `processGroupOnly` and `mode` one of `pty`, `pipes`; `inputFile` when
+    the program reads the project's input file (its input is then closed for
+    the console), `externalTerminal` when it runs in a terminal window of its
+    own (the console then shows only how it ended);
   * `skipped { lines, afterSeq }` when output was dropped
     ([07 §7.6.5](07-toolchain-build-run.md#765-run-limits));
   * `exit { afterSeq, elapsedMs, status, crash, sanitizer, message }` exactly
@@ -435,6 +482,10 @@ Every command returns either its response or an `IpcError`, tagged by
 | `buildNotSuccessful` | | `run_start` for a build that produced no program |
 | `projectErrors` | `count` | The analyser reports errors |
 | `notRunning` | | Input for a program that has ended |
+| `inputClosed` | | Input for a program whose input was ended (`run_close_input`) |
+| `noExternalTerminal` | | No terminal program was found to run the program in a window of its own, or Linux contains programs by process group only (Stop could not reach a program a terminal starts); the console offers to run it in the console instead |
+| `inputFileUnreadable` | | The project's input file was moved, deleted or replaced when the run started |
+| `defineNotExportable` | | A text define holds `#`, `;` or `$`, which the exported build files cannot pass (`B2C-T1019`); nothing was exported |
 | `rateLimited` | | Too many calls (program input, trust dialog) |
 | `busy` | | Another native dialog is open |
 | `tooManyHandles`, `tooManySessions` | | A resource bound was reached (§2.6) |
@@ -488,11 +539,28 @@ happen only in major releases, which means any `0.x` release until 1.0
 
 ## 2.6 Process model and concurrency
 
-* **UI thread (webview):** Blockly and React. In M2 the WASM preview runs on
-  the main thread behind an asynchronous API. A dedicated Web Worker for large
-  modules (over 2,000 blocks; the WASM chunk is loaded from `'self'`, so the
-  CSP stays intact) arrives with incremental analysis in M5, or earlier if the
-  1,000-block webview benchmark misses its target.
+* **UI thread (webview):** Blockly and React. Every module previews in the
+  **preview worker**, one dedicated module worker per editor window
+  ([ADR-0016](../adr/0016-preview-in-a-web-worker.md)): it runs the compiler
+  core's `update()` and `scope_index()` on an instance of its own, made from
+  the compiled `WebAssembly.Module` the page posts to it. Its script is
+  packaged under `workers/`, loaded from `'self'` and served with a policy of
+  its own ([08 §8.8](08-security.md#88-webview-and-ipc-hardening)). The page
+  keeps a second instance for the calls that must answer at once: loading a
+  project, the canonical text (save, build, autosave, the name checks), the
+  clipboard, and the expression slots' `slot_parse` (one slot's tokens,
+  parsed on each keystroke) and Quick Insert's `quick_line` (one line's
+  tokens, read as a statement block), which need no document
+  ([06 §6.4](06-compiler-pipeline.md#64-stage--lowering-to-the-semantic-ast)). That instance also runs a project's first preview, so it
+  never waits for the worker, which is started after it; and when the worker
+  fails for good (three failed starts in a row, or a worker that cannot be
+  created or sent the `Module`), the preview runs on it for the rest of the
+  session, logged once, with no banner. One update runs at a time, and a
+  newer one replaces the one waiting. The worker has 20 s to start and 30 s
+  for each update; after a trap it makes a fresh instance itself, and a
+  worker that stops answering or misbehaves is replaced. Incremental
+  analysis comes in M5
+  ([06 §6.13](06-compiler-pipeline.md#613-performance-in-the-editor)).
 * **Backend:** each command handler runs on Tauri's blocking thread pool. Each
   build and each run is a *session* on its own dedicated thread with a
   cancellation token; the command returns the session's ID at once, and the

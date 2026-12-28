@@ -1,0 +1,3 @@
+/usr/bin/ld: /tmp/ccCiy3Rh.o: in function `helper()':
+/work/second.cpp:1: multiple definition of `helper()'; /tmp/ccnpLZjN.o:/work/first.cpp:1: first defined here
+collect2: error: ld returned 1 exit status

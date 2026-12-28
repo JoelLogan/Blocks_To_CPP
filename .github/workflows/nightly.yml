@@ -5,24 +5,29 @@
 #   The weekly workflow (weekly.yml, job fuzz-cmin) minimises the kept corpora.
 # - links: the external links in all Markdown (lychee); ci.yml checks them only on pull requests
 #   that touch Markdown.
+# - modules-256: a generated project of 256 modules with 64-character names, built by the app's
+#   build and exported and built with `make` (on Windows in MSYS2's shell), on Linux and Windows
+#   (docs/plans/m3-contracts/w3-modules.md §5.3 item 8); the test is #[ignore]d in other runs.
 # - e2e-app: the desktop app under test (a debug build with the e2e-hooks feature and the e2e
 #   frontend, as desktop.yml's e2e job builds it), built once per system for the three jobs below;
-# - e2e: every end-to-end flow and the visual diff of the block canvas and the chrome (light, and
-#   dark on Linux), on Linux and Windows;
+# - e2e: every end-to-end flow and the visual diff of the block canvas and the chrome (light and
+#   dark), on Linux and Windows;
 # - e2e-security: the E2E security tests (docs/spec/08-security.md §8.13 "Nightly"), both systems;
 # - bench: the benchmarks (docs/spec/09-quality-and-delivery.md §9.2): criterion on the native
 #   pipeline and, through the E2E harness, cold start, the preview and edits at 1,000 blocks,
-#   selecting blocks at 1,000 blocks, the guessing game's selections and edits, a program's
-#   output in the console, and dragging in a 5,000-block workspace. tools/bench-compare.py
-#   compares each metric's median (for webview.edit-1000.p95-all and
-#   webview.drag-5000.frame-p95-all, the p95 of all the run's edits or frame times) with the
-#   baseline (the last 5 scheduled runs on this system, kept in the Actions cache). A
-#   gated metric more than 10% worse is over the gate: it fails when it was also over the gate in
-#   one of the 2 scheduled runs before (2 of the last 3), and otherwise only warns; until 5 runs
-#   are kept it only reports. Every complete scheduled run is kept, also one that failed, so the
-#   baseline follows the runners. An entry of apps/desktop/e2e/bench/accepted.json, a new
-#   definition of a metric or an intended slowdown, restarts that metric's history instead of
-#   failing. Pull requests are gated by the A/B job (bench-ab-pr.yml).
+#   selecting blocks at 1,000 blocks, the guessing game's selections and edits, a program's output
+#   in the console, dragging in a 5,000-block workspace, and copy, paste and duplicate at 1,000
+#   blocks (reported against N12's 100 ms, not gated). tools/bench-compare.py compares each metric's
+#   median (for webview.edit-1000.p95-all and webview.drag-5000.frame-p95-all, the p95 of all the
+#   run's edits or frame times) with the baseline (the last 5 scheduled runs on this system, kept in
+#   the Actions cache). A gated metric more than 10% worse is over the gate: it fails when it was
+#   also over the gate in one of the 2 scheduled runs before (2 of the last 3), and otherwise only
+#   warns; until 5 runs are kept it only reports. On Windows a regression only warns (report only,
+#   09 §9.2: the hosted runners vary too much); the A/B job gates both systems. Every complete
+#   scheduled run is kept, also one that failed, so the baseline follows the runners. An entry of
+#   apps/desktop/e2e/bench/accepted.json, a new definition of a metric or an intended slowdown,
+#   restarts that metric's history instead of failing. Pull requests are gated by the A/B job
+#   (bench-ab-pr.yml).
 # The full OSV scan of the default branch runs daily in osv-scanner.yml and is not repeated here.
 name: Nightly
 
@@ -36,7 +41,7 @@ on:
       jobs:
         description: Which jobs to run
         type: choice
-        options: [all, e2e, fuzz, links]
+        options: [all, e2e, fuzz, links, modules]
         default: all
 
 permissions: {}
@@ -310,6 +315,57 @@ jobs:
           token: ""
           fail: true
           jobSummary: true
+
+  # The most modules a project may have, with the longest names: the app's build compiles 256
+  # units and links them (an argv of about 26,000 characters, under Windows' 32,767), and the
+  # export's one recipe line is longer than cmd.exe takes, so on Windows `make` runs in MSYS2's
+  # login shell (B2C_MSYS2 names the installation; w3-modules.md §2.7, §2.8, §5.3 item 8).
+  modules-256:
+    name: 256 modules (${{ matrix.os }})
+    if: github.event_name == 'schedule' || inputs.jobs == 'all' || inputs.jobs == 'modules'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read # check out the repository
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # UCRT64's g++ for the app's build, and MSYS2's own make for the export, run from its shell.
+      - name: Install g++ and make (MSYS2 UCRT64)
+        if: runner.os == 'Windows'
+        id: msys2
+        uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2.33.0
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-gcc make
+
+      - name: Put g++ on PATH and name MSYS2's folder for the test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:MSYS2_LOCATION 'ucrt64\bin')
+          Add-Content -Path $env:GITHUB_ENV -Value "B2C_MSYS2=$env:MSYS2_LOCATION"
+
+      - name: Show g++ version
+        run: g++ --version
+
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+
+      - name: Build and export 256 modules
+        run: cargo test --locked -p b2c-build --test modules_256 -- --ignored
+        env:
+          B2C_REQUIRE_GXX: "1" # fail, rather than skip, without g++
 
   # The app under test of the e2e, e2e-security and bench jobs, built once per system: a debug
   # build with the e2e-hooks feature and the e2e frontend embedded, so the CSP, the isolation hook
@@ -801,6 +857,10 @@ jobs:
             app: blocks2cpp-desktop.exe
             system: windows
             python: python
+            # Report only (09 §9.2, the owner's decision of 2026-12-27): the hosted Windows
+            # runners' speed varies too much from night to night for the gate (the default branch's
+            # unchanged code failed it on 5 of 6 nights); the A/B job still gates Windows.
+            report-only: true
     # One run at a time reads and writes a system's history.
     concurrency:
       group: bench-history-${{ matrix.system }}
@@ -922,7 +982,8 @@ jobs:
 
       # Cold start (10 launches), the preview and edits at 1,000 blocks, selecting at 1,000 blocks,
       # the guessing game, a program's 200,000 lines in the console (it runs programs, so the job
-      # has g++) and dragging at 5,000 blocks, one results file per metric in B2C_BENCH_OUT.
+      # has g++), dragging at 5,000 blocks and copy, paste and duplicate at 1,000 blocks, one
+      # results file per metric in B2C_BENCH_OUT.
       - name: Run the webview benchmarks (Linux)
         if: runner.os == 'Linux'
         id: webview-linux
@@ -953,21 +1014,26 @@ jobs:
 
       # Fails on a gated metric more than 10% worse, once it has 5 baselines, when it was also over
       # the gate in one of the 2 runs before in the history; over the gate once, it warns. Otherwise
-      # it only reports. A metric the acceptance file newly lists (redefined or accepted) does not
-      # fail, and its history restarts with this run. The history file always gets this run, with
-      # the metrics it found over the gate (a re-run of the job takes the place of the attempt the
-      # history kept: the run ID is the same); whether it is kept is the next step's decision. This
-      # step's failure is the job's failure on a regression.
+      # it only reports. On Windows (the matrix's report-only) a regression only warns too, and the
+      # history is kept the same. A metric the acceptance file newly lists (redefined or accepted)
+      # does not fail, and its history restarts with this run. The history file always gets this
+      # run, with the metrics it found over the gate (a re-run of the job takes the place of the
+      # attempt the history kept: the run ID is the same); whether it is kept is the next step's
+      # decision. This step's failure is the job's failure on a regression.
       - name: Compare with the baseline
         if: ${{ !cancelled() }}
         id: compare
         shell: bash
+        env:
+          REPORT_ONLY: ${{ matrix.report-only && 'true' || 'false' }}
         run: |
+          report_only=()
+          if [ "$REPORT_ONLY" = true ]; then report_only=(--report-only); fi
           "$PYTHON" tools/bench-compare.py compare --os "$BENCH_SYSTEM" \
             --results-dir "$B2C_BENCH_OUT" --history "$HISTORY" \
             --accepted apps/desktop/e2e/bench/accepted.json \
             --update-history "$HISTORY" --run-id "$GITHUB_RUN_ID" --commit "$GITHUB_SHA" \
-            --summary "$GITHUB_STEP_SUMMARY"
+            --summary "$GITHUB_STEP_SUMMARY" "${report_only[@]}"
 
       # Only the scheduled run (always on the default branch) keeps its values as baselines, and
       # only a complete one: the native and webview benchmarks ran to the end, and the comparison

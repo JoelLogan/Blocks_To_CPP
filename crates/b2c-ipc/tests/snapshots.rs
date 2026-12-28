@@ -22,6 +22,7 @@ use b2c_ipc::dto::{
     ToolchainAddDialogResponse, ToolchainCapabilities, ToolchainListResponse, ToolchainSettings,
     ToolchainSetupInfo, ToolchainSource, Trust, TrustResponse, TrustSource, TrustState, UiSettings,
 };
+use b2c_ipc::dto::{AppearanceSettings, BlockLabels, EditorSettings, Theme};
 use b2c_ipc::{BuildId, Handle, InvalidReason, IoKind, IpcError, RecentId, RunId, SnapshotId, ToolchainId};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -158,6 +159,7 @@ fn settings() -> Settings {
         },
         run: RunSettings {
             on_errors: OnErrors::DisableRun,
+            external_terminal: false,
         },
         console: ConsoleSettings {
             scrollback_lines: 10_000,
@@ -170,6 +172,11 @@ fn settings() -> Settings {
         },
         build_cache: BuildCacheSettings {
             max_bytes: 2 * 1024 * 1024 * 1024,
+        },
+        appearance: AppearanceSettings { theme: Theme::Dark },
+        editor: EditorSettings {
+            block_labels: BlockLabels::Friendly,
+            show_advanced: true,
         },
         ui: UiSettings {
             layout: LayoutSettings {
@@ -207,6 +214,10 @@ fn every_error() -> Vec<IpcError> {
         IpcError::BuildNotSuccessful,
         IpcError::ProjectErrors { count: 3 },
         IpcError::NotRunning,
+        IpcError::InputClosed,
+        IpcError::NoExternalTerminal,
+        IpcError::InputFileUnreadable,
+        IpcError::DefineNotExportable,
         IpcError::RateLimited,
         IpcError::Busy,
         IpcError::TooManyHandles,
@@ -284,6 +295,8 @@ fn events() {
             containment: Containment::ProcessGroupOnly,
             mode: RunMode::Pty,
             ide_helpers: true,
+            input_file: false,
+            external_terminal: false,
         },
         RunEvent::Skipped {
             lines: 52_113,

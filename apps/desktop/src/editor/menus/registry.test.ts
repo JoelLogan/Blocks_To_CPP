@@ -4,6 +4,7 @@
  * by default) and is undone with one Ctrl+Z, and Blockly's items put back when the last editor
  * detaches. The guessing game has 11 blocks and 11 expression slots (shadow blocks).
  */
+import { setOptionFilter } from '@blocks2cpp/blockly-ext';
 import * as Blockly from 'blockly/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -29,7 +30,14 @@ import {
   installMenuItems,
   MENU_ITEM_IDS,
   type MenuTarget,
+  UNCHECKED_INDEX_ID,
 } from './registry';
+import { FLYOUT_TEST_TIMEOUT_MS } from '../toolbox/testing';
+
+// Each test here injects the editor with the continuous toolbox, whose flyout draws every catalog
+// block (toolbox/testing.ts): the slowest test took 3.6 s under coverage with two workers here and
+// 4.4 s in CI after W2's blocks. Package T's flyout reuse is to make this limit unneeded.
+vi.setConfig({ testTimeout: FLYOUT_TEST_TIMEOUT_MS });
 
 const core = await testCore();
 const menu = Blockly.ContextMenuRegistry.registry;
@@ -212,6 +220,59 @@ describe('installing the menu items', () => {
     expect(precondition(MENU_ITEM_IDS.deleteAll, {})).toBe('hidden');
     // An empty canvas: nothing to delete.
     expect(precondition(MENU_ITEM_IDS.deleteAll, { workspace })).toBe('disabled');
+  });
+});
+
+describe('the unchecked [] index (w4-editor-tools.md §7)', () => {
+  const item = UNCHECKED_INDEX_ID;
+  const appendSvg = (state: Blockly.serialization.blocks.State, on: Blockly.WorkspaceSvg) =>
+    Blockly.serialization.blocks.append(state, on) as Blockly.BlockSvg;
+
+  afterEach(() => {
+    setOptionFilter(null);
+  });
+
+  it('is Use unchecked [] on item of and set item, toggling CHECKED in one undo step', async () => {
+    const workspace = renderedWorkspace();
+    attach(workspace);
+    const get = appendSvg({ type: 'coll.item' }, workspace);
+    const set = appendSvg({ type: 'coll.set_item' }, workspace);
+    const print = appendSvg({ type: 'io.print' }, workspace);
+    expect(precondition(item, { block: print })).toBe('hidden');
+    expect(precondition(item, { block: get })).toBe('enabled');
+    expect(precondition(item, { block: set })).toBe('enabled');
+    expect(label(item, { block: get })).toBe('Use unchecked []');
+    expect(label(item, { block: set })).toBe('Use unchecked []');
+    await eventsDelivered();
+    workspace.clearUndo();
+
+    choose(item, { block: get });
+    expect(get.getFieldValue('CHECKED')).toBe('FALSE');
+    // Ticked while the block uses `[]`: the same item toggles it back.
+    expect(label(item, { block: get })).toBe('✓ Use unchecked []');
+    await eventsDelivered();
+    expect(workspace.getUndoStack()).toHaveLength(1);
+    choose(item, { block: get });
+    expect(get.getFieldValue('CHECKED')).toBe('TRUE');
+    expect(label(item, { block: get })).toBe('Use unchecked []');
+    await eventsDelivered();
+    workspace.undo(false);
+    expect(get.getFieldValue('CHECKED')).toBe('FALSE');
+  });
+
+  it('is offered only where the gate allows it, and always back to checked', () => {
+    const workspace = renderedWorkspace();
+    attach(workspace);
+    // The editor's gate (gating/install.ts): unchecked access needs advanced blocks shown.
+    setOptionFilter((_block, field, value) => !(field === 'CHECKED' && value === 'false'));
+    const set = appendSvg({ type: 'coll.set_item' }, workspace);
+    expect(precondition(item, { block: set })).toBe('hidden');
+    const unchecked = appendSvg({ type: 'coll.set_item', fields: { CHECKED: false } }, workspace);
+    expect(precondition(item, { block: unchecked })).toBe('enabled');
+    // A canvas without an editor offers nothing.
+    const other = renderedWorkspace();
+    const loose = appendSvg({ type: 'coll.item' }, other);
+    expect(precondition(item, { block: loose })).toBe('hidden');
   });
 });
 

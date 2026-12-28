@@ -14,27 +14,9 @@ mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use b2c_catalog::{
-    BlockDef, CATALOG_VERSION, CatalogFile, ExtraKind, FieldDefault, FieldKind, OutputType, Shape,
-    core_catalog,
-};
-use common::{project, resolve};
+use b2c_catalog::{BlockDef, CATALOG_VERSION, ExtraKind, FieldDefault, FieldKind, Shape, core_catalog};
+use common::{block_ids_on_disk, prints, project, resolve};
 use serde_json::{Map, Value, json};
-
-/// Every block ID in the TOML files on disk.
-fn ids_on_disk() -> BTreeSet<String> {
-    let mut ids = BTreeSet::new();
-    let dir = common::repo_root().join("catalog/core");
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        assert_eq!(path.extension().unwrap(), "toml", "{}", path.display());
-        let file: CatalogFile = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        for block in file.block {
-            assert!(ids.insert(block.id.clone()), "{} is defined twice", block.id);
-        }
-    }
-    ids
-}
 
 #[test]
 fn the_core_catalog_loads_every_block_on_disk() {
@@ -42,8 +24,9 @@ fn the_core_catalog_loads_every_block_on_disk() {
     assert_eq!(catalog.version, CATALOG_VERSION);
     let embedded: BTreeSet<String> = catalog.blocks.keys().cloned().collect();
     // A TOML file added to catalog/core/ but not embedded fails here.
-    assert_eq!(embedded, ids_on_disk());
-    assert_eq!(embedded.len(), 31);
+    assert_eq!(embedded, block_ids_on_disk());
+    // M2's 31 blocks at least; W2's packages add theirs to their own files.
+    assert!(embedded.len() >= 31, "{}", embedded.len());
     assert!(std::ptr::eq(catalog, core_catalog()), "the catalog is cached");
 }
 
@@ -64,81 +47,166 @@ fn only_hats_and_definitions_are_top_level() {
 }
 
 /// The output type of every value block is pinned: the editor's connection
-/// checker and the generated block definitions rely on it.
+/// checker and the generated block definitions rely on it. From catalog
+/// 1.3.0 it is a type pattern, and `std::string` is written that way.
 #[test]
 fn value_blocks_declare_their_output_type() {
-    use OutputType as O;
-    let expected: BTreeMap<&str, OutputType> = [
-        ("func.call", O::Symbol),
-        ("logic.boolean", O::Bool),
-        ("logic.not", O::Bool),
-        ("logic.operation", O::Bool),
-        ("logic.ternary", O::Any),
-        ("math.arithmetic", O::Number),
-        ("math.compare", O::Bool),
-        ("math.convert", O::Field("TO".into())),
-        ("math.number", O::Number),
-        ("math.random_int", O::Int),
-        ("text.char", O::Char),
-        ("text.join", O::StdString),
-        ("text.literal", O::StdString),
-        ("var.get", O::Symbol),
+    let expected: BTreeMap<&str, &str> = [
+        ("coll.contains", "bool"),
+        ("coll.is_empty", "bool"),
+        ("coll.item", "elem(C)"),
+        ("coll.length", "int"),
+        ("coll.list_of", "C"),
+        ("coll.next", "elem(C)"),
+        ("error.message", "std::string"),
+        ("file.exists", "bool"),
+        ("file.read_line", "bool"),
+        ("func.call", "symbol"),
+        ("logic.boolean", "bool"),
+        ("logic.not", "bool"),
+        ("logic.operation", "bool"),
+        ("logic.ternary", "any"),
+        ("math.arithmetic", "number"),
+        ("math.compare", "bool"),
+        ("math.abs", "number"),
+        ("math.clamp", "number"),
+        ("math.convert", "field:TO"),
+        ("math.fn", "double"),
+        ("math.fn_two", "double"),
+        ("math.minmax", "number"),
+        ("math.number", "number"),
+        ("math.random_int", "int"),
+        ("math.random_real", "double"),
+        ("text.as_text", "std::string"),
+        ("text.case", "std::string"),
+        ("text.char", "char"),
+        ("text.find", "bool"),
+        ("text.format", "std::string"),
+        ("text.join", "std::string"),
+        ("text.length", "int"),
+        ("text.letter", "char"),
+        ("text.literal", "std::string"),
+        ("text.part", "std::string"),
+        ("text.replace", "std::string"),
+        ("text.split", "std::vector<std::string>"),
+        ("text.to_number", "field:TO"),
+        ("text.trim", "std::string"),
+        ("type.enum_value", "E"),
+        ("type.field", "symbol:MEMBER"),
+        ("type.new", "S"),
+        ("var.get", "symbol"),
     ]
     .into_iter()
     .collect();
-    let actual: BTreeMap<&str, OutputType> = core_catalog()
+    let actual: BTreeMap<&str, String> = core_catalog()
         .blocks
         .values()
-        .filter_map(|def| Some((def.id.as_str(), def.output.clone()?)))
+        .filter_map(|def| Some((def.id.as_str(), def.output.as_ref()?.to_string())))
         .collect();
-    assert_eq!(actual, expected);
+    assert_eq!(
+        actual,
+        expected
+            .into_iter()
+            .map(|(id, output)| (id, output.to_owned()))
+            .collect()
+    );
     for def in core_catalog().blocks.values() {
         assert_eq!(def.output.is_some(), def.shape.is_value(), "{}", def.id);
         if def.shape == Shape::Predicate {
-            assert_eq!(def.output, Some(O::Bool), "{}", def.id);
+            assert_eq!(
+                def.output.as_ref().map(ToString::to_string).as_deref(),
+                Some("bool"),
+                "{}",
+                def.id
+            );
         }
     }
 }
 
 /// A minimal valid instance of a block: required fields and extras set,
 /// value inputs left to their defaults, required ones given an expression.
+/// A row extra gets one row, and a count its default or minimum; a
+/// repeated field gets a part for each that count gives.
 fn instance(def: &BlockDef, index: usize) -> Value {
-    let mut fields = Map::new();
-    for field in &def.field {
-        if field.default.is_some() {
-            continue;
-        }
-        let value = match field.kind {
-            FieldKind::Dropdown => json!(field.options[0][1]),
-            FieldKind::Checkbox => json!(true),
-            FieldKind::Text => json!("a"),
-            FieldKind::Number => json!("1"),
-            FieldKind::Type => json!(field.types[0]),
-            FieldKind::SymbolDecl => json!({"sym": format!("s{index}_{}", field.name), "name": "x"}),
-            FieldKind::SymbolRef => json!({"ref": "s_any"}),
-        };
-        fields.insert(field.name.clone(), value);
-    }
     let mut extra = Map::new();
+    let mut counts = std::collections::BTreeMap::new();
     for def_extra in &def.extra {
+        let name = def_extra.name.clone();
         match (def_extra.kind, &def_extra.default) {
             (ExtraKind::Params, _) => {
                 let row = json!({"sym": format!("p{index}"), "name": "p", "type": def_extra.types[0], "mode": "copy"});
-                extra.insert(def_extra.name.clone(), json!([row]));
+                extra.insert(name.clone(), json!([row]));
+                counts.insert(name, 1);
+            }
+            (ExtraKind::Fields, _) => {
+                let row = json!({"sym": format!("f{index}"), "name": "f", "type": def_extra.types[0]});
+                extra.insert(name.clone(), json!([row]));
+                counts.insert(name, 1);
+            }
+            (ExtraKind::Values, _) => {
+                extra.insert(name.clone(), json!([{"sym": format!("v{index}"), "name": "V"}]));
+                counts.insert(name, 1);
             }
             (ExtraKind::Count, None) => {
-                extra.insert(def_extra.name.clone(), json!(def_extra.min));
+                extra.insert(name.clone(), json!(def_extra.min));
+                counts.insert(name, def_extra.min);
+            }
+            (ExtraKind::Count, Some(FieldDefault::Text(text))) => {
+                counts.insert(name, text.parse().unwrap_or(0));
             }
             (ExtraKind::Flag, None) => {
-                extra.insert(def_extra.name.clone(), json!(true));
+                extra.insert(name, json!(true));
             }
             (_, Some(FieldDefault::Text(_) | FieldDefault::Bool(_))) => {}
         }
     }
+    let mut fields = Map::new();
+    for field in &def.field {
+        // A type field that lists only the module's types may be left
+        // unchosen, as a name or a reference may.
+        if field.default.is_some() || (field.kind == FieldKind::Type && field.types.is_empty()) {
+            continue;
+        }
+        let names: Vec<String> = match &field.repeat {
+            None => vec![field.name.clone()],
+            Some(repeat) => {
+                let count = counts.get(&repeat.count).copied().unwrap_or(0) + repeat.plus;
+                (0..count).map(|i| format!("{}{i}", field.name)).collect()
+            }
+        };
+        for name in names {
+            let value = match field.kind {
+                FieldKind::Dropdown => json!(field.options[0].value),
+                FieldKind::Checkbox => json!(true),
+                FieldKind::Text => json!("a"),
+                FieldKind::Number => json!("1"),
+                FieldKind::Type => json!(field.types[0]),
+                FieldKind::SymbolDecl => json!({"sym": format!("s{index}_{name}"), "name": "x"}),
+                FieldKind::SymbolRef => json!({"ref": "s_any"}),
+                FieldKind::Header => json!("<vector>"),
+                FieldKind::Namespace => json!("::std"),
+                // The one module of the test project.
+                FieldKind::Module => json!("mod_main"),
+            };
+            fields.insert(name, value);
+        }
+    }
     let mut inputs = Map::new();
     for input in &def.input {
-        if input.repeat.is_none() && input.default.is_empty() && !input.optional {
-            inputs.insert(input.name.clone(), json!({"expr": [{"num": "1"}]}));
+        if !input.default.is_empty() || input.optional {
+            continue;
+        }
+        let names: Vec<String> = match &input.repeat {
+            None => vec![input.name.clone()],
+            // A repeated part without a default (*list of*'s items) needs a
+            // value too.
+            Some(repeat) => {
+                let count = counts.get(&repeat.count).copied().unwrap_or(0) + repeat.plus;
+                (0..count).map(|i| format!("{}{i}", input.name)).collect()
+            }
+        };
+        for name in names {
+            inputs.insert(name, json!({"expr": [{"num": "1"}]}));
         }
     }
     json!({
@@ -165,19 +233,7 @@ fn every_block_resolves_cleanly_in_its_place() {
             Shape::Reporter | Shape::Predicate => values.push(block),
         }
     }
-    let value_count = values.len();
-    let inputs: Map<String, Value> = values
-        .into_iter()
-        .enumerate()
-        .map(|(i, block)| (format!("ITEM{i}"), json!({ "block": block })))
-        .collect();
-    body.push(json!({
-        "id": "b_print_all",
-        "type": "io.print",
-        "v": 1,
-        "extra": { "itemCount": value_count },
-        "inputs": inputs,
-    }));
+    body.extend(prints("b_print_all", values));
     let (document, diagnostics) = resolve(&project(Value::Array(body), Value::Array(top)));
     assert_eq!(diagnostics, []);
     // Every block type appears in the completed document.

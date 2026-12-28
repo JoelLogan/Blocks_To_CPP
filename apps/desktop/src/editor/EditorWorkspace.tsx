@@ -6,16 +6,12 @@
  * It publishes the {@link EditorHandle} features use, and attaches the editor plugins
  * (`EDITOR_PLUGINS`: the toolbox, the diagnostics, the clipboard, the keyboard navigation).
  */
-import {
-  B2C_CHECKER_NAME,
-  B2C_PREVIEWER_NAME,
-  b2cDarkTheme,
-  b2cLightTheme,
-} from '@blocks2cpp/blockly-ext';
+import { B2C_CHECKER_NAME, B2C_PREVIEWER_NAME, b2cTheme } from '@blocks2cpp/blockly-ext';
 import * as Blockly from 'blockly/core';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { documentTheme, onThemeChange } from '../app/appearance';
 import { dialogs as appDialogs } from '../app/dialogs';
 import type { DialogService as AppDialogService } from '../app/dialogs/service';
 import {
@@ -27,11 +23,15 @@ import {
 } from '../app/editor-types';
 import { EDITOR_PLUGINS } from '../app/editorPlugins';
 import { useAppStore } from '../app/store';
+import { editorMode, installLabelMode, installOptionGate } from './gating';
 import { BLOCKLY_MEDIA_DIR } from './media';
 import { ModuleSwitcher } from './modules/ModuleSwitcher';
+import { QuickInsert, ToolboxSearch } from './quick-insert';
 import { appCoreHost, type CoreHost } from './preview/coreHost';
 import type { PreviewService } from './preview/service';
+import { appWorkerPreviewService } from './preview/worker/spawn';
 import {
+  createSlotServices,
   createSymbolServices,
   fieldDialogs,
   installEditorServices,
@@ -120,13 +120,44 @@ export function attachEditor(workspace: Blockly.WorkspaceSvg, deps: EditorDeps):
   const services = createSymbolServices({
     core: () => deps.host.current(),
     preview: () => deps.store.getState().analysis.preview,
+    scope: () => deps.store.getState().analysis.scope,
     workspace,
+    activeModule: () => deps.store.getState().project?.activeModuleId ?? null,
+    // Definitions show *share with other modules* only then (w3-modules.md §1.2).
+    multiModule: () => (deps.store.getState().project?.document.modules.length ?? 0) > 1,
+    // The type picker lists other modules' shared types under their names (w3-modules.md §1.3).
+    moduleName: (moduleId) =>
+      deps.store.getState().project?.document.modules.find((module) => module.id === moduleId)
+        ?.name ?? null,
+    // *use header of module* lists the modules by name and stores the ID (modules.md §7.3).
+    projectModules: () =>
+      deps.store.getState().project?.document.modules.map(({ id, name }) => ({ id, name })) ?? [],
   });
   const uninstallServices = installEditorServices({
     symbols: services.symbols,
     types: services.types,
     dialogs: fieldDialogs(deps.dialogs),
+    // Typing into expression slots: the core's parser, std and namespaces, labels, announcements.
+    slots: createSlotServices({
+      core: () => deps.host.current(),
+      preview: () => deps.store.getState().analysis.preview,
+      document: () => deps.store.getState().project?.document ?? null,
+      workspace,
+    }),
   });
+  // Dropdown menus list only the options the editor's mode offers (W4's gating; *change*'s bitwise
+  // forms need *Show advanced blocks*, w2.md §1.9).
+  const uninstallOptionGate = installOptionGate(() => editorMode(deps.store.getState()));
+  // Blocks are built in the label mode of the settings (Friendly or C++), from the first document
+  // on; a change builds the shown blocks again, without an undo step (w4-editor-tools.md §2.1).
+  let relabel: () => void = () => undefined;
+  const uninstallLabelMode = installLabelMode(
+    () => editorMode(deps.store.getState()),
+    (listener) => deps.store.subscribe(listener),
+    () => {
+      relabel();
+    },
+  );
   const session = new EditorSession({
     workspace,
     store: deps.store,
@@ -134,6 +165,9 @@ export function attachEditor(workspace: Blockly.WorkspaceSvg, deps: EditorDeps):
     hooks: servicesSessionHooks(services, workspace),
     ...(deps.service === undefined ? {} : { service: deps.service }),
   });
+  relabel = () => {
+    session.relabel();
+  };
   const handle: EditorHandle = {
     loadDocument: (doc, options) => {
       session.loadDocument(doc, options);
@@ -151,6 +185,11 @@ export function attachEditor(workspace: Blockly.WorkspaceSvg, deps: EditorDeps):
     redo: () => {
       session.undo(true);
     },
+    addModule: (id, name) => session.addModule(id, name),
+    renameModule: (id, name) => session.renameModule(id, name),
+    deleteModule: (id) => session.deleteModule(id),
+    restoreModule: (kept) => session.restoreModule(kept),
+    moveModule: (id, delta) => session.moveModule(id, delta),
     workspace,
   };
   setEditorHandle(handle);
@@ -200,6 +239,8 @@ export function attachEditor(workspace: Blockly.WorkspaceSvg, deps: EditorDeps):
       }
       session.dispose();
       uninstallServices();
+      uninstallOptionGate();
+      uninstallLabelMode();
     },
   };
 }
@@ -225,14 +266,16 @@ export function EditorWorkspace() {
       return;
     }
     registerEditorBlocks();
-    const darkScheme = window.matchMedia('(prefers-color-scheme: dark)');
-    const theme = (): Blockly.Theme => (darkScheme.matches ? b2cDarkTheme : b2cLightTheme);
-    const workspace = Blockly.inject(element, editorInjectOptions(theme()));
+    // The theme in use (the Appearance setting, on <html>, ../app/appearance), followed below.
+    const workspace = Blockly.inject(element, editorInjectOptions(b2cTheme(documentTheme())));
+    // The preview worker, in every build (ADR-0016; docs/plans/m3-contracts/w5-worker.md §4).
+    const service = appWorkerPreviewService(appCoreHost());
     const editor = attachEditor(workspace, {
       store: useAppStore,
       host: appCoreHost(),
       dialogs: appDialogs,
       plugins: EDITOR_PLUGINS,
+      service,
     });
 
     // Blockly sizes its SVG once; follow the panel when the window or a dock resizes, and when
@@ -242,17 +285,17 @@ export function EditorWorkspace() {
       editor.session.resize();
     });
     resizeObserver.observe(element);
-    const onSchemeChange = (): void => {
-      workspace.setTheme(theme());
-    };
-    darkScheme.addEventListener('change', onSchemeChange);
+    const stopFollowingTheme = onThemeChange((theme) => {
+      workspace.setTheme(b2cTheme(theme));
+    });
     setCanvas({ workspace, host: element });
 
     return () => {
       setCanvas(null);
-      darkScheme.removeEventListener('change', onSchemeChange);
+      stopFollowingTheme();
       resizeObserver.disconnect();
       editor.detach();
+      service.dispose();
       // Children first and without events: Blockly's own disposal recurses along `next` chains,
       // and a delete event would serialise every block.
       clearWorkspace(workspace);
@@ -267,7 +310,14 @@ export function EditorWorkspace() {
       <ModuleSwitcher />
       <div ref={host} className="blockly-host" />
       {canvas !== null &&
-        createPortal(<CanvasControls workspace={canvas.workspace} />, canvas.host)}
+        createPortal(
+          <>
+            <CanvasControls workspace={canvas.workspace} />
+            <ToolboxSearch workspace={canvas.workspace} />
+            <QuickInsert workspace={canvas.workspace} />
+          </>,
+          canvas.host,
+        )}
     </>
   );
 }

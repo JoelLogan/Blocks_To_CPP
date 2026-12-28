@@ -1,5 +1,7 @@
 //! The five places that list the IPC commands agree, and the security
-//! settings are exactly the ones `docs/spec/08-security.md` §8.8 requires.
+//! settings are exactly the ones `docs/spec/08-security.md` §8.8 requires:
+//! the page's Content Security Policy and the preview worker's
+//! (`WORKER_CSP`).
 //!
 //! The command list lives in five places that must stay in step
 //! (`docs/spec/02-architecture.md` §2.5): the command table
@@ -32,7 +34,7 @@ fn contract() -> BTreeSet<String> {
         .iter()
         .map(|&name| name.to_owned())
         .collect();
-    assert_eq!(names.len(), 36);
+    assert_eq!(names.len(), 39);
     names
 }
 
@@ -73,12 +75,32 @@ fn build_rs_takes_the_command_table() {
 #[test]
 fn the_handler_list_is_the_command_table() {
     let handlers = handler_list();
-    assert_eq!(handlers.len(), 36, "{handlers:?}");
+    assert_eq!(handlers.len(), 39, "{handlers:?}");
     let set: BTreeSet<String> = handlers.iter().cloned().collect();
     assert_eq!(set.len(), handlers.len(), "a command is registered twice");
     assert_eq!(set, contract());
     // In table order, so a review sees them in the same place.
     assert_eq!(handlers, b2c_ipc::COMMAND_NAMES);
+}
+
+/// The texts that give the number of commands give the command table's: the
+/// crate's documentation, `configure`'s and the developer guide's.
+#[test]
+fn the_documented_command_count_is_the_command_table_s() {
+    let count = b2c_ipc::COMMAND_NAMES.len();
+    let lib = read("src/lib.rs");
+    for expected in [
+        format!("`commands`: the {count} command adapters"),
+        format!("the {count} commands and the window-close handling"),
+    ] {
+        assert!(lib.contains(&expected), "src/lib.rs must say {expected:?}");
+    }
+    let guide = read("../../../docs/developer-guide/desktop-architecture.md");
+    let expected = format!("(`crates/b2c-ipc`, {count} commands)");
+    assert!(
+        guide.contains(&expected),
+        "the developer guide must say {expected:?}"
+    );
 }
 
 #[test]
@@ -159,13 +181,42 @@ fn the_capability_is_for_the_main_window_only_and_grants_nothing_else() {
     assert_eq!(files.len(), 1, "{files:?}");
 }
 
-/// The Content Security Policy of 08 §8.8, as one line.
-fn spec_csp() -> String {
+/// The `text` blocks of 08 §8.8, each as one line: the page's Content
+/// Security Policy, then the preview worker's (`WORKER_CSP`).
+fn spec_policies() -> Vec<String> {
     let spec = fs::read_to_string(manifest_dir().join("../../../docs/spec/08-security.md")).unwrap();
     let section = &spec[spec.find("## 8.8 Webview and IPC hardening").unwrap()..];
-    let block = &section[section.find("```text\n").unwrap() + "```text\n".len()..];
-    let block = &block[..block.find("```").unwrap()];
-    block.split_whitespace().collect::<Vec<_>>().join(" ")
+    let section = &section[..section.find("\n## 8.9").unwrap()];
+    let mut policies = Vec::new();
+    let mut rest = section;
+    while let Some(start) = rest.find("```text\n") {
+        let block = &rest[start + "```text\n".len()..];
+        let end = block.find("```").unwrap();
+        policies.push(block[..end].split_whitespace().collect::<Vec<_>>().join(" "));
+        rest = &block[end + "```".len()..];
+    }
+    policies
+}
+
+/// The Content Security Policy of 08 §8.8, as one line.
+fn spec_csp() -> String {
+    spec_policies().swap_remove(0)
+}
+
+/// The value of `WORKER_CSP` in `src/window.rs`: the string literal after
+/// its declaration (the constant is the crate's own, so the test reads it
+/// from the source, as it reads the handler list).
+fn worker_csp() -> String {
+    let window = read("src/window.rs");
+    let declaration = "pub(crate) const WORKER_CSP: &str =";
+    let start = window.find(declaration).unwrap() + declaration.len();
+    let value = window[start..].trim_start().strip_prefix('"').unwrap();
+    let value = &value[..value.find("\";").unwrap()];
+    assert!(
+        !value.contains(['\\', '"', '\n']),
+        "WORKER_CSP is one plain literal: {value}"
+    );
+    value.to_owned()
 }
 
 #[test]
@@ -192,6 +243,16 @@ fn the_security_settings_are_those_of_the_spec() {
         "the window is created in Rust, with its navigation rules"
     );
     assert!(windows[0].get("devtools").is_none());
+}
+
+/// 08 §8.8 lists two policies, the page's and then the preview worker's,
+/// which the backend sends with the worker's scripts (ADR-0016 §2).
+#[test]
+fn the_worker_policy_is_the_spec_s() {
+    let policies = spec_policies();
+    assert_eq!(policies.len(), 2, "{policies:?}");
+    assert_eq!(policies[1], worker_csp());
+    assert_ne!(policies[0], policies[1]);
 }
 
 /// 04 §4.1: the window opens at 1280 × 800, centred, and is made smaller

@@ -51,8 +51,11 @@ pub(crate) fn check(path: &Path, format: Format) -> Status {
     }
 }
 
-/// `b2c generate`: write the generated C++ into a folder.
-pub(crate) fn generate(path: &Path, out_dir: &Path, export: bool) -> Status {
+/// `b2c generate`: write the generated C++ into a folder. Files already
+/// there are replaced only when they have a generated file's name, and
+/// nothing is ever deleted (unlike a build's own `gen/`, which holds exactly
+/// the generated files).
+pub(crate) fn generate(path: &Path, out_dir: &Path) -> Status {
     let bytes = match project_file::read(path) {
         Ok(bytes) => bytes,
         Err(message) => {
@@ -60,11 +63,7 @@ pub(crate) fn generate(path: &Path, out_dir: &Path, export: bool) -> Status {
             return Status::Usage;
         }
     };
-    let options = FrontendOptions {
-        do_not_edit_banner: !export,
-        ..FrontendOptions::default()
-    };
-    let frontend = run_frontend(&bytes, &options);
+    let frontend = run_frontend(&bytes, &FrontendOptions::default());
     let file = shown(path);
     err(&report::render_text(
         &file,
@@ -88,6 +87,77 @@ pub(crate) fn generate(path: &Path, out_dir: &Path, export: bool) -> Status {
         }
         Err(error) => {
             fail(&report::terminal_safe(&error.to_string()));
+            Status::Usage
+        }
+    }
+}
+
+/// `b2c generate --export`: export the project as a C++ project into a
+/// folder that is missing or empty, or with `replace`, over an earlier
+/// export (only the files it wrote that nobody changed since; each file
+/// kept is named on standard error).
+pub(crate) fn export(path: &Path, out_dir: &Path, replace: bool) -> Status {
+    let bytes = match project_file::read(path) {
+        Ok(bytes) => bytes,
+        Err(message) => {
+            fail(&message);
+            return Status::Usage;
+        }
+    };
+    let file = shown(path);
+    let export = match b2c_build::export::prepare(&bytes, 4, env!("CARGO_PKG_VERSION")) {
+        Ok(export) => export,
+        Err(
+            b2c_build::export::ExportError::ProjectErrors(diagnostics)
+            | b2c_build::export::ExportError::DefineNotExportable(diagnostics),
+        ) => {
+            let document = b2c_model::load(&bytes).ok();
+            err(&report::render_text(
+                &file,
+                &diagnostics,
+                &BlockIndex::new(document.as_ref()),
+            ));
+            fail(&format!("{file} has errors; nothing was exported"));
+            return Status::ProjectErrors;
+        }
+        Err(error) => {
+            fail(&report::terminal_safe(&error.to_string()));
+            return Status::Usage;
+        }
+    };
+    let mode = if replace {
+        b2c_build::export::ExportMode::Replace
+    } else {
+        b2c_build::export::ExportMode::New
+    };
+    // `--out` is created if missing (export::write makes its last level).
+    if let Some(parent) = out_dir.parent().filter(|parent| !parent.as_os_str().is_empty())
+        && let Err(error) = std::fs::create_dir_all(parent)
+    {
+        fail(&format!("cannot create {}: {error}", shown(parent)));
+        return Status::Usage;
+    }
+    match b2c_build::export::write(out_dir, &export, mode) {
+        Ok(written) => {
+            for name in &written.files {
+                out(&format!("{}\n", shown(&out_dir.join(name))));
+            }
+            // A file of the earlier export that may hold the student's own
+            // changes is kept, and named (w3-modules.md §2.8).
+            for kept in &written.kept {
+                fail(&report::terminal_safe(&kept.to_string()));
+            }
+            Status::Success
+        }
+        Err(b2c_build::export::ExportError::NotEmpty) => {
+            fail(&format!(
+                "{} is not empty; export into a new folder, or add --replace to replace an earlier export there",
+                shown(out_dir)
+            ));
+            Status::Usage
+        }
+        Err(error) => {
+            fail(&report::terminal_safe(&format!("{}: {error}", shown(out_dir))));
             Status::Usage
         }
     }
@@ -238,6 +308,30 @@ mod tests {
     use b2c_model::Block;
 
     use super::*;
+
+    /// `b2c generate` writes the generated files into a folder the user
+    /// chose and never deletes anything there: not a `.cpp` with another
+    /// module's name, not a file of another kind (w3-modules.md §2.7).
+    #[test]
+    fn generate_never_deletes_files_in_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("hello.b2c");
+        std::fs::write(&project, include_bytes!("../../../../examples/hello_world.b2c")).unwrap();
+        let out_dir = dir.path().join("out");
+        std::fs::create_dir(&out_dir).unwrap();
+        for name in ["utils.cpp", "utils.hpp", "notes.txt"] {
+            std::fs::write(out_dir.join(name), "// mine").unwrap();
+        }
+        assert_eq!(generate(&project, &out_dir), Status::Success);
+        assert!(out_dir.join("main.cpp").is_file());
+        for name in ["utils.cpp", "utils.hpp", "notes.txt"] {
+            assert_eq!(
+                std::fs::read_to_string(out_dir.join(name)).unwrap(),
+                "// mine",
+                "{name}"
+            );
+        }
+    }
 
     /// The test-only retired type `test.say`, replaced by `io.print`.
     fn say_to_print(block: &mut Block) -> Result<(), String> {

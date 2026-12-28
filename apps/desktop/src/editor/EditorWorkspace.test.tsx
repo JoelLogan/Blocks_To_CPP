@@ -2,10 +2,12 @@
  * The block editor component against the real Blockly: injection options, theme, resizing, the
  * editor handle, the plugins, the module switcher and clean-up.
  */
+import { B2cSymbolDeclField, MutatorButton } from '@blocks2cpp/blockly-ext';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import * as Blockly from 'blockly/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { THEME_ATTRIBUTE } from '../app/appearance';
 import { getCore, setCore } from '../app/core';
 import { type EditorContext, type EditorPlugin, getEditorHandle } from '../app/editor-types';
 import { EDITOR_PLUGINS } from '../app/editorPlugins';
@@ -20,37 +22,42 @@ import { registerEditorBlocks } from './services';
 import { B2cBlockDragger } from './sync/drag';
 import { present, setViewSize } from './sync/testing';
 import { CONTROLS_COMPONENT_ID } from './view/placement';
+import { toolboxPlugin } from './toolbox';
+import { B2cContinuousToolbox, CONTINUOUS_REFRESH_DELAY_MS } from './toolbox/continuous';
+import {
+  candidateName,
+  DEFAULT_NAME_KINDS,
+  defaultNameKind,
+  ROW_NAME_KINDS,
+} from './toolbox/names';
+import { B2C_BLOCK_KIND, type B2cBlockInfo, blockState } from './toolbox/presets';
+import { FLYOUT_TEST_TIMEOUT_MS } from './toolbox/testing';
 
-/** The colour-scheme media query the component reads. */
-const scheme = vi.hoisted(() => {
-  const listeners = new Set<() => void>();
-  const query = {
-    matches: false,
-    addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
-    removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
-  };
-  return {
-    listeners,
-    query,
-    set(dark: boolean) {
-      query.matches = dark;
-      for (const listener of listeners) {
-        listener();
-      }
-    },
-  };
-});
+// Each test here injects the editor with the continuous toolbox, whose flyout draws every catalog
+// block (toolbox/testing.ts): the slowest test took 2.6 s under coverage with two workers here and
+// 3.3 s in CI after W2's blocks. Package T's flyout reuse is to make this limit unneeded. The two
+// tests of the mounted editor's toolbox, which also build every toolbox block again or press ⊕,
+// took 5.0 s each under coverage with two workers here.
+vi.setConfig({ testTimeout: FLYOUT_TEST_TIMEOUT_MS });
 
 class FakeResizeObserver {
   static instances: FakeResizeObserver[] = [];
   readonly callback: () => void;
+  readonly targets: Element[] = [];
   disconnected = false;
   constructor(callback: () => void) {
     this.callback = callback;
     FakeResizeObserver.instances.push(this);
   }
-  observe(): void {
+  /** The observer of the canvas's container (the module strip has one of its own). */
+  static ofCanvas(): FakeResizeObserver | undefined {
+    return FakeResizeObserver.instances.find((instance) =>
+      instance.targets.some((target) => target.classList.contains('blockly-host')),
+    );
+  }
+  observe(target: Element): void {
     // The test calls the callback by hand.
+    this.targets.push(target);
   }
   unobserve(): void {
     // Not needed.
@@ -89,8 +96,7 @@ function twoModuleProject(): void {
 
 beforeEach(() => {
   resetAppStore();
-  scheme.set(false);
-  window.matchMedia = () => scheme.query as unknown as MediaQueryList;
+  document.documentElement.removeAttribute(THEME_ATTRIBUTE);
   FakeResizeObserver.instances = [];
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
   // A core that never starts: these tests are about the component, not the preview.
@@ -100,6 +106,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  document.documentElement.removeAttribute(THEME_ATTRIBUTE);
   EDITOR_PLUGINS.length = 0;
   setCore(null);
 });
@@ -129,19 +136,29 @@ describe('the block editor', () => {
     expect(mainWorkspaces()).toHaveLength(0);
   });
 
-  it('follows the system colour scheme', () => {
+  it('follows the theme in use (the Appearance setting, on the page)', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    scheme.set(true);
+    const root = document.documentElement;
+    root.setAttribute(THEME_ATTRIBUTE, 'dark');
     const { unmount } = render(<EditorWorkspace />);
     const [workspace] = mainWorkspaces();
-    expect(workspace?.getTheme().name).toBe('b2c-dark');
-    act(() => {
-      scheme.set(false);
+    if (workspace === undefined) {
+      throw new Error('no workspace');
+    }
+    expect(workspace.getTheme().name).toBe('b2c-dark');
+    const setTheme = vi.spyOn(workspace, 'setTheme');
+    await act(async () => {
+      root.setAttribute(THEME_ATTRIBUTE, 'light');
+      // The attribute is observed: its records arrive in a microtask.
+      await Promise.resolve();
     });
-    expect(workspace?.getTheme().name).toBe('b2c-light');
-    expect(scheme.listeners.size).toBe(1);
+    expect(workspace.getTheme().name).toBe('b2c-light');
+    expect(setTheme).toHaveBeenCalledTimes(1);
     unmount();
-    expect(scheme.listeners.size).toBe(0);
+    root.setAttribute(THEME_ATTRIBUTE, 'dark');
+    await Promise.resolve();
+    // Closed: no longer followed.
+    expect(setTheme).toHaveBeenCalledTimes(1);
   });
 
   it('resizes the workspace with its panel and stops observing when it closes', () => {
@@ -153,7 +170,8 @@ describe('the block editor', () => {
     }
     // Blockly.svgResize ends by resizing the workspace.
     const resize = vi.spyOn(workspace, 'resize');
-    const observer = FakeResizeObserver.instances[0];
+    const observer = FakeResizeObserver.ofCanvas();
+    expect(observer).toBeDefined();
     observer?.callback();
     expect(resize).toHaveBeenCalled();
     unmount();
@@ -208,7 +226,7 @@ describe('the block editor', () => {
     ]);
   });
 
-  it('shows a module switcher for projects with several modules', async () => {
+  it('shows the module strip for projects with several modules', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     twoModuleProject();
     const { unmount } = render(<EditorWorkspace />);
@@ -216,7 +234,7 @@ describe('the block editor', () => {
     expect(buttons.map((button) => button.textContent)).toEqual(['main.cpp', 'util.cpp']);
     expect(buttons[0]?.getAttribute('aria-pressed')).toBe('true');
     // Blockly's own canvas is checked by the accessibility pass (milestone M2, wave 5).
-    await expectNoAxeViolations(screen.getByRole('navigation', { name: 'Modules' }));
+    await expectNoAxeViolations(screen.getByRole('toolbar', { name: 'Modules' }));
 
     act(() => {
       fireEvent.click(present(buttons[1], 'the second module button'));
@@ -241,7 +259,7 @@ describe('the block editor', () => {
     // The window lays the editor out: the resize observer resizes the workspace.
     setViewSize(workspace, 1000, 700);
     act(() => {
-      FakeResizeObserver.instances[0]?.callback();
+      FakeResizeObserver.ofCanvas()?.callback();
     });
 
     // In the workspace's container, right after Blockly's injection `div`.
@@ -271,11 +289,17 @@ describe('the block editor', () => {
     expect(workspace.getComponentManager().getComponent(CONTROLS_COMPONENT_ID)).toBeUndefined();
   });
 
-  it('has no module switcher for a single module', () => {
+  it('shows the module strip for a single module too, so a second can be added (W3M-D7)', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     useAppStore.getState().actions.setProject(projectFixture());
-    const { unmount } = render(<EditorWorkspace />);
-    expect(screen.queryByTestId('module-switch')).toBeNull();
+    const { container, unmount } = render(<EditorWorkspace />);
+    expect(screen.getAllByTestId('module-switch').map((button) => button.textContent)).toEqual([
+      'main.cpp',
+    ]);
+    // The canvas starts below the strip.
+    expect(screen.getByTestId('module-strip').nextElementSibling).toBe(
+      container.querySelector('.blockly-host'),
+    );
     unmount();
   });
 });
@@ -360,5 +384,138 @@ describe('the initial toolbox and the inject options', () => {
     expect(getEditorHandle()).toBeNull();
     workspace.dispose();
     host.remove();
+  });
+});
+
+describe('the toolbox of the mounted editor', () => {
+  /** The flyout's toolbox items, in order, each with its block (the editor's one workspace). */
+  function shownItems(): { info: B2cBlockInfo; block: Blockly.BlockSvg }[] {
+    const [workspace] = mainWorkspaces();
+    const toolbox = workspace?.getToolbox();
+    if (workspace === undefined || !(toolbox instanceof B2cContinuousToolbox)) {
+      throw new Error('no editor with the continuous toolbox');
+    }
+    const items = toolbox
+      .flyoutContents()
+      .filter((item): item is B2cBlockInfo => (item as { kind?: unknown }).kind === B2C_BLOCK_KIND);
+    const blocks = (workspace.getFlyout()?.getContents() ?? []).flatMap((item) => {
+      const element = item.getElement();
+      return element instanceof Blockly.BlockSvg ? [element] : [];
+    });
+    expect(blocks).toHaveLength(items.length);
+    return items.map((info, index) => {
+      const block = blocks[index];
+      if (block === undefined) {
+        throw new Error('a toolbox item without its block');
+      }
+      return { info, block };
+    });
+  }
+
+  /**
+   * A block's state without block IDs (its shadows keep theirs) and with its symbol IDs left out
+   * (every build declares new ones).
+   */
+  function looks(block: Blockly.Block): string {
+    return JSON.stringify(
+      Blockly.serialization.blocks.save(block, { addCoordinates: false, saveIds: false }),
+      (key, value: unknown) => (key === 'id' ? undefined : value),
+    ).replace(/"sym":"sym_\w+"/g, '"sym":"(new)"');
+  }
+
+  /** The catalog field a declaration field is (`NAME` for *try*'s repeated `NAME0`). */
+  function baseField(type: string, field: string): string {
+    const base = field.replace(/\d+$/, '');
+    return defaultNameKind(type, field) === undefined && base !== field ? base : field;
+  }
+
+  /** Mounts the editor with its toolbox, and waits for the toolbox's first refresh. */
+  async function mount(): Promise<() => void> {
+    EDITOR_PLUGINS.push(toolboxPlugin);
+    const { unmount } = render(<EditorWorkspace />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, CONTINUOUS_REFRESH_DELAY_MS + 50));
+    });
+    return () => {
+      unmount();
+      EDITOR_PLUGINS.length = 0;
+    };
+  }
+
+  // The flyout builds its blocks while Blockly.inject runs, before the editor's services are
+  // installed, and keeps them from one showing to the next: built without the mutators' hooks,
+  // *try*'s catch row kept the name `name` instead of `e`. (The hooks are installed again after an
+  // editor closed: ./services/services.test.ts.)
+  it('shows every declaration with the first default name of its kind', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const unmount = await mount();
+    const names: Record<string, string> = {};
+    const expected: Record<string, string> = {};
+    for (const { info, block } of shownItems()) {
+      // A kept block is the block its item builds now, with the editor's hooks.
+      const head = new Blockly.Workspace();
+      try {
+        const built = Blockly.serialization.blocks.append(blockState(info), head);
+        expect(looks(block), info.type).toBe(looks(built));
+      } finally {
+        head.dispose();
+      }
+      for (const field of block.inputList.flatMap((input) => input.fieldRow)) {
+        if (!(field instanceof B2cSymbolDeclField) || field.name === undefined) {
+          continue;
+        }
+        const base = baseField(info.type, field.name);
+        const kind = defaultNameKind(info.type, base);
+        const key = `${info.type}.${base}`;
+        names[key] = field.getDecl()?.name ?? '(none)';
+        expected[key] = kind === undefined ? '(no default name)' : candidateName(kind, 0);
+      }
+    }
+    expect(names).toEqual(expected);
+    // Every default name of names.ts is shown in the toolbox, the catch name among them.
+    const listed = Object.entries(DEFAULT_NAME_KINDS).flatMap(([type, fields]) =>
+      Object.keys(fields).map((field) => `${type}.${field}`),
+    );
+    expect(Object.keys(names).sort()).toEqual(listed.sort());
+    expect(names['error.try.NAME']).toBe('e');
+    unmount();
+  });
+
+  it('names the first new parameter, struct field and enum value of a toolbox block', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const unmount = await mount();
+    const firstRows: Record<string, string> = {};
+    for (const { block } of shownItems()) {
+      const extra = (block.saveExtraState?.() ?? null) as Record<string, unknown> | null;
+      const kind = ['params', 'fields', 'values'].find((key) => Array.isArray(extra?.[key]));
+      if (kind === undefined || kind in firstRows) {
+        continue;
+      }
+      // The block as it lands on a canvas, with its ⊕ pressed once.
+      const head = new Blockly.Workspace();
+      try {
+        const copy = Blockly.serialization.blocks.append(
+          Blockly.serialization.blocks.save(block, { addCoordinates: false, saveIds: false }) ?? {
+            type: block.type,
+          },
+          head,
+        );
+        const add = copy
+          .getInput('B2C_BUTTONS')
+          ?.fieldRow.find((field): field is MutatorButton => field instanceof MutatorButton);
+        add?.showEditor();
+        const rows = (copy.saveExtraState?.() as Record<string, { name: string }[]> | null)?.[kind];
+        firstRows[kind] = rows?.[0]?.name ?? '(no row)';
+      } finally {
+        head.dispose();
+      }
+    }
+    expect(firstRows).toEqual({
+      // The rows mutator's own base for a parameter (w2.md §2.13); names.ts has none.
+      params: 'param',
+      fields: candidateName(ROW_NAME_KINDS['fields'] ?? 'variable', 0),
+      values: candidateName(ROW_NAME_KINDS['values'] ?? 'variable', 0),
+    });
+    unmount();
   });
 });

@@ -7,7 +7,9 @@
 use std::cell::{Cell, RefCell};
 
 use b2c_ir::diag::Part;
+use b2c_ir::headers::ItemHeaders;
 use b2c_ir::ids::{BlockId, ModuleId, SymbolId};
+use b2c_ir::layout::Layout;
 use b2c_ir::sast::{
     AskMode, BinaryOp, Block, CppStandard, Expr, ExprKind, FunctionDef, IfBranch, Item, ItemKind, MainDef,
     Module, Origin, OutputStream, Param, PassMode, PrintSeparator, Program, RangeDirection, Stmt, StmtKind,
@@ -81,6 +83,62 @@ impl Builder {
         self.symbol(name, SymbolKind::LoopVariable, Type::Int)
     }
 
+    /// A name a loop over items declares for its body (*for each*'s item, a
+    /// map's key and value): read-only, of any type.
+    pub(crate) fn loop_item(&self, name: &str, ty: Type) -> SymbolId {
+        self.symbol(name, SymbolKind::LoopVariable, ty)
+    }
+
+    /// A struct with its fields (from milestone M3; no SAST item defines it
+    /// before the definition blocks, so only its symbols exist).
+    pub(crate) fn structure(
+        &self,
+        name: &str,
+        fields: &[(&str, Type)],
+        comparable: bool,
+        printable: bool,
+    ) -> Type {
+        let id = self.symbol(
+            name,
+            SymbolKind::Struct {
+                fields: Vec::new(),
+                comparable,
+                printable,
+            },
+            Type::Error,
+        );
+        let ids = fields
+            .iter()
+            .map(|(field, ty)| self.symbol(field, SymbolKind::Field { owner: id.clone() }, ty.clone()))
+            .collect();
+        let mut symbols = self.symbols.borrow_mut();
+        if let Some(symbol) = symbols.symbols.get_mut(&id) {
+            symbol.kind = SymbolKind::Struct {
+                fields: ids,
+                comparable,
+                printable,
+            };
+            symbol.ty = Type::Named(id.clone());
+        }
+        Type::Named(id)
+    }
+
+    /// An enum with its enumerators (from milestone M3; only its symbols).
+    pub(crate) fn enumeration(&self, name: &str, values: &[&str]) -> Type {
+        let id = self.symbol(name, SymbolKind::Enum { values: Vec::new() }, Type::Error);
+        let ty = Type::Named(id.clone());
+        let ids = values
+            .iter()
+            .map(|value| self.symbol(value, SymbolKind::Enumerator { owner: id.clone() }, ty.clone()))
+            .collect();
+        let mut symbols = self.symbols.borrow_mut();
+        if let Some(symbol) = symbols.symbols.get_mut(&id) {
+            symbol.kind = SymbolKind::Enum { values: ids };
+            symbol.ty = ty.clone();
+        }
+        ty
+    }
+
     /// A function with its parameters.
     pub(crate) fn function(&self, name: &str, ret: Type, params: &[(&str, Type, PassMode)]) -> Function {
         let param_ids: Vec<_> = params
@@ -91,6 +149,7 @@ impl Builder {
             name,
             SymbolKind::Function {
                 params: param_ids.clone(),
+                optional: 0,
             },
             ret.clone(),
         );
@@ -152,7 +211,7 @@ impl Builder {
         let ty = match op {
             UnaryOp::Not => Type::Bool,
             UnaryOp::Neg | UnaryOp::Plus if operand.ty == Type::Double => Type::Double,
-            UnaryOp::Neg | UnaryOp::Plus => Type::Int,
+            UnaryOp::Neg | UnaryOp::Plus | UnaryOp::BitNot => Type::Int,
         };
         self.expr(
             ExprKind::Unary {
@@ -173,6 +232,9 @@ impl Builder {
                 } else {
                     Type::Int
                 }
+            }
+            BinaryOp::BitAnd | BinaryOp::BitXor | BinaryOp::BitOr | BinaryOp::Shl | BinaryOp::Shr => {
+                Type::Int
             }
             _ => Type::Bool,
         };
@@ -249,6 +311,8 @@ impl Builder {
             init,
             is_const: false,
             written_auto: false,
+            is_constexpr: false,
+            is_static: false,
         }))
     }
 
@@ -264,6 +328,8 @@ impl Builder {
             init,
             is_const,
             written_auto: auto,
+            is_constexpr: false,
+            is_static: false,
         }))
     }
 
@@ -359,9 +425,15 @@ impl Builder {
     pub(crate) fn main(&self, body: Vec<Stmt>) -> Item {
         let origin = self.origin();
         Item {
-            kind: ItemKind::Main(MainDef { body: block(body) }),
+            kind: ItemKind::Main(MainDef {
+                body: block(body),
+                args: None,
+            }),
             origin,
             comment: None,
+            headers: ItemHeaders::default(),
+            shared: false,
+            namespace: None,
         }
     }
 
@@ -381,6 +453,7 @@ impl Builder {
                     symbol: symbol.clone(),
                     mode: *mode,
                     origin: param_origin,
+                    default: None,
                 }
             })
             .collect();
@@ -394,6 +467,9 @@ impl Builder {
             kind: ItemKind::Function(def),
             origin,
             comment: None,
+            headers: ItemHeaders::default(),
+            shared: false,
+            namespace: None,
         }
     }
 
@@ -403,10 +479,14 @@ impl Builder {
             name: String::from("main"),
             items,
         };
+        let modules = vec![module];
+        let symbols = self.symbols.into_inner();
         Program {
             standard: CppStandard::Cpp20,
-            modules: vec![module],
-            symbols: self.symbols.into_inner(),
+            layout: Layout::flat(&modules, &symbols),
+            spellings: b2c_ir::spelling::Spellings::default(),
+            modules,
+            symbols,
         }
     }
 }

@@ -52,10 +52,70 @@ export interface E2eConsoleScreen {
  * The latest duration, in milliseconds, of each User Timing span the app measures
  * (src/lib/timing.ts), by span name: `b2c:preview` and its phases `b2c:preview:read`,
  * `b2c:preview:update`, `b2c:preview:commit` and `b2c:preview:publish`;
- * `b2c:toolbox-refresh` (a rebuild of the toolbox's flyout); `b2c:select`; `b2c:code-panel`. A
+ * `b2c:toolbox-refresh` (a rebuild of the toolbox's flyout); `b2c:select`; `b2c:code-panel`;
+ * `b2c:keyboard-targets` (listing a keyboard move's places). A
  * span that has not run since the window started is `null`.
  */
 export type E2eTimings = Readonly<Record<string, number | null>>;
+
+/** What the preview worker's probe found (packages/b2c-core-wasm/src/worker/protocol.ts). */
+export interface E2eWorkerProbe {
+  readonly eval: 'blocked' | 'allowed';
+  readonly request: 'blocked' | 'allowed' | 'failed';
+  readonly directives: string[];
+}
+
+/**
+ * The size of each WebAssembly instance of the compiler core (ADR-0016): its linear memory in
+ * bytes, which starts at the module's initial size and grows with the largest document the
+ * instance handled, never shrinking.
+ */
+export interface E2eCoreMemory {
+  /** The main thread's instance, or `null` while none has started. */
+  readonly main: number | null;
+  /** The instance in the editor's preview worker, or `null` when the editor has no worker. */
+  readonly worker: number | null;
+}
+
+/**
+ * The result of {@link E2eHookContract.startWorkerCheck} (src/e2e/workerCheck.ts): a preview worker
+ * started beside the editor's preview, the open project previewed in it and on the main thread.
+ * Times are in milliseconds on the page's clock.
+ */
+export type E2eWorkerCheck =
+  | {
+      readonly ok: true;
+      readonly error: null;
+      /** The page's origin (`tauri://localhost`, `http://tauri.localhost`). */
+      readonly origin: string;
+      /** From creating the worker until it answered `started`. */
+      readonly startupMs: number;
+      /** The first update's round trip (the worker's instance runs it cold). */
+      readonly firstUpdateMs: number;
+      /** Whether the worker's first answer equals the main thread's `update()` of the document. */
+      readonly sameAsMain: boolean;
+      readonly contentHash: string | null;
+      /** Each round's update through `postMessage`, from posting to the answer, parsed. */
+      readonly roundTripMs: number[];
+      /** Each round's `update()` alone, timed in the worker. */
+      readonly workerUpdateMs: number[];
+      /** Each round's `update()` called on the main thread, with its parse. */
+      readonly mainUpdateMs: number[];
+      /** The UTF-16 length of the update request's document and of the reply's answer. */
+      readonly requestChars: number;
+      readonly replyChars: number;
+      /** One `structuredClone` of the update request and of its reply (the mean of 20). */
+      readonly requestCloneMs: number;
+      readonly replyCloneMs: number;
+      readonly probe: E2eWorkerProbe;
+      /** The probe's request made from the page, whose policy allows it: the control. */
+      readonly pageRequest: E2eWorkerProbe['request'];
+      /** Violations the page saw for a worker made from a plain string URL. */
+      readonly unwrappedViolations: number;
+      /** Violations the page saw for the worker made through the `b2c-core-worker` policy. */
+      readonly policyViolations: number;
+    }
+  | { readonly ok: false; readonly error: string };
 
 /**
  * `window.__B2C_E2E__`: what the end-to-end tests can call through WebDriver's `executeScript`.
@@ -138,4 +198,40 @@ export interface E2eHookContract {
    * whether the trial's header reached the page. Parsing into a detached document runs nothing.
    */
   probeTrustedTypes(): void;
+  /**
+   * Starts the preview worker's check with `rounds` round trips (1 to 50) on the open project:
+   * a worker of its own, beside the editor's preview. Poll {@link workerCheck} for its result.
+   */
+  startWorkerCheck(rounds: number): void;
+  /** The result of the latest {@link startWorkerCheck}, or `null` while it runs or before one. */
+  workerCheck(): E2eWorkerCheck | null;
+  /**
+   * Where the editor's next preview runs: `worker` or `main` (the main thread until the worker
+   * has started, and after it has failed), and `null` when no editor is open.
+   */
+  previewThread(): 'worker' | 'main' | null;
+  /**
+   * Terminates the editor's preview worker as if it had raised an error, so that its client
+   * starts a new one. Throws when the editor has no worker.
+   */
+  stopPreviewWorker(): void;
+  /**
+   * Holds the preview's answers (`true`) or lets them go (`false`), for the clipboard benchmarks'
+   * case without a matching applied preview (docs/plans/m3-contracts/worker.md §9): while held, a
+   * preview still reads the canvas and runs its update, but its answer is not applied, so the
+   * store keeps the preview applied before; letting go applies the newest waiting answer. Throws
+   * when no editor is open.
+   */
+  holdPreviewAnswers(held: boolean): void;
+  /**
+   * The probe of the editor's own preview worker: whether `eval` and a request to the IPC
+   * endpoint ran there. Waits for the worker to be ready (after the update it runs); rejects when
+   * the editor has no worker, or it failed or was replaced meanwhile.
+   */
+  probePreviewWorker(): Promise<E2eWorkerProbe>;
+  /**
+   * The size of the main thread's instance and of the editor's worker's (asked after the update
+   * the worker runs). Rejects when the worker failed or was replaced while it was asked.
+   */
+  coreMemory(): Promise<E2eCoreMemory>;
 }

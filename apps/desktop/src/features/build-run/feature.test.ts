@@ -81,10 +81,14 @@ const STARTED = {
   containment: 'cgroup',
   mode: 'pty',
   ideHelpers: true,
+  inputFile: false,
+  externalTerminal: false,
 } as const;
 
 /** Runs `id` and lets everything it starts settle. */
-async function run(id: 'run.start' | 'run.again' | 'build.start' | 'run.stop'): Promise<void> {
+async function run(
+  id: 'run.start' | 'run.again' | 'build.start' | 'run.stop' | 'run.endInput' | 'run.inConsole',
+): Promise<void> {
   void ctx.commands.runCommand(id);
   await settle();
 }
@@ -326,6 +330,23 @@ describe('Build', () => {
     expect(state().build.output.at(-1)?.text).toBe(
       'Up to date: nothing changed since the last build.',
     );
+  });
+
+  it('remembers the configuration its diagnostics were built in', async () => {
+    state().actions.setBuild({ config: 'debug' });
+    await run('build.start');
+    const error = diagnosticFixture({ code: 'C:error', severity: 'error', source: 'compiler' });
+    backend.builds[0]?.send({ kind: 'diagnostics', items: [error] });
+    expect(state().build.diagnosticsConfig).toBe('debug');
+    await finishBuild(0, 'failed', null);
+    // Choosing Release does not change what the diagnostics were built in.
+    state().actions.setBuild({ config: 'release' });
+    expect(state().build.diagnosticsConfig).toBe('debug');
+    // A cancelled Release build puts the Debug build's diagnostics back, with their configuration.
+    await run('build.start');
+    await finishBuild(1, 'cancelled', null);
+    expect(state().build.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['C:error']);
+    expect(state().build.diagnosticsConfig).toBe('debug');
   });
 
   it('puts back the diagnostics of the last finished build, not those of a replaced one', async () => {
@@ -776,6 +797,189 @@ describe('Run', () => {
   });
 });
 
+describe('No terminal window (w3-export-run.md §3.3)', () => {
+  /** Run with the separate window set, answered with `noExternalTerminal`. */
+  async function runWithoutTerminal(): Promise<void> {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    state().actions.setSettings({
+      value: settingsFixture({ run: { onErrors: 'disableRun', externalTerminal: true } }),
+    });
+    backend.ipc.runStart.mockRejectedValueOnce(
+      new IpcCallError('run_start', { code: 'noExternalTerminal' }),
+    );
+    await run('run.start');
+    await finishBuild(0);
+  }
+
+  it('offers in the console to run the program there, with no alert', async () => {
+    await runWithoutTerminal();
+    expect(dialogs.alert).not.toHaveBeenCalled();
+    expect(state().run).toMatchObject({ status: 'idle', consoleOffer: true });
+    expect(state().ui).toMatchObject({ bottomTab: 'console', bottomCollapsed: false });
+    expect(backend.ipc.settingsUpdate).not.toHaveBeenCalled();
+  });
+
+  it('runs the program in the console once the offer is taken, which sets programs to run there', async () => {
+    await runWithoutTerminal();
+    const inConsole = settingsFixture();
+    backend.ipc.settingsUpdate.mockResolvedValueOnce({ settings: inConsole });
+    await run('run.inConsole');
+    expect(backend.ipc.settingsUpdate).toHaveBeenCalledWith({ run: { externalTerminal: false } });
+    expect(state().settings.value?.run.externalTerminal).toBe(false);
+    expect(state().run.consoleOffer).toBe(false);
+    // The settings changed before the program was started again, with the same build.
+    expect(backend.ipc.runStart).toHaveBeenCalledTimes(2);
+    expect(backend.ipc.settingsUpdate.mock.invocationCallOrder[0]).toBeLessThan(
+      backend.ipc.runStart.mock.invocationCallOrder[1] ?? 0,
+    );
+    expect(backend.builds).toHaveLength(1);
+    backend.runs[0]?.send(STARTED);
+    await settle();
+    expect(state().run).toMatchObject({ status: 'running', externalTerminal: false });
+
+    // Taken once: the command does nothing without an offer.
+    await run('run.inConsole');
+    expect(backend.ipc.settingsUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops the offer when the program is run again another way', async () => {
+    await runWithoutTerminal();
+    await run('run.again');
+    expect(state().run.consoleOffer).toBe(false);
+    expect(backend.ipc.settingsUpdate).not.toHaveBeenCalled();
+  });
+
+  it('says so when the setting cannot be changed, and runs nothing', async () => {
+    await runWithoutTerminal();
+    backend.ipc.settingsUpdate.mockRejectedValueOnce(
+      new IpcCallError('settings_update', { code: 'io', kind: 'other' }),
+    );
+    await run('run.inConsole');
+    expect(dialogs.alert).toHaveBeenCalledWith({
+      title: 'The program could not start',
+      message:
+        'Where programs run could not be changed, so the program was not run. The details are in the log file.',
+    });
+    expect(backend.ipc.runStart).toHaveBeenCalledTimes(1);
+    expect(state().run.consoleOffer).toBe(true);
+  });
+});
+
+describe('An input file', () => {
+  it('names the file a program reads in the header, asking for its name only then', async () => {
+    backend.ipc.runInputFile.mockResolvedValue({ fileName: 'answers.txt', cancelled: false });
+    await run('run.start');
+    await finishBuild(0);
+    backend.runs[0]?.send(STARTED);
+    await settle();
+    expect(backend.ipc.runInputFile).not.toHaveBeenCalled();
+    expect(state().run.inputFileName).toBeNull();
+    backend.runs[0]?.send(exitEvent(0));
+    await settle();
+
+    await run('run.again');
+    backend.runs[1]?.send({ ...STARTED, mode: 'pipes', inputFile: true });
+    await settle();
+    expect(backend.ipc.runInputFile).toHaveBeenCalledWith({
+      handle: projectFixture().handle,
+      action: 'get',
+    });
+    expect(state().run).toMatchObject({ inputFile: true, inputFileName: 'answers.txt' });
+    backend.runs[1]?.send(exitEvent(0));
+    await settle();
+    // The finished run keeps its name; the next run without a file has none.
+    expect(state().run.inputFileName).toBe('answers.txt');
+    await run('run.again');
+    backend.runs[2]?.send(STARTED);
+    await settle();
+    expect(state().run.inputFileName).toBeNull();
+  });
+
+  it('keeps the general notice when the name cannot be had', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await run('run.start');
+    await finishBuild(0);
+    backend.runs[0]?.send({ ...STARTED, mode: 'pipes', inputFile: true });
+    await settle();
+    expect(backend.ipc.runInputFile).toHaveBeenCalledTimes(1);
+    expect(state().run).toMatchObject({ inputFile: true, inputFileName: null });
+  });
+});
+
+describe('End input', () => {
+  it('sends nothing typed to a program that reads a file or runs in its own window', async () => {
+    const runs = [
+      { ...STARTED, mode: 'pipes', inputFile: true },
+      { ...STARTED, externalTerminal: true },
+    ] as const;
+    for (const [index, started] of runs.entries()) {
+      if (index === 0) {
+        await run('run.start');
+        await finishBuild(0);
+      } else {
+        await run('run.again');
+      }
+      backend.runs.at(-1)?.send(started);
+      await settle();
+      expect(state().run.inputOpen).toBe(false);
+      terminal.type('typed\r');
+      await settle();
+      expect(backend.ipc.runInput).not.toHaveBeenCalled();
+      backend.runs.at(-1)?.send(exitEvent(0));
+      await settle();
+    }
+  });
+
+  it('ends the input after what was typed, and drops what is typed after it', async () => {
+    await run('run.start');
+    await finishBuild(0);
+    const program = backend.runs[0];
+    program?.send(STARTED);
+    await settle();
+    expect(state().run.inputOpen).toBe(true);
+
+    terminal.type('a\r');
+    await run('run.endInput');
+    expect(state().run.inputOpen).toBe(false);
+    expect(backend.ipc.runCloseInput).toHaveBeenCalledWith({ runId: program?.runId });
+    const order = [
+      ...backend.ipc.runInput.mock.invocationCallOrder,
+      ...backend.ipc.runCloseInput.mock.invocationCallOrder,
+    ];
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    terminal.type('b\r');
+    await run('run.endInput');
+    expect(backend.inputs()).toEqual(['a\r']);
+    expect(backend.ipc.runCloseInput).toHaveBeenCalledTimes(1);
+
+    program?.send(exitEvent(0));
+    await settle();
+    expect(state().run.inputOpen).toBe(false);
+  });
+
+  it('turns Ctrl+D into End input with pipes only', async () => {
+    await run('run.start');
+    await finishBuild(0);
+    backend.runs[0]?.send(STARTED);
+    await settle();
+    terminal.type('\u0004');
+    await settle();
+    expect(backend.inputs()).toEqual(['\u0004']);
+    expect(backend.ipc.runCloseInput).not.toHaveBeenCalled();
+
+    await run('run.again');
+    backend.runs[0]?.send(exitEvent(0));
+    await settle();
+    const piped = backend.runs[1];
+    piped?.send({ ...STARTED, mode: 'pipes' });
+    await settle();
+    terminal.type('\u0004');
+    await settle();
+    expect(backend.ipc.runCloseInput).toHaveBeenCalledWith({ runId: piped?.runId });
+    expect(state().run.inputOpen).toBe(false);
+  });
+});
+
 describe('Stop', () => {
   it('cancels the running build', async () => {
     await run('run.start');
@@ -976,7 +1180,9 @@ describe('the run gate', () => {
   it.each(['disableRun', 'showProblems'] as const)(
     'shows the first error instead of running with errors (%s)',
     async (onErrors) => {
-      state().actions.setSettings({ value: settingsFixture({ run: { onErrors } }) });
+      state().actions.setSettings({
+        value: settingsFixture({ run: { onErrors, externalTerminal: false } }),
+      });
       state().actions.setAnalysis({ preview: previewFixture([diagnosticFixture()]) });
       state().actions.setUi({ bottomTab: 'console', bottomCollapsed: true });
       const selectBlock = vi.fn();

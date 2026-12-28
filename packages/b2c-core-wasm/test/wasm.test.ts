@@ -11,11 +11,14 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import type { CoreWasm, Diagnostic } from '../src/index';
 import {
+  COMPACT_RANGE_STRIDE,
+  coreMemoryBytes,
   CoreError,
-  CURRENT_FORMAT_VERSION,
+  expandSourceMap,
   initCore,
   initCoreFromBytes,
   MAX_DOCUMENT_BYTES,
+  MAX_FORMAT_VERSION,
   resetCore,
 } from '../src/index';
 
@@ -38,6 +41,53 @@ const exampleNames = readdirSync(examplesDir)
 
 const exampleText = (name: string) => readFileSync(`${examplesDir}/${name}.b2c`, 'utf8');
 const codes = (diagnostics: Diagnostic[]) => diagnostics.map((d) => d.code);
+
+/** M2's types, as terms (types.md §3.1), with `std::string` spelled out. */
+const M2_TYPES: readonly unknown[] = [
+  'void',
+  'bool',
+  'char',
+  'int',
+  'double',
+  'std::string',
+  'error',
+];
+
+/** The errors W2's input_validation catches in its catch parts (types.md §1.1). */
+const ERROR_TYPES: readonly unknown[] = [
+  'std::exception',
+  'std::invalid_argument',
+  'std::out_of_range',
+  'std::runtime_error',
+];
+
+/**
+ * Whether a type term is one the examples use: M2's types, the errors of W2's input_validation,
+ * a struct of the project (`{"ref": id}`, W2's student_records), lists of them (W2's matrix_sum)
+ * and maps from one to another (W2's dice_statistics).
+ */
+function isExampleType(type: unknown): boolean {
+  if (M2_TYPES.includes(type) || ERROR_TYPES.includes(type)) {
+    return true;
+  }
+  if (typeof type !== 'object' || type === null) {
+    return false;
+  }
+  const entries = Object.entries(type);
+  if (entries.length !== 1) {
+    return false;
+  }
+  const [name, args] = entries[0] ?? [];
+  if (name === 'ref') {
+    return typeof args === 'string' && args.length > 0;
+  }
+  if (name === 'std::vector') {
+    return isExampleType(args);
+  }
+  return (
+    name === 'std::map' && Array.isArray(args) && args.length === 2 && args.every(isExampleType)
+  );
+}
 /** The SHA-256 of a text's UTF-8 bytes, as 64 lower-case hex digits. */
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 
@@ -89,9 +139,9 @@ describe.skipIf(!built && !required)('the built compiler core', () => {
     const version = core.version();
     expect(version).toEqual({
       app: expect.stringMatching(/^\d+\.\d+\.\d+/) as unknown,
-      catalog: '1.2.0',
-      formatVersion: CURRENT_FORMAT_VERSION,
-      sourceMapVersion: 1,
+      catalog: '1.3.0',
+      formatVersion: MAX_FORMAT_VERSION,
+      sourceMapVersion: 2,
     });
   });
 
@@ -126,10 +176,17 @@ describe.skipIf(!built && !required)('the built compiler core', () => {
     const main = preview.files.find((file) => file.path === 'main.cpp');
     expect(main?.kind).toBe('source');
     expect(main?.contents === golden).toBe(true);
-    expect(preview.sourceMap?.version).toBe(1);
-    expect(preview.sourceMap?.files.map((file) => file.path)).toEqual(
-      preview.files.map((file) => file.path),
-    );
+    // The compact form (M3-5): every range of every file, seven numbers each, its indexes in range.
+    const map = preview.sourceMap;
+    expect(map?.version).toBe(2);
+    expect(map?.files.map((file) => file.path)).toEqual(preview.files.map((file) => file.path));
+    if (map !== null) {
+      const expanded = expandSourceMap(map);
+      expect(expanded.files.map((file) => file.ranges.length)).toEqual(
+        map.files.map((file) => file.ranges.length / COMPACT_RANGE_STRIDE),
+      );
+      expect(expanded.files.flatMap((file) => file.ranges).length).toBeGreaterThan(0);
+    }
     const saved = core.canonical(exampleText(name));
     expect(saved.ok && preview.contentHash === saved.hash).toBe(true);
     // One load gives both hashes: the text hash is canonical()'s, the SHA-256 of the file text.
@@ -137,15 +194,29 @@ describe.skipIf(!built && !required)('the built compiler core', () => {
     expect(preview.textHash).toBe(sha256(exampleText(name)));
     // Scope data of the program (the exact values are checked natively and in
     // scope-clipboard.test.ts): static types, and symbols sorted by name.
-    const types = ['void', 'bool', 'char', 'int', 'double', 'string', 'error'];
+    // Types are terms (types.md §3.1): the examples use M2's types, the errors W2's
+    // input_validation catches, student_records' struct, lists of them and maps.
     for (const type of Object.values(preview.blockTypes)) {
-      expect(types).toContain(type);
+      expect(isExampleType(type), JSON.stringify(type)).toBe(true);
     }
     const symbolNames = preview.symbols.map((symbol) => symbol.name);
     expect(symbolNames).toEqual([...symbolNames].sort());
     for (const symbol of preview.symbols) {
-      expect(types).toContain(symbol.type);
+      expect(isExampleType(symbol.type), JSON.stringify(symbol.type)).toBe(true);
     }
+    // The type of each expression slot, by block and input (slots.md §4.1).
+    for (const inputs of Object.values(preview.slotTypes)) {
+      for (const type of Object.values(inputs)) {
+        expect(isExampleType(type), JSON.stringify(type)).toBe(true);
+      }
+    }
+  });
+
+  it('types the expression slots of the guessing game', () => {
+    const preview = core.update(exampleText('guessing_game'), { indentWidth: 4 });
+    expect(preview.slotTypes['b009']).toEqual({ COND0: 'bool', COND1: 'bool' });
+    expect(preview.slotTypes['b003']).toEqual({ VALUE: 'int' });
+    expect(core.update('{', { indentWidth: 4 }).slotTypes).toEqual({});
   });
 
   it('indents with two spaces when asked', () => {
@@ -323,7 +394,7 @@ describe.skipIf(!built && !required)('the built compiler core', () => {
       CoreError,
     );
     // The instance keeps working.
-    expect(core.version().catalog).toBe('1.2.0');
+    expect(core.version().catalog).toBe('1.3.0');
   });
 
   it('returns failures, never throws, for garbage', () => {
@@ -337,6 +408,17 @@ describe.skipIf(!built && !required)('the built compiler core', () => {
       expect(preview.files).toEqual([]);
       expect(preview.sourceMap).toBeNull();
     }
+  });
+
+  it('reports the size of its linear memory, in whole pages, which never shrinks', async () => {
+    const fresh = await initCoreFromBytes(new Uint8Array(readFileSync(builtModule)));
+    const before = coreMemoryBytes(fresh);
+    expect(before).not.toBeNull();
+    expect((before ?? 0) % 65_536).toBe(0);
+    expect(before).toBeGreaterThan(0);
+    fresh.update(exampleText('guessing_game'), { indentWidth: 4 });
+    expect(coreMemoryBytes(fresh)).toBeGreaterThanOrEqual(before ?? 0);
+    expect(coreMemoryBytes(core)).toBeGreaterThan(0);
   });
 
   it('starts identical independent instances from the module bytes', async () => {

@@ -7,27 +7,101 @@ category = "variables"
 shape = "statement"
 label = { friendly = "create %TYPE variable %NAME = %VALUE constant %CONST", cpp = "%TYPE %NAME = %VALUE;" }
 lowering = "builtin"
-help = "Creates a variable. It can be used by the blocks after it in the same place."
+help = "Creates a variable. It can be used by the blocks after it in the same place. Its ⚙ makes it constexpr (a whole number, decimal number, character or true/false value fixed when the program is built) or static (created once, keeping its value between calls)."
+# The type field binds T (catalog 1.3.0): it offers its types and takes any
+# type a variable can hold; the name is declared with T, and the value
+# converts to it. `auto` binds nothing. The lists after M2's types stand in
+# for the type picker until it arrives (docs/plans/m3-contracts/w2.md §1.2).
+where = { T = "value" }
 
 [[block.field]]
 name = "TYPE"
 kind = "type"
-types = ["int", "double", "bool", "char", "std::string", "auto"]
+types = ["int", "double", "bool", "char", "std::string", "auto", "std::vector<int>", "std::vector<double>", "std::vector<std::string>"]
 default = "int"
+type = "T"
 
 [[block.field]]
 name = "NAME"
 kind = "symbol_decl"
+type = "T"
 
 [[block.field]]
 name = "CONST"
 kind = "checkbox"
 default = false
 
+# The ⚙ popover (w4-editor-tools.md §7, 03 §3.7.2): `constexpr` and `static`,
+# behind one ⚙ after the block's parts. A compatible change (catalog 1.3.0):
+# a block without the fields is neither.
+[[block.field]]
+name = "CONSTEXPR"
+kind = "checkbox"
+default = false
+omit_default = true
+popover = "constexpr: its value is fixed when the program is built"
+mark = "constexpr"
+
+[[block.field]]
+name = "STATIC"
+kind = "checkbox"
+default = false
+omit_default = true
+advanced = true
+popover = "static: keeps its value from one call of the function to the next"
+mark = "static"
+
 [[block.input]]
 name = "VALUE"
 check = "any"
 optional = true
+type = "T"
+
+[[block]]
+id = "var.global"
+version = 1
+category = "variables"
+shape = "definition"
+namespace_member = true
+label = { friendly = "global %KIND %TYPE %NAME = %VALUE share with other modules %SHARED", cpp = "%TYPE %NAME = %VALUE;" }
+lowering = "builtin"
+help = "Creates a variable, or a constant, that every function of the module can use, wherever the block is. A constant needs a value and never changes."
+# Like *create*, the type field binds T and the name is declared with it,
+# and `auto` binds nothing: the global takes its value's type
+# (docs/plans/m3-contracts/w2.md §1.9, §2.7). A compatible change (catalog
+# 1.3.0): the menu offers one more type.
+where = { T = "value" }
+
+[[block.field]]
+name = "KIND"
+kind = "dropdown"
+options = [["variable", "variable"], ["constant", "constant"]]
+default = "variable"
+
+[[block.field]]
+name = "TYPE"
+kind = "type"
+types = ["int", "double", "bool", "char", "std::string", "auto", "std::vector<int>", "std::vector<double>", "std::vector<std::string>"]
+default = "int"
+type = "T"
+
+[[block.field]]
+name = "NAME"
+kind = "symbol_decl"
+type = "T"
+
+[[block.input]]
+name = "VALUE"
+check = "any"
+optional = true
+type = "T"
+
+# Shown once projects have several modules (milestone M3's third wave).
+[[block.field]]
+name = "SHARED"
+kind = "checkbox"
+default = false
+omit_default = true
 
 [[block]]
 id = "var.set"
@@ -37,14 +111,20 @@ shape = "statement"
 label = { friendly = "set %VAR to %VALUE", cpp = "%VAR = %VALUE;" }
 lowering = "builtin"
 help = "Gives a variable a new value."
+# The variable binds T (catalog 1.3.0); the value is assigned to it, so a
+# character also fits a text variable, and it never binds T itself.
+where = { T = "value" }
 
 [[block.field]]
 name = "VAR"
 kind = "symbol_ref"
+type = "T"
 
 [[block.input]]
 name = "VALUE"
 check = "any"
+type = "T"
+assign = true
 
 # `OP` was added in catalog 1.2.0, when `change` took over the retired
 # `var.update` (03 §3.11.3, ADR-0015): a compatible change, so the version
@@ -56,22 +136,55 @@ category = "variables"
 shape = "statement"
 label = { friendly = "change %VAR %OP %BY", cpp = "%VAR %OP %BY;" }
 lowering = "builtin"
-help = "Adds to a variable (+=); choose down by (-=), times (*=), divided by (/=) or mod (%=) in the menu to subtract, multiply, divide or keep the remainder instead."
+help = "Adds to a variable (+=); choose down by (-=), times (*=), divided by (/=) or mod (%=) in the menu to subtract, multiply, divide or keep the remainder instead, or add to the end (+=) to add text or a character to the end of a text variable. With advanced blocks shown, the menu also has the bitwise forms (&=, |=, ^=, <<=, >>=) for whole numbers."
 
 [[block.field]]
 name = "VAR"
 kind = "symbol_ref"
 
+# `append` and the bitwise forms came with W2's package C2 (catalog 1.3.0,
+# docs/plans/m3-contracts/w2.md §1.9): a compatible change, so the version
+# stays 1. The editor lists the bitwise forms only with advanced blocks
+# shown, and only the options the chosen variable's type takes.
 [[block.field]]
 name = "OP"
 kind = "dropdown"
-options = [["by", "add"], ["down by", "sub"], ["times", "mul"], ["divided by", "div"], ["mod", "mod"]]
+options = [
+    ["by", "add"],
+    ["down by", "sub"],
+    ["times", "mul"],
+    ["divided by", "div"],
+    ["mod", "mod"],
+    ["add to the end", "append"],
+    { label = "bitwise and", value = "and", advanced = true },
+    { label = "bitwise or", value = "or", advanced = true },
+    { label = "bitwise xor", value = "xor", advanced = true },
+    { label = "shifted left by", value = "shl", advanced = true },
+    { label = "shifted right by", value = "shr", advanced = true },
+]
 default = "add"
 
+# Any value, so that text can be added to the end of a text variable; the
+# analyser checks it against the operator and the variable.
 [[block.input]]
 name = "BY"
-check = "number"
+check = "any"
 default = [{ num = "1" }]
+
+[[block]]
+id = "var.flip"
+version = 1
+category = "variables"
+shape = "statement"
+label = { friendly = "flip %VAR", cpp = "%VAR = !%VAR;" }
+lowering = "builtin"
+help = "Turns a true/false variable to the other value: true becomes false, and false becomes true."
+
+# The menu lists the true/false variables that can change (w2.md §1.9).
+[[block.field]]
+name = "VAR"
+kind = "symbol_ref"
+type = "bool"
 
 [[block]]
 id = "var.get"

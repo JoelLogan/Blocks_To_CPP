@@ -1,0 +1,1 @@
+{"tokens":[{"text":"std::sort"},{"op":"("},{"ref":"sym_v"},{"op":"."},{"text":"begin"},{"op":"("},{"op":")"},{"op":","},{"ref":"sym_v"},{"op":"."},{"text":"end"},{"op":"("},{"op":")"},{"op":","},{"text":"std::greater"},{"op":"{"},{"op":"}"},{"op":")"}],"names":["v","v"]}

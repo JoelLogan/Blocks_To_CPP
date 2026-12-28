@@ -96,8 +96,13 @@ jobs:
       - name: Markdown lint
         run: pnpm exec markdownlint-cli2
 
+  # Split in two parts per system, so that each stays well inside its time
+  # limit: b2c-build's tests compile every catalog block and every example
+  # with g++ many times over (the namespace-region tests alone take minutes on
+  # Windows), and the other crates' tests include the analyser's long
+  # damaged-document test (resolve_failed.rs).
   test:
-    name: Test (${{ matrix.os }})
+    name: Test (${{ matrix.os }}, ${{ matrix.part }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     permissions:
@@ -106,20 +111,24 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-2025]
+        part: [b2c-build, other crates]
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install g++ (MSYS2 UCRT64)
+      # The make package's mingw32-make.exe lands in ucrt64\bin next to g++,
+      # for the export tests (MSYS's own make is not used: usr\bin on PATH
+      # would put coreutils' link ahead of the MSVC linker cargo uses).
+      - name: Install g++ and make (MSYS2 UCRT64)
         if: runner.os == 'Windows'
         id: msys2
         uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2.33.0
         with:
           msystem: UCRT64
           update: false
-          install: mingw-w64-ucrt-x86_64-gcc
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-make
 
       - name: Put g++ on PATH
         if: runner.os == 'Windows'
@@ -140,15 +149,52 @@ jobs:
         shell: bash
         run: cargo run --locked --quiet -p b2c-cli -- toolchains || true
 
-      - name: Test
-        run: cargo test --locked --no-fail-fast
+      - name: Test b2c-build
+        if: matrix.part == 'b2c-build'
+        run: cargo test --locked --no-fail-fast -p b2c-build
         env:
           B2C_REQUIRE_GXX: "1" # fail, rather than skip, tests that need g++
+          B2C_REQUIRE_MAKE: "1" # fail, rather than skip, the export's make builds
 
-  # The oldest supported GCC (b2c_toolchain::probe::MIN_GCC_MAJOR) and the
-  # newest, next to the Linux job's GCC 13 (spec §9.2, golden end-to-end), in
-  # the official gcc images pinned by digest. Only the crates that compile C++
-  # are tested here; the others do not depend on the compiler.
+      # The friendly g++ messages of the editor (07 §7.5.3 step 3) are tested
+      # on messages recorded from each compiler, in
+      # apps/desktop/src/features/build-run/fixtures/ (gcc-<major>-<platform>.json).
+      # The step records them from this job's g++ (GCC 13 on Linux, MSYS2's on
+      # Windows) as builds report them and fails when they differ from the
+      # committed file, printing the file it should be between two
+      # `----- BEGIN/END friendly fixture` lines. It runs after a failed test
+      # step too, since a new compiler's file is made from this output.
+      - name: Check the friendly g++ messages' fixtures
+        if: ${{ !cancelled() && matrix.part == 'b2c-build' }}
+        run: cargo test --locked -p b2c-build --lib friendly_fixtures
+        env:
+          B2C_FRIENDLY_FIXTURES: check
+
+      # The standard-name table (see the GCC jobs' step) against MSYS2's g++,
+      # the newest GCC CI has. As there, the step prints the list for
+      # `tools/gen-std-names.py --merge` and fails when the table lacks a name.
+      # PYTHONUTF8: g++'s messages are read as UTF-8, not the runner's code page.
+      - name: Check the standard-name table against MSYS2's GCC
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.part == 'b2c-build' }}
+        shell: pwsh
+        run: python tools/gen-std-names.py --check --print --compiler g++
+        env:
+          PYTHONUTF8: "1"
+
+      # The default members (crates/*) other than b2c-build, as a plain
+      # `cargo test` runs them; the desktop crate has jobs of its own.
+      - name: Test the other crates
+        if: matrix.part == 'other crates'
+        run: cargo test --locked --no-fail-fast --workspace --exclude b2c-build --exclude blocks2cpp-desktop
+        env:
+          B2C_REQUIRE_GXX: "1" # fail, rather than skip, tests that need g++
+          B2C_REQUIRE_MAKE: "1" # fail, rather than skip, the export's make builds
+
+  # The oldest supported GCC (b2c_toolchain::probe::MIN_GCC_MAJOR), GCC 12
+  # and 14, and the newest, next to the Linux job's GCC 13 (spec §9.2, golden
+  # end-to-end), in the official gcc images pinned by digest. Only the crates
+  # that compile C++ are tested here; the others do not depend on the
+  # compiler.
   gcc:
     name: Test with GCC ${{ matrix.gcc }} (Linux)
     runs-on: ubuntu-24.04
@@ -161,6 +207,10 @@ jobs:
         include:
           - gcc: "11"
             image: gcc:11@sha256:63aaebc5db8930a70241051619cba77781a5466fb3e4dc99d2ff3b752cb715f2 # 11.5.0
+          - gcc: "12"
+            image: gcc:12.4.0@sha256:fa4be2f0a762fb14cc745289227d29aa32f0b55057c301d0d61a5eba46c85d99 # 12.4.0 (12.5 images are under 7 days old)
+          - gcc: "14"
+            image: gcc:14.3.0@sha256:4e2d22617a3b4af1ad0150ba6ca3cb8a975c44c1abac6f9a09870b93cb5c363b # 14.3.0
           - gcc: "15"
             image: gcc:15@sha256:ead103e6d03b69232962d467f3520c3f70b6718c69ff71efcc08efe9011fadb6 # 15.3.0
     container:
@@ -203,6 +253,27 @@ jobs:
         run: cargo test --locked --no-fail-fast -p b2c-process -p b2c-lang -p b2c-codegen -p b2c-build -p b2c-cli
         env:
           B2C_REQUIRE_GXX: "1" # fail, rather than skip, tests that need g++
+          B2C_REQUIRE_MAKE: "1" # fail, rather than skip, the export's make builds
+
+      # The friendly g++ messages' fixtures from this image's GCC, as in the
+      # test job.
+      - name: Check the friendly g++ messages' fixtures
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p b2c-build --lib friendly_fixtures
+        env:
+          B2C_FRIENDLY_FIXTURES: check
+
+      # The standard-name table (crates/b2c-ir/src/std_names.rs,
+      # docs/plans/m3-contracts/w3-modules.md §2.12) is made from the local
+      # g++ 11 to 14; GCC 15 is only here (and GCC 16 only in the Windows test
+      # job, which checks it the same way). The step prints what GCC 15 declares
+      # in std and in the standard sub-namespaces a directive may nominate, as
+      # a list for `tools/gen-std-names.py --merge`, and fails when the table
+      # lacks one of those names. It runs after a failed test step too, since
+      # a test that finds the table out of date needs this list to fix it.
+      - name: Check the standard-name table against GCC 15
+        if: ${{ !cancelled() && matrix.gcc == '15' }}
+        run: python3 tools/gen-std-names.py --check --print --compiler g++
 
   # Linux cgroup v2 containment (docs/spec/07-toolchain-build-run.md §7.5.2,
   # §7.6.2; ADR-0008). Lingering starts a user systemd instance for the
@@ -365,8 +436,8 @@ jobs:
       # SHA-256 published with it, like rustup-init in the gcc job.
       BINARYEN_VERSION: "133"
       BINARYEN_SHA256: 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
-      # ADR-0003: at most 2 MB after `wasm-opt -Oz`, read strictly as bytes.
-      WASM_BUDGET_BYTES: "2000000"
+      # ADR-0003, as amended on 2026-12-21: at most 1,950,000 bytes after `wasm-opt -Oz`.
+      WASM_BUDGET_BYTES: "1950000"
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -478,6 +549,8 @@ jobs:
       # here. Each uses fuzz/<target>.dict, or fuzz/b2c.dict when it has none,
       # and starts from its own corpus (fuzz/README.md):
       # * project-file targets: the examples and the security suite;
+      # * slot_parse: a request of each grammar form, from fuzz/seeds/slot_parse;
+      # * quick_line: a request of each statement form, from fuzz/seeds/quick_line;
       # * encoders and unknown targets: empty;
       # * diagnostics parsers: the recorded g++ output under
       #   crates/b2c-toolchain/tests/fixtures/ (diag_output adds its mode byte
@@ -505,6 +578,8 @@ jobs:
             { printf '%b' "\\0$mode"; cat "$@"; } > "$dir/$name"
           }
           seed() {
+            # Hand-written seeds of a target, when it has some.
+            for file in "fuzz/seeds/$target"/*; do cp "$file" "$dir/"; done
             case "$target" in
               load | resolve | roundtrip | frontend | clipboard)
                 cp examples/*.b2c tests/security/projects/*.b2c "$dir/"

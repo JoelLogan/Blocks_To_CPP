@@ -143,7 +143,9 @@ The project was saved by a newer version of Blocks2Cpp, in one of two ways
 ([spec §5.7](../../spec/05-project-format.md#57-versioning-and-migration)):
 
 * it uses a newer file format than this version understands (any whole
-  number above the current format version, however large); or
+  number above the newest format version this version reads, however
+  large; format version 2 holds template types such as a list of whole
+  numbers, and every version up to it opens without a change); or
 * it has a key that this version does not know, and its `generator.app` is a
   newer version than this app (compared by SemVer precedence). Each format
   version only adds keys, so such a key is one that the newer version added,
@@ -158,7 +160,8 @@ because the file could claim any.
 > "project.options" has the key "usingNamespaceStd", which this version of Blocks2Cpp does not know. The project was made with a newer version of Blocks2Cpp; update Blocks2Cpp to open it.
 
 Blocks copied in a newer version of Blocks2Cpp can use a newer clipboard
-format, and are refused the same way when pasted:
+format (this version reads clipboard formats 1 and 2), and are refused the
+same way when pasted:
 
 > These blocks were copied from a newer version of Blocks2Cpp, which copies blocks in a newer format than this version can read. Update Blocks2Cpp to paste them.
 
@@ -169,6 +172,8 @@ format, and are refused the same way when pasted:
 `"formatVersion"` is missing, is not a whole number, or names a version that
 never existed or that this version cannot upgrade from. (Older versions are
 upgraded automatically; see [spec §5.7](../../spec/05-project-format.md#57-versioning-and-migration).)
+Pasted blocks get this code too when their clipboard format is older than
+any this version reads.
 
 > The project file has no valid "formatVersion" (a whole number such as 1), so it cannot be read.
 >
@@ -214,6 +219,17 @@ stacked below a loose block on the canvas) is never an empty list: a block
 with nothing below it has no `"stack"` key, so every project has one
 spelling.
 
+A type term ([spec §5.4](../../spec/05-project-format.md#54-block-nodes)),
+in a type field or in the `type` of a function parameter, has one
+spelling: a name is text (`"int"`), a struct or enum is `{"ref": id}`, and
+a template is an object with one key, its name, whose value is its
+argument or a list of its two or more arguments
+(`{"std::map": ["std::string", "int"]}`). One argument written as a list,
+an empty list, a number, `null` and an object of another shape are this
+error, and so is a name that is not 1 to 64 letters, digits and `_` in
+names joined by `::` or single spaces. Whether a name is a type the block
+catalog decides ([`B2C-E0607`](#b2c-e0607-field-value-does-not-fit)).
+
 A preprocessor define's `int` value, and every number in free-form data
 (a block's `"extra"` and `"x-ext"`), must be between -9007199254740991 and
 9007199254740991 (±(2⁵³ − 1)). The editor holds the project as JavaScript
@@ -228,10 +244,13 @@ program or the project's security hash.
 > "project.build.defines[0].value.int" should be a whole number from -9007199254740991 to 9007199254740991, but it is the number 9007199254740993.
 >
 > "x-ext.a" is the number 9007199254740992, but numbers in free-form data must be between -9007199254740991 and 9007199254740991, which the editor can hold exactly.
+>
+> "fields.TYPE["std::vector"]" in this block is a list of one argument. Write a template's only argument without the list, as in {"std::vector": "int"}.
 
 **Fix:** use one of the values the message lists, remove an empty
-`"stack"`, or use a smaller number (or text, in `"x-ext"`, for a large ID or
-count that a tool needs to keep exactly).
+`"stack"`, use a smaller number (or text, in `"x-ext"`, for a large ID or
+count that a tool needs to keep exactly), or write the type in its one
+spelling.
 
 ### B2C-E0113: invalid ID
 
@@ -510,6 +529,22 @@ is a statement block is checked later, against the catalog.)
 **Fix:** move the stacked blocks into the statement list they belong to,
 or into the stack of the first block of the canvas stack.
 
+### B2C-E0140: type too large
+
+A type in a type field, or in the `type` of a function parameter, has more
+than 8 levels of templates (a list of a list of … eight deep) or more than
+32 names and references in all
+([spec §5.6](../../spec/05-project-format.md#56-validation-limits)). No real
+program needs such a type, and the limit keeps every step that reads types
+small. The type is counted before anything else in it is checked, so a
+type over the limit gets this one problem only. Pasted blocks are checked
+the same way.
+
+> "fields.TYPE" in this block is a type with more than 8 levels or more than 32 names, more than a type can have.
+
+**Fix:** use a simpler type, for example a struct that holds the inner
+parts.
+
 ### B2C-E0199: more problems than are listed
 
 At most 1,000 problems are listed for one file; this note counts the rest.
@@ -551,16 +586,23 @@ a newer version of its definition than this version knows, or the project
 (or the pasted blocks) came from a newer block catalog
 ([spec §3.11.3](../../spec/03-block-language.md#3113-block-versioning)) and
 the block has a field, input, setting in `extra` or dropdown choice that
-this version does not know. Such a newer addition is not reported as unknown
-(`B2C-E0605`, `E0607`, `E0608`, `E0610`, `E0611`): the block is kept
-unchanged (shown as a placeholder in the editor), and saving the project
-preserves it. The save also keeps the newer catalog version the file names
-(`generator.catalog`), so the block is still reported this way after the
-save.
+this version does not know, or a type or header that this version does not
+know or does not allow there: a type in a type field or a function
+parameter that a newer catalog added or allowed in more places, or a header
+of a newer standard. Such a newer addition is not reported as unknown
+(`B2C-E0605`, `E0607`, `E0608`, `E0610`, `E0611`, `E0614`): the block is
+kept unchanged (shown as a placeholder in the editor), and saving the
+project preserves it. The save also keeps the newer catalog version the
+file names (`generator.catalog`), so the block is still reported this way
+after the save. A value that no version could have written, such as a type
+name with a semicolon in it, is reported as the broken value it is
+(`B2C-E0607`, `E0614`).
 
 > This "print" block was made with a newer version of Blocks2Cpp: it is version 2, and this version knows only up to version 1. Update Blocks2Cpp to use it.
 >
 > This "change" block was made with a newer version of Blocks2Cpp: it has the field "OP", which this version does not know. Update Blocks2Cpp to use it; until then the block is kept as it is.
+>
+> This "create" block was made with a newer version of Blocks2Cpp: it has the type "std::span" in its field "TYPE", which this version does not know. Update Blocks2Cpp to use it; until then the block is kept as it is.
 
 **Fix:** update Blocks2Cpp.
 
@@ -660,13 +702,30 @@ such a catalog.
 ### B2C-E0607: field value does not fit
 
 A field's value is not allowed for its kind: a dropdown value that is not one
-of the options, a type that is not in the type list, a checkbox that is not
-true or false, an empty number, or a name declaration or reference of the
-wrong shape.
+of the options, a type the field does not take, a checkbox that is not true
+or false, an empty number, a header that is not a standard header, a name
+declaration or reference of the wrong shape, or a module the project does
+not have. A type field takes the types
+of its list, and some take more: the type field of `create` takes every
+type a variable can hold, such as a list of numbers, but not a file or an
+error, and not `void`. A struct or enum named there is checked by the
+analyser.
+
+The module of *use header of module* is stored by its ID, which a rename
+keeps. An ID that is none of the project's modules (the module was deleted,
+or the block was copied from another project) is reported on the block,
+which keeps the value, so putting the module back (*Undo delete*) makes it
+fit again
+([modules.md §7.3](../../plans/m3-contracts/modules.md#7-editor)).
 
 > The field SEP is "none\"); system(\"id", but it must be one of "none", "space" or "comma".
+>
+> The field TYPE is "std::ifstream", but it must be one of the types "int", "double", "bool", "char", "std::string" or "auto", or another type a variable can hold.
+>
+> This "use header of module" block names a module this project doesn't have (its ID is "mod_utils"): the module was deleted, or the block was copied from another project. Choose one of the project's modules in the block's menu.
 
-**Fix:** pick one of the listed values.
+**Fix:** pick one of the listed values, or for *use header of module* one of
+the project's modules in the block's menu (or delete the block).
 
 ### B2C-E0608: unknown value input
 
@@ -725,15 +784,27 @@ allowed.
 
 **Fix:** use a value within the range given.
 
-### B2C-E0614: malformed parameter
+### B2C-E0614: malformed parameter, field or value
 
-A row of a function's parameter list is not an object with exactly `"sym"`
-(a symbol ID), `"name"`, `"type"` (one of the allowed parameter types) and
-`"mode"` (`"copy"`, `"editable"` or `"read_only"`).
+A row of a block's list of rows is not an object with exactly the keys its
+kind has:
+
+* a function's parameter: `"sym"` (a symbol ID), `"name"`, `"type"` (a type
+  a parameter may have: one of the listed parameter types, or another type a
+  variable can hold, such as a list) and `"mode"` (`"copy"`, `"editable"` or
+  `"read_only"`);
+* a struct's field: `"sym"`, `"name"` and `"type"` (a type a field may
+  have);
+* an enum's value: `"sym"` and `"name"`.
 
 > Parameter 2 of this block has the mode "rvalue", but the mode must be "copy", "editable" or "read_only".
+>
+> Parameter 1 of this block has the type "std::ifstream", but parameters can only be "int", "double", "bool", "char" or "std::string", or another type a variable can hold.
+>
+> Value 1 of this block has an unknown key "type".
 
-**Fix:** correct the parameter in the function's settings.
+**Fix:** correct the parameter in the function's settings, or the field or
+value in the struct's or enum's.
 
 ### B2C-E0620: broken block definition
 

@@ -228,7 +228,9 @@ describe.skipIf(!WITH_CORE)('on a rendered canvas', () => {
     editor = opened;
     await settle();
     const before = state(opened.session);
-    const made = core.clipboardMake(JSON.stringify(opened.document()), ['b010']);
+    const made = core.clipboardMake(JSON.stringify(opened.document()), ['b010'], {
+      indentWidth: 4,
+    });
     if (!made.ok) {
       throw new Error('the copy failed');
     }
@@ -266,7 +268,9 @@ describe.skipIf(!WITH_CORE)('on a rendered canvas', () => {
   });
 });
 
-describe.skipIf(!WITH_CORE)('a statement chain Blockly can serialise', () => {
+// With the real core, each test takes several seconds when the suite runs in parallel, over
+// Vitest's default of 5 s.
+describe.skipIf(!WITH_CORE)('a statement chain Blockly can serialise', { timeout: 30_000 }, () => {
   it('is pasted and cut as one undo step each', async () => {
     const { session: opened, notices, controller } = await open(loadGuessingGame(core));
     const before = state(opened);

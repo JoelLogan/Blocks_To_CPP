@@ -7,24 +7,38 @@ Blocks2Cpp is a Scratch-style, drag-and-drop programming environment for
 standard C++. That C++ is compiled with the **g++ already on your system** and
 run in a built-in terminal.
 
-> **Status:** the desktop editor, milestone M2 of the [roadmap](docs/spec/10-roadmap.md#101-milestones),
-> works on Windows and Linux and is being polished before its usability tests.
-> There are no installers yet (M6), so you [build it from source](BUILDING.md).
+> **Status:** milestone M3 of the [roadmap](docs/spec/10-roadmap.md#101-milestones),
+> the first part of the language's breadth, is being closed: the desktop
+> editor works on Windows and Linux, and ten classic intro-CS assignments can
+> be built from blocks. There are no installers yet (M6), so you
+> [build it from source](BUILDING.md).
 
-## What works today (M2)
+## What works today (M3)
 
-- 🧩 **Blocks from a toolbox:** colourful, snap-together blocks for variables,
-  maths and logic, text, control and loops, input and output, and your own
-  functions. Blocks left loose on the canvas are kept, and do not run.
+- 🧩 **Blocks from a toolbox:** colourful, snap-together blocks for variables
+  and constants, maths and logic, text, control and loops, input and output,
+  your own functions, lists, maps, sets and the other collections, structs
+  and enums, text files and errors. Blocks left loose on the canvas are kept,
+  and do not run.
+- 🔎 **Find blocks fast:** search the toolbox (`Ctrl+F`), or insert a block by
+  typing its name or a simple line such as `int x = 5` (Quick Insert,
+  `Ctrl+Space`); pick any type, such as a map from text to a list of numbers,
+  in the type picker.
 - 🔍 **See the C++:** a live view shows the C++ of your blocks as you build,
   and highlights the code of the block you select, and the block of the code
   you click.
-- 🧭 **Problems on the right block:** the analyser's messages, in plain
-  language, and g++'s own messages are shown on the blocks they are about and
-  listed under Problems.
-- ▶️ **Build and run** with your g++ (11 or newer) in the built-in console,
-  with Stop and the program's exit explained. The app helps you install g++
-  when it finds none.
+- 🧭 **Problems on the right block:** the analyser's messages and the common
+  g++ messages, in plain language, are shown on the blocks they are about and
+  listed under Problems, some with a one-click fix.
+- ▶️ **Build and run** with your g++ (11 or newer) in the built-in console or
+  a terminal window of its own, with arguments, input from a file, Stop and
+  the program's exit explained. The app helps you install g++ when it finds
+  none.
+- 📂 **Bigger projects:** split a program into modules, each its own `.cpp`
+  file with a header for what it shares; choose the C++ standard and the
+  build settings; and export a normal C++ project with CMake and Make files.
+- 🎨 **Your way:** Friendly or C++ labels on the blocks (expert mode), and a
+  light or dark appearance.
 - 💾 **Projects** in a readable file format, with autosave and recovery after
   a crash, and a warning when the file changes outside the app.
 - 🔒 **Secure by default:** projects from elsewhere open in Restricted Mode
@@ -35,9 +49,9 @@ run in a built-in terminal.
 - 🛠 **A command-line tool** (`b2c`) that checks, translates, builds and runs
   projects without the app.
 
-The [M2 editor's scope](docs/spec/04-user-interface.md#413-what-the-m2-editor-includes)
-lists what later milestones add, such as typing expressions into slots and
-exporting a project.
+The [roadmap](docs/spec/10-roadmap.md#101-milestones) lists what later
+milestones add, such as typing whole expressions into slots, classes and
+library packs.
 
 ## Goals for 1.0
 
@@ -72,7 +86,7 @@ g++ 11 or newer; it shows you how to install it if you have none.
 
 Then follow [Getting started](docs/user-guide/getting-started.md): it walks
 you from the first start to a number-guessing game built from blocks.
-[`examples/`](examples/README.md) has 15 projects to try, and
+[`examples/`](examples/README.md) has 29 projects to try, and
 [`docs/reference/cli.md`](docs/reference/cli.md) describes every command of
 the command-line tool.
 

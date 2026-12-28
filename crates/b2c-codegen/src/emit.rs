@@ -5,20 +5,36 @@
 //! separated by exactly one empty line. A stream statement (`std::cout << …`)
 //! longer than [`LINE_WIDTH`] continues on the next lines, each continuation
 //! starting with `<<` under the first one. Order within a source file: header
-//! comment, includes, support helpers, forward declarations, function
-//! definitions (sorted by name), `main`.
+//! comment, includes, support helpers, user types with their generated
+//! functions, forward declarations, function definitions (sorted by name),
+//! `main`.
+//!
+//! In a project of several modules (w3-modules.md §1.7) the helpers are in
+//! `b2c_support.hpp`, each `.cpp` includes the project headers its layout
+//! lists, and its non-shared declarations and definitions are in the
+//! anonymous namespace, closed and opened again where that changes; a
+//! module that shares something also gets `<stem>.hpp` ([`header_file`]).
+//! Definitions in user namespaces are printed inside `namespace n { … }`
+//! the same way. `main` and every `b2c::to_text` are at global scope.
 
 use std::collections::BTreeSet;
 
+use b2c_ir::CollectBTree;
+use b2c_ir::headers::Header;
+use b2c_ir::sast::Origin;
 use b2c_ir::source_map::MappedRange;
-use b2c_ir::text::Comment;
+use b2c_ir::spelling::ShortNames;
+use b2c_ir::std_namespaces::StdNamespace;
+use b2c_ir::text::{Comment, FileStem, Ident};
 
+use crate::CodegenOptions;
 use crate::cast::{
-    BinOp, CBlock, CExpr, CExprKind, CFunction, CParam, CStmt, CStmtKind, Callee, ForStep, Init, ParamStyle,
+    BinOp, BindingStyle, CBlock, CCase, CCatch, CEnum, CExpr, CExprKind, CFunction, CGenerated, CGlobal,
+    CName, CNamespace, CParam, CStmt, CStmtKind, CStruct, CType, CTypeDef, Callee, ForStep, Generated,
+    GeneratedParam, Init, ParamStyle, Qualifier, RangeBinding,
 };
 use crate::helpers::{self, Helper};
-use crate::lower::LoweredModule;
-use crate::{CodegenOptions, HelperPlacement};
+use crate::lower::{CDecl, LoweredModule, Placed, Region};
 
 /// Preferred maximum line length (spec §6.8.3).
 const LINE_WIDTH: usize = 100;
@@ -79,17 +95,24 @@ fn file_header(p: &mut crate::printer::Printer, options: &CodegenOptions, subjec
     }
 }
 
-/// Writes `#include <…>` lines.
-fn includes(p: &mut crate::printer::Printer, headers: &BTreeSet<&'static str>) {
+/// Writes `#include <…>` lines, sorted.
+fn includes(p: &mut crate::printer::Printer, headers: &BTreeSet<Header>) {
     if headers.is_empty() {
         return;
     }
     p.section();
     for header in headers {
         p.fixed("#include ");
-        p.fixed(header);
+        p.fixed(header.as_str());
         p.newline();
     }
+}
+
+/// The standard headers the given helpers' code needs.
+fn helper_headers<'a>(used: impl IntoIterator<Item = &'a Helper>) -> impl Iterator<Item = Header> {
+    used.into_iter()
+        .flat_map(|helper| helper.headers())
+        .filter_map(|name| Header::standard(name))
 }
 
 /// Writes the bodies of the given helpers inside `namespace b2c`.
@@ -115,38 +138,187 @@ pub(crate) struct SourceFile {
     pub(crate) placeholders: usize,
 }
 
+/// What a module's files include and declare beyond its own code
+/// (w3-modules.md §1.7), from the program's layout.
+pub(crate) struct FilePlan<'a> {
+    /// The module's name, for the header comment.
+    pub(crate) module_name: &'a str,
+    /// Whether the project has several modules: the helpers are then in
+    /// `b2c_support.hpp`, and what is not shared is in the anonymous
+    /// namespace.
+    pub(crate) multi_module: bool,
+    /// The project headers the `.cpp` includes (its own among them when it
+    /// has one), sorted by file name.
+    pub(crate) source_includes: Vec<&'a FileStem>,
+    /// The project headers the `.hpp` includes, sorted by file name.
+    pub(crate) header_includes: Vec<&'a FileStem>,
+    /// The items the `.hpp` declares, by index into `Module::items`, in
+    /// printing order (`ModuleFiles::header_order`); empty without a header.
+    pub(crate) header_order: &'a [usize],
+    /// The types the `.hpp` forward-declares: each one's region, keyword
+    /// (`struct` or `enum class`) and name.
+    pub(crate) forward: Vec<(Region, &'static str, Ident)>,
+    /// What the `.cpp` writes after its includes and helpers.
+    pub(crate) directives: Directives,
+}
+
+/// The `using namespace` directives of a `.cpp` and what goes with them
+/// (w3-modules.md §1.7, §2.12; 06 §6.14.3): the user namespaces declared
+/// empty first, the directives (in a single-module `main.cpp` at global
+/// scope, in a multi-module `.cpp` as the first lines of an
+/// anonymous-namespace block), and the standard names written short after
+/// them. Each line maps to the block whose directive it is; Textbook
+/// style's has no block.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Directives {
+    /// The user namespaces declared empty (`namespace geo {}`), sorted by
+    /// name, each with the block of the directive that names it.
+    pub(crate) declare_empty: Vec<(Ident, Option<Origin>)>,
+    /// Whether `using namespace std;` is written.
+    pub(crate) std: bool,
+    /// The block that writes `using namespace std;` (none for Textbook
+    /// style).
+    pub(crate) std_origin: Option<Origin>,
+    /// `using namespace std::chrono;` for each standard sub-namespace, in
+    /// the list's order, with its block; each adds its header.
+    pub(crate) sub: Vec<(StdNamespace, Origin)>,
+    /// `using namespace geo;` for each user namespace, sorted by name, with
+    /// its block.
+    pub(crate) user: Vec<(Ident, Origin)>,
+    /// Whether `#include <cstddef>` is added so that `std` is declared: a
+    /// block, in the file or in a function, nominates it in a file with no
+    /// standard header.
+    pub(crate) cstddef: bool,
+    /// The standard names written short after the directives.
+    pub(crate) short: ShortNames,
+}
+
+#[cfg(test)]
+impl<'a> FilePlan<'a> {
+    /// The plan of a single-module program's file: no header, no project
+    /// include.
+    pub(crate) fn single_module(module_name: &'a str) -> Self {
+        FilePlan {
+            module_name,
+            multi_module: false,
+            source_includes: Vec::new(),
+            header_includes: Vec::new(),
+            header_order: &[],
+            forward: Vec::new(),
+            directives: Directives::default(),
+        }
+    }
+}
+
+/// Writes `#include "<stem>.hpp"` for each project header, then
+/// `#include "b2c_support.hpp"` when `support`, in one section.
+fn project_includes(p: &mut crate::printer::Printer, stems: &[&FileStem], support: bool) {
+    if stems.is_empty() && !support {
+        return;
+    }
+    p.section();
+    for stem in stems {
+        p.fixed("#include \"");
+        p.stem(stem);
+        p.fixed(".hpp\"");
+        p.newline();
+    }
+    if support {
+        p.fixed("#include \"b2c_support.hpp\"");
+        p.newline();
+    }
+}
+
 /// Prints a module's source file.
-pub(crate) fn source_file(module: &LoweredModule, module_name: &str, options: &CodegenOptions) -> SourceFile {
+pub(crate) fn source_file(
+    module: &LoweredModule,
+    plan: &FilePlan<'_>,
+    options: &CodegenOptions,
+) -> SourceFile {
     let mut p = crate::printer::Printer::new(options.indent_width);
-    file_header(&mut p, options, &Subject::Module(module_name));
+    file_header(&mut p, options, &Subject::Module(plan.module_name));
     let helpers_used = &module.usage.helpers;
-    let inline = options.helper_placement == HelperPlacement::Inline;
+    // Helpers are inline in a single-module project and in
+    // `b2c_support.hpp` from two modules on, for the build and the preview
+    // alike (w3-modules.md §1.2).
+    let inline = !plan.multi_module;
     let mut headers = module.usage.includes.clone();
     if inline {
-        headers.extend(helpers_used.iter().flat_map(|h| h.headers()));
+        headers.extend(helper_headers(helpers_used));
     }
+    if plan.directives.cstddef {
+        headers.extend(Header::standard("<cstddef>"));
+    }
+    headers.extend(plan.directives.sub.iter().filter_map(|(ns, _)| ns.header()));
     includes(&mut p, &headers);
-    if !helpers_used.is_empty() {
+    project_includes(&mut p, &plan.source_includes, !inline && !helpers_used.is_empty());
+    if inline && !helpers_used.is_empty() {
         p.section();
-        if inline {
-            p.fixed(helpers::SECTION_START);
-            p.newline();
-            helper_namespace(&mut p, helpers_used);
-            p.fixed(helpers::SECTION_END);
-            p.newline();
-        } else {
-            p.fixed("#include \"b2c_support.hpp\"");
-            p.newline();
-        }
+        p.fixed(helpers::SECTION_START);
+        p.newline();
+        helper_namespace(&mut p, helpers_used);
+        p.fixed(helpers::SECTION_END);
+        p.newline();
     }
-    let mut emitter = Emitter { p };
-    if !module.functions.is_empty() {
+    let mut emitter = Emitter::new(p);
+    emitter.directives(&plan.directives, plan.multi_module);
+    // Step 3 of 06 §6.7: each type in a section of its own; a run of
+    // function declarations, or of globals, in one section. What the
+    // module's header declares is not declared again, but a shared global
+    // that is not `constexpr` is defined here. A forward declaration is left
+    // out when the header defines the struct it declares.
+    let in_header = |decl: &Placed<CDecl>| {
+        decl.declares
+            .or(decl.item)
+            .is_some_and(|item| plan.header_order.contains(&item))
+            && !matches!(&decl.node, CDecl::Global(global) if global.qualifier != Qualifier::Constexpr)
+    };
+    let mut last: Option<&Placed<CDecl>> = None;
+    for decl in &module.decls {
+        if in_header(decl) {
+            // A shared enum's header declares its print support, which the
+            // `.cpp` defines (w3-modules.md §1.7).
+            if let CDecl::Type(CTypeDef::Enum(def)) = &decl.node
+                && !def.functions.is_empty()
+            {
+                emitter.enter(&decl.region);
+                emitter.enum_support(def);
+                last = None;
+            }
+            continue;
+        }
+        let same_run = last.is_some_and(|last| {
+            last.region == decl.region
+                && matches!(
+                    (&last.node, &decl.node),
+                    (CDecl::Function(_), CDecl::Function(_)) | (CDecl::Global(_), CDecl::Global(_))
+                )
+        });
+        emitter.enter(&decl.region);
+        if !same_run {
+            emitter.p.section();
+        }
+        match &decl.node {
+            CDecl::Type(def) => emitter.type_def(def),
+            CDecl::Global(global) => emitter.global(global),
+            CDecl::Function(index) => {
+                if let Some(function) = module.functions.get(*index) {
+                    emitter.declaration(&function.node);
+                }
+            }
+        }
+        last = Some(decl);
+    }
+    emitter.enter(&Region::default());
+    // Step 4: the definitions, those that are not shared first.
+    let (private, shared): (Vec<_>, Vec<_>) = module.functions.iter().partition(|f| f.region.anonymous);
+    for function in private.into_iter().chain(shared) {
+        emitter.enter(&function.region);
         emitter.p.section();
-        for function in &module.functions {
-            emitter.declaration(function);
-        }
+        emitter.definition(&function.node);
     }
-    for function in module.functions.iter().chain(&module.mains) {
+    emitter.enter(&Region::default());
+    for function in &module.mains {
         emitter.p.section();
         emitter.definition(function);
     }
@@ -159,6 +331,101 @@ pub(crate) fn source_file(module: &LoweredModule, module_name: &str, options: &C
     }
 }
 
+/// Prints a module's header, `<stem>.hpp` (w3-modules.md §1.7): the header
+/// comment, `#pragma once`, the standard headers its declarations need, the
+/// project headers it includes, `b2c_support.hpp` when a declaration calls
+/// a helper, the forward declarations of other modules' types, then the
+/// items of `header_order` in their namespaces, each after the forward
+/// declarations of the module's structs it needs (they belong to the item
+/// that needs them, not to the struct they declare): a function's
+/// declaration with its default values (a run of them in one section, as
+/// in a `.cpp`), a struct's definition, an enum's definition followed at
+/// once by the declarations of its `operator<<` (in its namespace) and of
+/// its `b2c::to_text` (at global scope), a global's `extern` declaration or
+/// a `constexpr` constant's `inline constexpr` definition. Never a `using`
+/// directive.
+pub(crate) fn header_file(
+    module: &LoweredModule,
+    plan: &FilePlan<'_>,
+    options: &CodegenOptions,
+) -> SourceFile {
+    let mut p = crate::printer::Printer::new(options.indent_width);
+    file_header(&mut p, options, &Subject::Module(plan.module_name));
+    p.section();
+    p.fixed("#pragma once");
+    p.newline();
+    let headers = header_headers(module, plan.header_order);
+    let support = plan
+        .header_order
+        .iter()
+        .filter_map(|item| module.decl_parts.get(item))
+        .any(|part| !part.helpers.is_empty());
+    includes(&mut p, &headers);
+    project_includes(&mut p, &plan.header_includes, support);
+    let mut emitter = Emitter::new(p);
+    if !plan.forward.is_empty() {
+        let mut first = true;
+        for (region, keyword, name) in &plan.forward {
+            if emitter.enter(region) || first {
+                emitter.p.section();
+            }
+            first = false;
+            emitter.p.fixed(keyword);
+            emitter.p.fixed(" ");
+            emitter.p.ident(name);
+            emitter.p.fixed(";");
+            emitter.p.newline();
+        }
+        emitter.enter(&Region::default());
+    }
+    // As in a `.cpp`, a run of function declarations is one section.
+    let mut last: Option<(&CDecl, Region)> = None;
+    for item in plan.header_order {
+        for decl in module.decls.iter().filter(|decl| decl.item == Some(*item)) {
+            let region = Region {
+                anonymous: false,
+                ..decl.region.clone()
+            };
+            let same_run = last.as_ref().is_some_and(|(node, at)| {
+                *at == region && matches!((node, &decl.node), (CDecl::Function(_), CDecl::Function(_)))
+            });
+            emitter.enter(&region);
+            if !same_run {
+                emitter.p.section();
+            }
+            last = Some((&decl.node, region));
+            match &decl.node {
+                CDecl::Type(CTypeDef::Enum(def)) => emitter.enum_header(def),
+                CDecl::Type(def) => emitter.type_def(def),
+                CDecl::Global(global) => emitter.global_declaration(global),
+                CDecl::Function(index) => {
+                    if let Some(function) = module.functions.get(*index) {
+                        emitter.declaration(&function.node);
+                    }
+                }
+            }
+        }
+    }
+    emitter.enter(&Region::default());
+    let placeholders = emitter.p.placeholders();
+    let (contents, ranges) = emitter.p.finish();
+    SourceFile {
+        contents,
+        ranges,
+        placeholders,
+    }
+}
+
+/// The standard headers a module's `.hpp` includes: those of the
+/// declaration parts of the items it declares (`header_order`).
+fn header_headers(module: &LoweredModule, header_order: &[usize]) -> BTreeSet<Header> {
+    header_order
+        .iter()
+        .filter_map(|item| module.decl_parts.get(item))
+        .flat_map(|part| part.includes.iter().copied())
+        .collect_set()
+}
+
 /// Prints the shared support header with the given helpers.
 pub(crate) fn support_header(used: &BTreeSet<Helper>, options: &CodegenOptions) -> String {
     let mut p = crate::printer::Printer::new(options.indent_width);
@@ -166,22 +433,246 @@ pub(crate) fn support_header(used: &BTreeSet<Helper>, options: &CodegenOptions) 
     p.section();
     p.fixed("#pragma once");
     p.newline();
-    let headers = used.iter().flat_map(|h| h.headers()).copied().collect();
+    let headers = helper_headers(used).collect_set();
     includes(&mut p, &headers);
     p.section();
     helper_namespace(&mut p, used);
     p.finish().0
 }
 
+/// How an enum's generated functions are printed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EnumPart {
+    /// Defined after the enum, `b2c::to_text` `inline`: an enum that is not
+    /// shared, in its module's `.cpp`.
+    Inline,
+    /// Declared after the enum, in a shared enum's header.
+    Declared,
+    /// Defined, not `inline`, in a shared enum's `.cpp`.
+    Defined,
+}
+
 /// Prints CAST nodes.
 struct Emitter {
     p: crate::printer::Printer,
+    /// The namespaces open where the printer is.
+    region: Region,
+}
+
+/// An expression printed alone, for unit tests.
+#[cfg(test)]
+pub(crate) fn expr_text(expr: &CExpr) -> String {
+    let mut emitter = Emitter::new(crate::printer::Printer::new(4));
+    emitter.expr(expr);
+    emitter.p.finish().0
+}
+
+/// A statement printed alone, for unit tests.
+#[cfg(test)]
+pub(crate) fn stmt_text(stmt: &CStmtKind) -> String {
+    let mut emitter = Emitter::new(crate::printer::Printer::new(4));
+    emitter.stmt_kind(stmt);
+    emitter.p.finish().0
+}
+
+/// A global's definition printed alone, for unit tests.
+#[cfg(test)]
+pub(crate) fn global_text(global: &CGlobal) -> String {
+    let mut emitter = Emitter::new(crate::printer::Printer::new(4));
+    emitter.global(global);
+    emitter.p.finish().0
+}
+
+/// A user type's definition printed alone, for unit tests.
+#[cfg(test)]
+pub(crate) fn type_def_text(def: &CTypeDef) -> String {
+    let mut emitter = Emitter::new(crate::printer::Printer::new(4));
+    emitter.type_def(def);
+    emitter.p.finish().0
 }
 
 impl Emitter {
-    /// `ret name(params)`.
-    fn signature(&mut self, function: &CFunction) {
-        self.p.fixed(function.ret.spelling());
+    /// An emitter at global scope.
+    fn new(p: crate::printer::Printer) -> Self {
+        Emitter {
+            p,
+            region: Region::default(),
+        }
+    }
+
+    /// The empty namespace declarations and the directives of a `.cpp`
+    /// (06 §6.14.3 rule 2), then writes the standard names short from here
+    /// on.
+    fn directives(&mut self, lines: &Directives, multi_module: bool) {
+        if !lines.declare_empty.is_empty() {
+            self.p.section();
+            for (name, origin) in &lines.declare_empty {
+                let start = self.p.position();
+                self.p.fixed("namespace ");
+                self.p.ident(name);
+                self.p.fixed(" {}");
+                if let Some(origin) = origin {
+                    self.p.map(start, origin);
+                }
+                self.p.newline();
+            }
+        }
+        if !lines.std && lines.sub.is_empty() && lines.user.is_empty() {
+            return;
+        }
+        if multi_module {
+            self.enter(&Region {
+                namespaces: Vec::new(),
+                anonymous: true,
+            });
+        }
+        self.p.section();
+        if lines.std {
+            let start = self.p.position();
+            self.p.fixed("using namespace std;");
+            if let Some(origin) = &lines.std_origin {
+                self.p.map(start, origin);
+            }
+            self.p.newline();
+        }
+        for (ns, origin) in &lines.sub {
+            let start = self.p.position();
+            self.using_standard(*ns);
+            self.p.map(start, origin);
+            self.p.newline();
+        }
+        for (name, origin) in &lines.user {
+            let start = self.p.position();
+            self.p.fixed("using namespace ");
+            self.p.ident(name);
+            self.p.fixed(";");
+            self.p.map(start, origin);
+            self.p.newline();
+        }
+        if lines.std || !lines.sub.is_empty() {
+            self.p.write_standard_short(lines.short.clone());
+        }
+    }
+
+    /// `using namespace std::chrono;`, the namespace in full.
+    fn using_standard(&mut self, ns: StdNamespace) {
+        self.p.fixed_in_full("using namespace ");
+        self.p.fixed_in_full(ns.path());
+        self.p.fixed_in_full(";");
+    }
+
+    /// The length in bytes of an expression printed on one line here.
+    fn width(&self, expr: &CExpr) -> usize {
+        flat_width(expr, &|text| self.p.measure(text))
+    }
+
+    /// Closes and opens namespaces until `target`'s are open: the open ones
+    /// that `target` does not share are closed, innermost first, then
+    /// `target`'s other ones are opened, each `namespace n {` on a line of
+    /// its own, and an empty line before what follows. Whether anything
+    /// changed.
+    fn enter(&mut self, target: &Region) -> bool {
+        if self.region == *target {
+            return false;
+        }
+        let current = std::mem::take(&mut self.region);
+        // The user namespaces both have, from the outermost; the anonymous
+        // one is innermost, so it is kept only when everything else is.
+        let common = current
+            .namespaces
+            .iter()
+            .zip(&target.namespaces)
+            .take_while(|(a, b)| a == b)
+            .count();
+        let keep_anonymous = current.anonymous
+            && target.anonymous
+            && common == current.namespaces.len()
+            && common == target.namespaces.len();
+        // The closing lines, innermost first, after an empty line.
+        let mut closing: Vec<Option<&Ident>> = Vec::new();
+        if current.anonymous && !keep_anonymous {
+            closing.push(None);
+        }
+        closing.extend(current.namespaces[common..].iter().rev().map(Some));
+        if !closing.is_empty() {
+            self.p.section();
+        }
+        for name in closing {
+            self.p.fixed("}  // namespace");
+            if let Some(name) = name {
+                self.p.fixed(" ");
+                self.p.ident(name);
+            }
+            self.p.newline();
+        }
+        if target.namespaces.len() > common || (target.anonymous && !keep_anonymous) {
+            self.p.section();
+            for name in &target.namespaces[common..] {
+                self.p.fixed("namespace ");
+                self.p.ident(name);
+                self.p.fixed(" {");
+                self.p.newline();
+            }
+            if target.anonymous && !keep_anonymous {
+                self.p.fixed("namespace {");
+                self.p.newline();
+            }
+        }
+        self.region = target.clone();
+        true
+    }
+
+    /// A type: keywords and library names as generator text, user types as
+    /// identifiers joined by `::`, template arguments in `<…>` separated by
+    /// `, ` (`std::map<std::string, std::vector<int>>`).
+    fn ty(&mut self, ty: &CType) {
+        match ty {
+            CType::Lib(lib, args) => {
+                self.p.fixed(lib.cpp_name());
+                if !args.is_empty() {
+                    self.p.fixed("<");
+                    for (index, arg) in args.iter().enumerate() {
+                        if index > 0 {
+                            self.p.fixed(", ");
+                        }
+                        self.ty(arg);
+                    }
+                    self.p.fixed(">");
+                }
+            }
+            CType::Named(name) => self.cname(name),
+            other => self.p.fixed(other.keyword().unwrap_or("int /* error */")),
+        }
+    }
+
+    /// A name of the program's own entities as its place spells it: `::`
+    /// first for the global namespace, then its namespaces and the name
+    /// joined by `::`.
+    fn cname(&mut self, name: &CName) {
+        if name.global {
+            self.p.fixed("::");
+        }
+        for part in &name.scope {
+            self.p.ident(part);
+            self.p.fixed("::");
+        }
+        self.p.ident(&name.name);
+    }
+
+    /// Identifiers joined by `::`.
+    fn qualified(&mut self, path: &[Ident]) {
+        for (index, part) in path.iter().enumerate() {
+            if index > 0 {
+                self.p.fixed("::");
+            }
+            self.p.ident(part);
+        }
+    }
+
+    /// `ret name(params)`, with the parameters' default values in a
+    /// declaration (w2.md §2.8), never in a definition.
+    fn signature(&mut self, function: &CFunction, defaults: bool) {
+        self.ty(&function.ret);
         self.p.fixed(" ");
         self.p.ident(&function.name);
         self.p.fixed("(");
@@ -189,30 +680,40 @@ impl Emitter {
             if index > 0 {
                 self.p.fixed(", ");
             }
-            self.param(param);
+            self.param(param, defaults);
         }
         self.p.fixed(")");
     }
 
-    /// `int x`, `int& x` or `const std::string& x`.
-    fn param(&mut self, param: &CParam) {
+    /// `int x`, `int& x` or `const std::string& x`, then `= value` when
+    /// `default` and the parameter has a default value.
+    fn param(&mut self, param: &CParam, default: bool) {
         let start = self.p.position();
         if param.style == ParamStyle::ConstRef {
             self.p.fixed("const ");
         }
-        self.p.fixed(param.ty.spelling());
-        if param.style != ParamStyle::Value {
-            self.p.fixed("&");
+        self.ty(&param.ty);
+        match param.style {
+            ParamStyle::Value => {}
+            ParamStyle::Ref | ParamStyle::ConstRef => self.p.fixed("&"),
+            ParamStyle::PointerArray => self.p.fixed("*"),
         }
         self.p.fixed(" ");
         self.p.ident(&param.name);
+        if param.style == ParamStyle::PointerArray {
+            self.p.fixed("[]");
+        }
+        if default && let Some(value) = &param.default {
+            self.p.fixed(" = ");
+            self.expr(value);
+        }
         self.p.map(start, &param.origin);
     }
 
     /// A forward declaration: `ret name(params);`.
     fn declaration(&mut self, function: &CFunction) {
         let start = self.p.position();
-        self.signature(function);
+        self.signature(function, true);
         self.p.fixed(";");
         self.p.map(start, &function.origin);
         self.p.newline();
@@ -224,21 +725,347 @@ impl Emitter {
         if let Some(comment) = &function.comment {
             self.p.comment(comment);
         }
-        self.signature(function);
+        self.signature(function, false);
         self.p.fixed(" ");
         self.block(&function.body);
         self.p.map(start, &function.origin);
         self.p.newline();
     }
 
-    /// `{`, the statements one level deeper, `}`.
+    /// A user type's definition and the free functions generated for it.
+    fn type_def(&mut self, def: &CTypeDef) {
+        match def {
+            CTypeDef::Forward(name) => {
+                self.p.fixed("struct ");
+                self.p.ident(name);
+                self.p.fixed(";");
+                self.p.newline();
+            }
+            CTypeDef::Struct(def) => self.struct_def(def),
+            CTypeDef::Enum(def) => self.enum_def(def),
+        }
+    }
+
+    /// `struct S { fields; operators };`. The fields, the defaulted `<=>`
+    /// and each hidden friend are separated by an empty line.
+    fn struct_def(&mut self, def: &CStruct) {
+        let start = self.p.position();
+        if let Some(comment) = &def.comment {
+            self.p.comment(comment);
+        }
+        self.p.fixed("struct ");
+        self.p.ident(&def.name);
+        self.p.fixed(" {");
+        self.p.newline();
+        self.p.indent();
+        for field in &def.fields {
+            let field_start = self.p.position();
+            self.ty(&field.ty);
+            self.p.fixed(" ");
+            self.p.ident(&field.name);
+            self.init(&field.init);
+            self.p.fixed(";");
+            self.p.map(field_start, &field.origin);
+            self.p.newline();
+        }
+        // No empty line right after the opening brace.
+        let mut separate = !def.fields.is_empty();
+        if def.defaulted_compare {
+            if separate {
+                self.p.section();
+            }
+            separate = true;
+            self.p.fixed("auto operator<=>(const ");
+            self.p.ident(&def.name);
+            self.p.fixed("&) const = default;");
+            self.p.newline();
+        }
+        for friend in &def.friends {
+            if separate {
+                self.p.section();
+            }
+            separate = true;
+            self.generated(friend, std::slice::from_ref(&def.name));
+        }
+        self.p.dedent();
+        self.p.fixed("};");
+        self.p.map(start, &def.origin);
+        self.p.newline();
+    }
+
+    /// `enum class E { A, B };`, then its generated functions, each in a
+    /// section of its own: `operator<<` beside the enum, so that
+    /// argument-dependent lookup finds it, and `b2c::to_text` at global
+    /// scope, with the enclosing namespaces closed before it and opened
+    /// again after it (w3-modules.md §1.7).
+    /// The namespaces closed for `b2c::to_text` are opened again by
+    /// whatever is printed next in them.
+    fn enum_def(&mut self, def: &CEnum) {
+        self.enum_definition(def);
+        self.enum_functions(def, EnumPart::Inline);
+    }
+
+    /// A shared enum in its module's header (w3-modules.md §1.7, §2.3): its
+    /// definition, then the declarations of its `operator<<` and
+    /// `b2c::to_text`, right after it, so that a printable struct's hidden
+    /// friend that prints a field of the enum finds them.
+    fn enum_header(&mut self, def: &CEnum) {
+        self.enum_definition(def);
+        self.enum_functions(def, EnumPart::Declared);
+    }
+
+    /// A shared enum's print support in its module's `.cpp`: the functions
+    /// its header declares, defined once and not `inline` (an `inline`
+    /// definition behind a declaration that is not does not link from
+    /// another unit, w3-modules.md §0).
+    fn enum_support(&mut self, def: &CEnum) {
+        self.enum_functions(def, EnumPart::Defined);
+    }
+
+    /// An enum's generated functions, each in a section of its own, printed
+    /// as `part` says: `operator<<` in the enum's namespaces, `b2c::to_text`
+    /// in the global `b2c` namespace, beside the decimal helper of that name
+    /// (w2.md §2.11).
+    fn enum_functions(&mut self, def: &CEnum, part: EnumPart) {
+        let region = self.region.clone();
+        for function in &def.functions {
+            if function.kind == Generated::EnumToString {
+                self.enter(&Region::default());
+                self.p.section();
+                self.p.fixed("namespace b2c {");
+                self.p.newline();
+                self.p.section();
+                if part == EnumPart::Inline {
+                    self.p.fixed("inline ");
+                }
+                self.generated_as(function, &def.qualified_name(), part != EnumPart::Declared);
+                self.p.section();
+                self.p.fixed("}  // namespace b2c");
+                self.p.newline();
+            } else {
+                self.enter(&region);
+                self.p.section();
+                self.generated_as(
+                    function,
+                    std::slice::from_ref(&def.name),
+                    part != EnumPart::Declared,
+                );
+            }
+        }
+    }
+
+    /// `enum class E { A, B };` alone, with its comment.
+    fn enum_definition(&mut self, def: &CEnum) {
+        let start = self.p.position();
+        if let Some(comment) = &def.comment {
+            self.p.comment(comment);
+        }
+        self.p.fixed("enum class ");
+        self.p.ident(&def.name);
+        self.p.fixed(" {");
+        for (index, value) in def.values.iter().enumerate() {
+            self.p.fixed(if index == 0 { " " } else { ", " });
+            self.p.ident(value);
+        }
+        self.p.fixed(if def.values.is_empty() { "};" } else { " };" });
+        self.p.map(start, &def.origin);
+        self.p.newline();
+    }
+
+    /// A function generated for the user type `owner`, with its body:
+    /// `friend bool operator==(const S& lhs, const S& rhs) { … }`.
+    fn generated(&mut self, function: &CGenerated, owner: &[Ident]) {
+        self.generated_as(function, owner, true);
+    }
+
+    /// [`Emitter::generated`], or only its declaration (`…;`) when not
+    /// `body`.
+    fn generated_as(&mut self, function: &CGenerated, owner: &[Ident], body: bool) {
+        if function.kind.is_friend() {
+            self.p.fixed("friend ");
+        }
+        self.p.fixed(function.kind.ret());
+        self.p.fixed(" ");
+        let (prefix, name) = function.kind.name();
+        if let Some(prefix) = prefix {
+            self.p.fixed(prefix);
+        }
+        self.p.fixed(name);
+        self.p.fixed("(");
+        for (index, kind) in function.kind.params().iter().enumerate() {
+            if index > 0 {
+                self.p.fixed(", ");
+            }
+            match kind {
+                GeneratedParam::Stream => self.p.fixed("std::ostream&"),
+                GeneratedParam::ConstRef => {
+                    self.p.fixed("const ");
+                    self.qualified(owner);
+                    self.p.fixed("&");
+                }
+                GeneratedParam::Value => self.qualified(owner),
+            }
+            if let Some(Some(name)) = function.params.get(index) {
+                self.p.fixed(" ");
+                self.p.ident(name);
+            }
+        }
+        if !body {
+            self.p.fixed(");");
+            self.p.newline();
+            return;
+        }
+        self.p.fixed(") ");
+        match (function.kind, function.body.stmts.as_slice()) {
+            (
+                Generated::Compare(_),
+                [
+                    CStmt {
+                        kind: CStmtKind::Return(Some(value)),
+                        ..
+                    },
+                ],
+            ) => {
+                self.p.fixed("{");
+                self.p.newline();
+                self.p.indent();
+                self.return_comparison(value);
+                self.p.newline();
+                self.p.dedent();
+                self.p.fixed("}");
+            }
+            _ => self.block(&function.body),
+        }
+        self.p.newline();
+    }
+
+    /// `return a == b;` for a generated comparison. When the line would be
+    /// longer than [`LINE_WIDTH`], the operator starts the next line, under
+    /// the left operand:
+    ///
+    /// ```text
+    /// return std::tie(lhs.name, lhs.mark)
+    ///        == std::tie(rhs.name, rhs.mark);
+    /// ```
+    fn return_comparison(&mut self, value: &CExpr) {
+        self.p.fixed("return ");
+        let column = self.p.position().column;
+        // The columns used so far, the value and the `;`.
+        let width = column as usize - 1 + self.width(value) + 1;
+        match &value.kind {
+            CExprKind::Binary { op, lhs, rhs } if width > LINE_WIDTH => {
+                self.expr(lhs);
+                self.p.newline_aligned(column);
+                self.p.fixed(op.token());
+                self.p.fixed(" ");
+                self.expr(rhs);
+            }
+            _ => self.expr(value),
+        }
+        self.p.fixed(";");
+    }
+
+    /// A declarator's initialiser: nothing, ` = value`, `{}` or `(args)`.
+    fn init(&mut self, init: &Init) {
+        match init {
+            Init::Default => {}
+            Init::Value(value) => {
+                self.p.fixed(" = ");
+                self.expr(value);
+            }
+            Init::Braces => self.p.fixed("{}"),
+            Init::Args(args) => {
+                self.p.fixed("(");
+                self.args(args);
+                self.p.fixed(")");
+            }
+        }
+    }
+
+    /// Arguments or items separated by `, `.
+    fn args(&mut self, args: &[CExpr]) {
+        for (index, arg) in args.iter().enumerate() {
+            if index > 0 {
+                self.p.fixed(", ");
+            }
+            self.expr(arg);
+        }
+    }
+
+    /// A global variable or constant (w2.md §2.7), with its comment:
+    /// `constexpr double kGravity = 9.81;`.
+    pub(crate) fn global(&mut self, global: &CGlobal) {
+        let start = self.p.position();
+        if let Some(comment) = &global.comment {
+            self.p.comment(comment);
+        }
+        self.p.fixed(global.qualifier.prefix());
+        self.ty(&global.ty);
+        self.p.fixed(" ");
+        self.p.ident(&global.name);
+        self.init(&global.init);
+        self.p.fixed(";");
+        self.p.map(start, &global.origin);
+        self.p.newline();
+    }
+
+    /// A shared global as its module's header declares it (w3-modules.md
+    /// §1.7): `extern T name;`, `extern const T name;`, or a `constexpr`
+    /// constant's `inline constexpr T name = value;`.
+    fn global_declaration(&mut self, global: &CGlobal) {
+        let start = self.p.position();
+        if let Some(comment) = &global.comment {
+            self.p.comment(comment);
+        }
+        match global.qualifier {
+            Qualifier::Constexpr => {
+                self.p.fixed("inline constexpr ");
+                self.ty(&global.ty);
+                self.p.fixed(" ");
+                self.p.ident(&global.name);
+                self.init(&global.init);
+            }
+            Qualifier::Const | Qualifier::None => {
+                self.p.fixed("extern ");
+                self.p.fixed(global.qualifier.prefix());
+                self.ty(&global.ty);
+                self.p.fixed(" ");
+                self.p.ident(&global.name);
+            }
+        }
+        self.p.fixed(";");
+        self.p.map(start, &global.origin);
+        self.p.newline();
+    }
+
+    /// `{`, the statements one level deeper, `}`. A statement directive's
+    /// short names end with the block (06 §6.14.1), and a statement that
+    /// writes no code leaves only its comment.
     fn block(&mut self, block: &CBlock) {
         self.p.fixed("{");
         self.p.newline();
         self.p.indent();
+        let directive = block
+            .stmts
+            .iter()
+            .any(|stmt| matches!(stmt.kind, CStmtKind::UsingNamespace(Some(_))));
+        let outer = directive.then(|| self.p.standard_short().clone());
         for stmt in &block.stmts {
+            if stmt.kind.writes_nothing() {
+                if let Some(comment) = &stmt.comment {
+                    let start = self.p.position();
+                    self.p.comment(comment);
+                    if let Some(origin) = &stmt.origin {
+                        self.p.map(start, origin);
+                    }
+                }
+                continue;
+            }
             self.stmt(stmt);
             self.p.newline();
+        }
+        if let Some(outer) = outer {
+            self.p.write_standard_short(outer);
         }
         self.p.dedent();
         self.p.fixed("}");
@@ -257,27 +1084,29 @@ impl Emitter {
     }
 
     /// The statement itself.
+    #[allow(clippy::too_many_lines, reason = "one arm per statement node")]
     fn stmt_kind(&mut self, kind: &CStmtKind) {
         match kind {
             CStmtKind::Decl {
                 is_const,
+                is_constexpr,
+                is_static,
                 ty,
                 name,
                 init,
             } => {
-                if *is_const {
+                if *is_static {
+                    self.p.fixed("static ");
+                }
+                if *is_constexpr {
+                    self.p.fixed("constexpr ");
+                } else if *is_const {
                     self.p.fixed("const ");
                 }
-                self.p.fixed(ty.spelling());
+                self.ty(ty);
                 self.p.fixed(" ");
                 self.p.ident(name);
-                match init {
-                    Init::Value(value) => {
-                        self.p.fixed(" = ");
-                        self.expr(value);
-                    }
-                    Init::Braces => self.p.fixed("{}"),
-                }
+                self.init(init);
                 self.p.fixed(";");
             }
             CStmtKind::Expr(expr) => {
@@ -285,7 +1114,15 @@ impl Emitter {
                 self.p.fixed(";");
             }
             CStmtKind::Assign { target, op, value } => {
-                self.p.ident(target);
+                self.cname(target);
+                self.p.fixed(" ");
+                self.p.fixed(op.token());
+                self.p.fixed(" ");
+                self.expr(value);
+                self.p.fixed(";");
+            }
+            CStmtKind::AssignTo { target, op, value } => {
+                self.expr(target);
                 self.p.fixed(" ");
                 self.p.fixed(op.token());
                 self.p.fixed(" ");
@@ -294,7 +1131,7 @@ impl Emitter {
             }
             CStmtKind::Inc { target, op } => {
                 self.p.fixed(op.token());
-                self.p.ident(target);
+                self.cname(target);
                 self.p.fixed(";");
             }
             CStmtKind::If { branches, else_body } => self.if_stmt(branches, else_body.as_ref()),
@@ -312,7 +1149,7 @@ impl Emitter {
                 body,
             } => {
                 self.p.fixed("for (");
-                self.p.fixed(ty.spelling());
+                self.ty(ty);
                 for (index, decl) in decls.iter().enumerate() {
                     self.p.fixed(if index == 0 { " " } else { ", " });
                     self.p.ident(&decl.name);
@@ -325,6 +1162,42 @@ impl Emitter {
                 self.for_step(step);
                 self.p.fixed(") ");
                 self.block(body);
+            }
+            CStmtKind::RangeFor {
+                binding,
+                style,
+                maybe_unused,
+                range,
+                body,
+            } => self.range_for(binding, *style, *maybe_unused, range, body),
+            CStmtKind::Switch {
+                value,
+                cases,
+                default,
+            } => self.switch(value, cases, default.as_deref()),
+            CStmtKind::DoWhile { body, cond } => {
+                self.p.fixed("do ");
+                self.block(body);
+                self.p.fixed(" while (");
+                self.expr(cond);
+                self.p.fixed(");");
+            }
+            CStmtKind::Try { body, catches } => self.try_stmt(body, catches),
+            CStmtKind::Throw(value) => {
+                self.p.fixed("throw");
+                if let Some(value) = value {
+                    self.p.fixed(" ");
+                    self.expr(value);
+                }
+                self.p.fixed(";");
+            }
+            CStmtKind::FallThrough => self.p.fixed("[[fallthrough]];"),
+            CStmtKind::StaticAssert { cond, message } => {
+                self.p.fixed("static_assert(");
+                self.expr(cond);
+                self.p.fixed(", ");
+                self.p.str_lit(message);
+                self.p.fixed(");");
             }
             CStmtKind::Break => self.p.fixed("break;"),
             CStmtKind::Continue => self.p.fixed("continue;"),
@@ -346,6 +1219,27 @@ impl Emitter {
             }
             CStmtKind::Block(block) => self.block(block),
             CStmtKind::Error => self.p.fixed("/* error */;"),
+            CStmtKind::UsingNamespace(directive) => {
+                if let Some(directive) = directive {
+                    match &directive.namespace {
+                        CNamespace::Standard(path) => {
+                            self.p.fixed_in_full("using namespace ");
+                            self.p.fixed_in_full(path);
+                            self.p.fixed_in_full(";");
+                        }
+                        CNamespace::User { global, name } => {
+                            self.p.fixed(if *global {
+                                "using namespace ::"
+                            } else {
+                                "using namespace "
+                            });
+                            self.p.ident(name);
+                            self.p.fixed(";");
+                        }
+                    }
+                    self.p.write_standard_short(directive.short.clone());
+                }
+            }
         }
     }
 
@@ -361,7 +1255,7 @@ impl Emitter {
         let start = self.p.position().column as usize;
         let Some((head, rest)) = operands
             .split_first()
-            .filter(|_| start + flat_width(expr) > LINE_WIDTH)
+            .filter(|_| start + self.width(expr) > LINE_WIDTH)
         else {
             self.expr(expr);
             return;
@@ -370,7 +1264,7 @@ impl Emitter {
         let align = self.p.position().column.saturating_add(1);
         for (index, operand) in rest.iter().enumerate() {
             // ` << operand`, plus the `;` after the last operand.
-            let width = 4 + flat_width(operand) + usize::from(index + 1 == rest.len());
+            let width = 4 + self.width(operand) + usize::from(index + 1 == rest.len());
             let used = self.p.position().column as usize - 1;
             if index > 0 && used + width > LINE_WIDTH {
                 self.p.newline_aligned(align);
@@ -396,6 +1290,112 @@ impl Emitter {
         }
     }
 
+    /// `for (const auto& x : range) { … }` or
+    /// `for (const auto& [k, v] : range) { … }`, with `auto` or `auto&` for a
+    /// copy or an editable item, and `[[maybe_unused]]` first when the body
+    /// reads none of the names.
+    fn range_for(
+        &mut self,
+        binding: &RangeBinding,
+        style: BindingStyle,
+        maybe_unused: bool,
+        range: &CExpr,
+        body: &CBlock,
+    ) {
+        self.p.fixed("for (");
+        if maybe_unused {
+            self.p.fixed("[[maybe_unused]] ");
+        }
+        self.p.fixed(style.prefix());
+        match binding {
+            RangeBinding::One(name) => self.p.ident(name),
+            RangeBinding::Pair(key, value) => {
+                self.p.fixed("[");
+                self.p.ident(key);
+                self.p.fixed(", ");
+                self.p.ident(value);
+                self.p.fixed("]");
+            }
+        }
+        // ` : ` keeps a range that starts with `::` from lexing as `:::`
+        // (spec §6.8.3).
+        self.p.fixed(" : ");
+        self.expr(range);
+        self.p.fixed(") ");
+        self.block(body);
+    }
+
+    /// `switch (value) { … }`: each `case label:` and `default:` one level
+    /// deeper than the `switch`, and the statements under it one level
+    /// deeper again.
+    fn switch(&mut self, value: &CExpr, cases: &[CCase], default: Option<&[CStmt]>) {
+        self.p.fixed("switch (");
+        self.expr(value);
+        self.p.fixed(") {");
+        self.p.newline();
+        self.p.indent();
+        for case in cases {
+            self.p.fixed("case ");
+            self.expr(&case.label);
+            self.p.fixed(":");
+            self.case_body(&case.body);
+        }
+        if let Some(body) = default {
+            self.p.fixed("default:");
+            self.case_body(body);
+        }
+        self.p.dedent();
+        self.p.fixed("}");
+    }
+
+    /// The statements under a `case` or `default` label, one level deeper. A
+    /// body that is one `{ … }` block stays on the label's line:
+    /// `case 1: { … }` (w2.md §2.9).
+    fn case_body(&mut self, body: &[CStmt]) {
+        if let [
+            CStmt {
+                kind: CStmtKind::Block(block),
+                origin,
+                comment: None,
+            },
+        ] = body
+        {
+            let start = self.p.position();
+            self.p.fixed(" ");
+            self.block(block);
+            if let Some(origin) = origin {
+                self.p.map(start, origin);
+            }
+            self.p.newline();
+            return;
+        }
+        self.p.newline();
+        self.p.indent();
+        for stmt in body {
+            self.stmt(stmt);
+            self.p.newline();
+        }
+        self.p.dedent();
+    }
+
+    /// `try { … } catch (const E& e) { … } …`.
+    fn try_stmt(&mut self, body: &CBlock, catches: &[CCatch]) {
+        self.p.fixed("try ");
+        self.block(body);
+        for catch in catches {
+            let start = self.p.position();
+            self.p.fixed(" catch (const ");
+            self.ty(&catch.ty);
+            self.p.fixed("& ");
+            self.p.ident(&catch.name);
+            self.p.fixed(") ");
+            self.block(&catch.body);
+            if let Some(origin) = &catch.origin {
+                self.p.map(start, origin);
+            }
+        }
+    }
+
     /// The third clause of a `for` loop.
     fn for_step(&mut self, step: &ForStep) {
         match step {
@@ -414,6 +1414,7 @@ impl Emitter {
     }
 
     /// An expression, recording a source-map range for each of its origins.
+    #[allow(clippy::too_many_lines, reason = "one arm per expression node")]
     fn expr(&mut self, expr: &CExpr) {
         let start = self.p.position();
         match &expr.kind {
@@ -421,7 +1422,7 @@ impl Emitter {
             CExprKind::Str(lit) => self.p.str_lit(lit),
             CExprKind::Char(lit) => self.p.char_lit(*lit),
             CExprKind::Fixed(text) => self.p.fixed(text),
-            CExprKind::Name(name) => self.p.ident(name),
+            CExprKind::Name(name) => self.cname(name),
             CExprKind::Unary { op, operand } => {
                 self.p.fixed(op.token());
                 self.expr(operand);
@@ -446,9 +1447,35 @@ impl Emitter {
             }
             CExprKind::Call { callee, args } => {
                 match callee {
-                    Callee::User(name) => self.p.ident(name),
+                    Callee::User(name) => self.cname(name),
                     Callee::Fixed(name) => self.p.fixed(name),
+                    Callee::Template(name, types) => {
+                        self.p.fixed(name);
+                        self.p.fixed("<");
+                        for (index, ty) in types.iter().enumerate() {
+                            if index > 0 {
+                                self.p.fixed(", ");
+                            }
+                            self.ty(ty);
+                        }
+                        self.p.fixed(">");
+                    }
                 }
+                self.p.fixed("(");
+                self.args(args);
+                self.p.fixed(")");
+            }
+            CExprKind::Cast { ty, value } => {
+                self.p.fixed("static_cast<");
+                self.ty(ty);
+                self.p.fixed(">(");
+                self.expr(value);
+                self.p.fixed(")");
+            }
+            CExprKind::Method { object, name, args } => {
+                self.expr(object);
+                self.p.fixed(".");
+                self.p.fixed(name);
                 self.p.fixed("(");
                 for (index, arg) in args.iter().enumerate() {
                     if index > 0 {
@@ -458,12 +1485,42 @@ impl Emitter {
                 }
                 self.p.fixed(")");
             }
-            CExprKind::Cast { ty, value } => {
-                self.p.fixed("static_cast<");
-                self.p.fixed(ty.spelling());
-                self.p.fixed(">(");
-                self.expr(value);
-                self.p.fixed(")");
+            CExprKind::Field { object, field } => {
+                self.expr(object);
+                self.p.fixed(".");
+                self.p.ident(field);
+            }
+            CExprKind::Enumerator { owner, value } => {
+                self.cname(owner);
+                self.p.fixed("::");
+                self.p.ident(value);
+            }
+            CExprKind::Index { object, index } => {
+                self.expr(object);
+                self.p.fixed("[");
+                self.expr(index);
+                self.p.fixed("]");
+            }
+            CExprKind::Braces(items) => {
+                self.p.fixed("{");
+                self.args(items);
+                self.p.fixed("}");
+            }
+            CExprKind::Init { ty, items } => {
+                self.ty(ty);
+                self.p.fixed("{");
+                for (index, (field, value)) in items.iter().enumerate() {
+                    if index > 0 {
+                        self.p.fixed(", ");
+                    }
+                    if let Some(field) = field {
+                        self.p.fixed(".");
+                        self.p.ident(field);
+                        self.p.fixed(" = ");
+                    }
+                    self.expr(value);
+                }
+                self.p.fixed("}");
             }
             CExprKind::Paren(inner) => {
                 self.p.fixed("(");
@@ -494,14 +1551,18 @@ fn stream_operands<'a>(expr: &'a CExpr, out: &mut Vec<&'a CExpr>) {
     }
 }
 
-/// The length in bytes of an expression printed on one line.
-fn flat_width(expr: &CExpr) -> usize {
+/// The length in bytes of an expression printed on one line, each piece
+/// of generator text as long as `measure` says (standard names may be
+/// written short, w3-modules.md §2.12).
+fn flat_width(expr: &CExpr, measure: &dyn Fn(&'static str) -> usize) -> usize {
+    let flat_width = |expr: &CExpr| flat_width(expr, measure);
+    let list_width = |items: &[CExpr]| list_width(items, measure);
     match &expr.kind {
         CExprKind::Num(lit) => lit.as_str().len(),
         CExprKind::Str(lit) => lit.to_cpp().len(),
         CExprKind::Char(lit) => lit.to_cpp().len(),
-        CExprKind::Fixed(text) => text.len(),
-        CExprKind::Name(name) => name.as_str().len(),
+        CExprKind::Fixed(text) => measure(text),
+        CExprKind::Name(name) => name.width(),
         CExprKind::Unary { op, operand } => op.token().len() + flat_width(operand),
         CExprKind::Binary { op, lhs, rhs } => flat_width(lhs) + op.token().len() + 2 + flat_width(rhs),
         CExprKind::Conditional {
@@ -511,15 +1572,47 @@ fn flat_width(expr: &CExpr) -> usize {
         } => flat_width(cond) + 3 + flat_width(then_value) + 3 + flat_width(else_value),
         CExprKind::Call { callee, args } => {
             let name = match callee {
-                Callee::User(name) => name.as_str().len(),
-                Callee::Fixed(name) => name.len(),
+                Callee::User(name) => name.width(),
+                Callee::Fixed(name) => measure(name),
+                Callee::Template(name, types) => {
+                    measure(name)
+                        + 2
+                        + types.iter().map(|ty| ty.width(measure)).sum::<usize>()
+                        + 2 * types.len().saturating_sub(1)
+                }
             };
-            name + 2 + args.iter().map(flat_width).sum::<usize>() + 2 * args.len().saturating_sub(1)
+            name + 2 + list_width(args)
         }
-        CExprKind::Cast { ty, value } => "static_cast<>()".len() + ty.spelling().len() + flat_width(value),
+        CExprKind::Cast { ty, value } => "static_cast<>()".len() + ty.width(measure) + flat_width(value),
+        CExprKind::Method { object, name, args } => {
+            flat_width(object)
+                + 1
+                + name.len()
+                + 2
+                + args.iter().map(&flat_width).sum::<usize>()
+                + 2 * args.len().saturating_sub(1)
+        }
+        CExprKind::Field { object, field } => flat_width(object) + 1 + field.as_str().len(),
+        CExprKind::Enumerator { owner, value } => owner.width() + 2 + value.as_str().len(),
+        CExprKind::Index { object, index } => flat_width(object) + 2 + flat_width(index),
+        CExprKind::Braces(items) => 2 + list_width(items),
+        CExprKind::Init { ty, items } => {
+            let fields: usize = items
+                .iter()
+                .map(|(field, value)| {
+                    field.as_ref().map_or(0, |field| field.as_str().len() + 4) + flat_width(value)
+                })
+                .sum();
+            ty.width(measure) + 2 + fields + 2 * items.len().saturating_sub(1)
+        }
         CExprKind::Paren(inner) => 2 + flat_width(inner),
         CExprKind::Error => "0 /* error */".len(),
     }
+}
+
+/// The length of expressions separated by `, `.
+fn list_width(items: &[CExpr], measure: &dyn Fn(&'static str) -> usize) -> usize {
+    items.iter().map(|item| flat_width(item, measure)).sum::<usize>() + 2 * items.len().saturating_sub(1)
 }
 
 #[cfg(test)]

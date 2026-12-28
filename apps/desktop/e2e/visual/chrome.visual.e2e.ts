@@ -2,13 +2,16 @@
  * Visual diff of the window's chrome (docs/spec/09-quality-and-delivery.md §9.2, the M2 polish
  * plan's W7-1): the scenes of scenes.ts, in the smallest window (800×560), each compared with this
  * system's baseline like the block canvas (baselines.ts `checkShot`). One launch of the app per
- * theme: light on both systems, and dark on Linux (`GTK_THEME=Adwaita:dark`).
+ * theme, light and dark on both systems (scenes.ts `themeLaunch`): on Linux through GTK's theme
+ * (`GTK_THEME=Adwaita:dark`), on Windows dark through the Appearance setting, written into the
+ * profile's settings.json before the launch.
  *
  * In each launch: a new project from the Empty template with a program that prints three lines; the
  * Program category chosen in the toolbox; the whole window; the toolbar with its Debug/Release
  * drop-down, then with the pointer on it; the ≡ main menu open over the editor; the toolbox after a
  * click on each category; two runs of the program, the console scrolled up a fixed number of lines,
- * and the console with the bottom panel at its tallest. Before each screenshot the pointer is
+ * and the console with the bottom panel at its tallest; then the module strip with two and with
+ * five modules, each added with ⊕ *Add module*. Before each screenshot the pointer is
  * parked (or rests on what the scene hovers), nothing has the focus, no caret shows, the page has
  * its fonts and has come to rest (settle.ts), and two screenshots in a row are the same
  * (capture.ts). The status bar's toolchain, the console's elapsed time and the C++ panel's first
@@ -19,18 +22,26 @@
  * failures. A page that does not come to rest stops the test at once, since every later scene
  * would wait as long.
  */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { By, Key, type WebDriver } from 'selenium-webdriver';
 import { describe, expect, it } from 'vitest';
 
 import { codeHas } from '../bench/project';
 import { NodeIds, print } from '../support/bdm';
 import { waitForConsoleState } from '../support/console';
-import { clickTestId, openCategory } from '../support/ui';
+import { clickTestId, openCategory, textContent } from '../support/ui';
 import { waitFor } from '../support/wait';
 import { waitForTranscript } from '../specs/flows/lib/console';
 import { type FlowApp, startFlow } from '../specs/flows/lib/launch';
 import { newEmptyProject } from '../specs/flows/lib/project';
-import { BUILD_TIMEOUT_MS, UI_TIMEOUT_MS, waitForToolchain } from '../specs/flows/lib/ui';
+import {
+  BUILD_TIMEOUT_MS,
+  nameInDialog,
+  UI_TIMEOUT_MS,
+  waitForToolchain,
+} from '../specs/flows/lib/ui';
 import { visualSettings, type VisualSettings } from './baselines';
 import { captureScene, fixMaskWidths } from './capture';
 import { SceneRun } from './scene-run';
@@ -39,10 +50,12 @@ import {
   CHROME_WINDOW,
   consoleScrollProblem,
   CONSOLE_SCROLL_LINES,
-  GTK_THEMES,
   PROGRAM_LINES,
+  STRIP_MODULES,
+  STRIP_SCENES,
   type Theme,
-  themesOf,
+  themeLaunch,
+  THEMES,
   TOOLBOX_CATEGORIES,
   toolboxSceneId,
 } from './scenes';
@@ -86,7 +99,7 @@ async function shootScene(
   if (dark !== (theme === 'dark')) {
     throw new Error(
       `The ${theme} scenes need the page to prefer ${theme === 'dark' ? 'the dark' : 'the light'} theme, but it does not` +
-        (settings.os === 'linux' ? ` (GTK_THEME=${GTK_THEMES[theme]})` : ''),
+        ` (${themeLaunch(settings.os, theme).how})`,
     );
   }
   await waitUntilStill(driver);
@@ -197,22 +210,69 @@ async function tallestBottomDock(app: FlowApp): Promise<void> {
   );
 }
 
-/** Launches the app for `theme`, in the scenes' window, and checks the page's theme. */
+/** The strip's module buttons: each one's file label and whether it is pressed (shown). */
+async function stripButtons(driver: WebDriver): Promise<{ file: string; pressed: boolean }[]> {
+  const buttons = await driver.findElements(By.css('[data-testid="module-switch"]'));
+  return Promise.all(
+    buttons.map(async (button) => ({
+      file: (await textContent(driver, button)).trim(),
+      pressed: (await button.getAttribute('aria-pressed')) === 'true',
+    })),
+  );
+}
+
+/**
+ * Adds the modules of {@link STRIP_MODULES} with ⊕ *Add module* until the strip holds `count`,
+ * each named in the app's dialog, and waits until the strip shows them all, the last one shown.
+ */
+async function addModulesUntil(driver: WebDriver, count: number): Promise<void> {
+  const files = STRIP_MODULES.slice(0, count).map((name) => `${name}.cpp`);
+  for (let at = (await stripButtons(driver)).length; at < count; at += 1) {
+    await clickTestId(driver, 'module-add');
+    await nameInDialog(driver, /Add module/, STRIP_MODULES[at] ?? '', 'Add');
+  }
+  await waitFor(
+    async () => {
+      const now = await stripButtons(driver);
+      return JSON.stringify(now.map((button) => button.file)) === JSON.stringify(files) &&
+        now.find((button) => button.pressed)?.file === files.at(-1)
+        ? true
+        : null;
+    },
+    {
+      timeout: UI_TIMEOUT_MS,
+      message: async () =>
+        `the strip to show ${files.join(', ')} (it shows ${JSON.stringify(await stripButtons(driver))})`,
+    },
+  );
+}
+
+/**
+ * Launches the app for `theme`, in the scenes' window: WebKitGTK follows GTK's theme for
+ * prefers-color-scheme, WebView2 follows Windows', and a profile whose settings.json says *Dark*
+ * draws the window dark on either (scenes.ts `themeLaunch`). Each scene checks the page's theme.
+ */
 async function launch(
   context: Parameters<typeof startFlow>[0],
   settings: VisualSettings,
   theme: Theme,
 ): Promise<FlowApp> {
-  return startFlow(context).launch({
-    windowSize: CHROME_WINDOW,
-    // WebKitGTK follows GTK's theme for prefers-color-scheme; WebView2 follows Windows'.
-    ...(settings.os === 'linux' ? { env: { GTK_THEME: GTK_THEMES[theme] } } : {}),
-  });
+  const plan = themeLaunch(settings.os, theme);
+  const flow = startFlow(context);
+  if (plan.settings !== null) {
+    // The profile's config folder (B2C_E2E_ROOT/config), which the app makes private when it starts.
+    const config = path.join(flow.folders.profile, 'config');
+    mkdirSync(config, { recursive: true, mode: 0o700 });
+    writeFileSync(path.join(config, 'settings.json'), `${JSON.stringify(plan.settings)}\n`, {
+      mode: 0o600,
+    });
+  }
+  return flow.launch({ windowSize: CHROME_WINDOW, env: plan.env });
 }
 
 describe('visual diff: the chrome', () => {
   const settings = visualSettings();
-  for (const theme of themesOf(settings.os)) {
+  for (const theme of THEMES) {
     it(
       `draws the chrome in the ${theme} theme as this system’s baselines do`,
       async (context) => {
@@ -261,6 +321,11 @@ describe('visual diff: the chrome', () => {
           await scenes.take('console-scrolled');
           await tallestBottomDock(started);
           await scenes.take('console-two-runs');
+
+          for (const strip of STRIP_SCENES) {
+            await addModulesUntil(driver, strip.modules);
+            await scenes.take(strip.id);
+          }
         } catch (error: unknown) {
           scenes.notReached(error);
           throw error;

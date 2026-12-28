@@ -3,8 +3,8 @@
 # Categories come in the order of §3.7. Each has a name, an icon (so colour is never the only
 # cue) and a colour token, which is the category ID; the colour values live in the editor theme.
 # `dynamic` marks a category whose blocks the editor adds for the open project: `variables`
-# (a getter for each variable, and the blocks that change a variable, *set* and *change*, with
-# one already chosen) and `functions` (under *Your functions*, a call block for every function
+# (a getter for each variable, and the blocks that change a variable, *set*, *change* and *flip*,
+# with one already chosen) and `functions` (under *Your functions*, a call block for every function
 # of the module shown).
 #
 # Entries are shown in order. An entry names a block, with an optional label (shown above it)
@@ -29,15 +29,37 @@ block = "program.main"
 [[category.entry]]
 block = "program.exit"
 
+[[category.entry]]
+block = "program.use_header"
+
+[[category.entry]]
+block = "program.use_module"
+
+[[category.entry]]
+block = "program.namespace"
+
+[[category.entry]]
+block = "program.use_namespace"
+
+[[category.entry]]
+block = "program.use_namespace_here"
+
+[[category.entry]]
+block = "program.check"
+
 [[category]]
 id = "variables"
 name = "Variables"
-icon = "𝑥"
+icon = "x"
 colour = "variables"
 dynamic = "variables"
 
 [[category.entry]]
 block = "var.declare"
+preset = { fields = { TYPE = "int" }, inputs = { VALUE = [{ num = "0" }] } }
+
+[[category.entry]]
+block = "var.global"
 preset = { fields = { TYPE = "int" }, inputs = { VALUE = [{ num = "0" }] } }
 
 [[category]]
@@ -60,6 +82,24 @@ block = "math.random_int"
 
 [[category.entry]]
 block = "math.convert"
+
+[[category.entry]]
+block = "math.fn"
+
+[[category.entry]]
+block = "math.abs"
+
+[[category.entry]]
+block = "math.minmax"
+
+[[category.entry]]
+block = "math.fn_two"
+
+[[category.entry]]
+block = "math.clamp"
+
+[[category.entry]]
+block = "math.random_real"
 
 [[category]]
 id = "logic"
@@ -92,16 +132,58 @@ block = "text.literal"
 block = "text.join"
 
 [[category.entry]]
+block = "text.format"
+
+[[category.entry]]
 block = "text.char"
+
+[[category.entry]]
+block = "text.length"
+
+[[category.entry]]
+block = "text.letter"
+
+[[category.entry]]
+block = "text.case"
+
+[[category.entry]]
+block = "text.split"
+
+[[category.entry]]
+block = "text.to_number"
+
+[[category.entry]]
+block = "text.as_text"
+
+[[category.entry]]
+block = "text.find"
+
+[[category.entry]]
+block = "text.part"
+
+[[category.entry]]
+block = "text.trim"
+
+[[category.entry]]
+block = "text.replace"
 
 [[category]]
 id = "control"
 name = "Control"
-icon = "⑂"
+icon = "⋔"
 colour = "control"
 
 [[category.entry]]
 block = "control.if"
+
+[[category.entry]]
+block = "control.switch"
+
+[[category.entry]]
+block = "control.fallthrough"
+
+[[category.entry]]
+block = "control.wait"
 
 [[category]]
 id = "loops"
@@ -116,6 +198,9 @@ block = "control.repeat"
 block = "control.while"
 
 [[category.entry]]
+block = "control.do_while"
+
+[[category.entry]]
 block = "control.for_range"
 
 [[category.entry]]
@@ -126,6 +211,12 @@ block = "control.break"
 
 [[category.entry]]
 block = "control.continue"
+
+[[category.entry]]
+block = "coll.for_each"
+
+[[category.entry]]
+block = "coll.for_each_pair"
 
 [[category]]
 id = "io"
@@ -140,6 +231,9 @@ block = "io.print"
 block = "io.ask"
 preset = { inputs = { PROMPT = [{ str = "Your answer: " }] } }
 
+[[category.entry]]
+block = "io.decimals"
+
 [[category]]
 id = "functions"
 name = "Functions"
@@ -152,3 +246,116 @@ block = "func.define"
 
 [[category.entry]]
 block = "func.return"
+
+# Milestone M3's second wave added these four categories (docs/plans/m3-contracts/w2.md §2.1). The
+# editor does not show a category without entries.
+
+[[category]]
+id = "collections"
+name = "Collections"
+icon = "☰"
+colour = "collections"
+
+[[category.entry]]
+block = "coll.add"
+
+[[category.entry]]
+block = "coll.item"
+
+[[category.entry]]
+block = "coll.set_item"
+
+[[category.entry]]
+block = "coll.length"
+
+[[category.entry]]
+block = "coll.is_empty"
+
+[[category.entry]]
+block = "coll.list_of"
+
+[[category.entry]]
+block = "coll.contains"
+
+[[category.entry]]
+block = "coll.remove_at"
+
+[[category.entry]]
+block = "coll.remove_value"
+
+[[category.entry]]
+block = "coll.clear"
+
+[[category.entry]]
+block = "coll.sort"
+
+[[category.entry]]
+block = "coll.next"
+
+[[category.entry]]
+block = "coll.remove_next"
+
+[[category]]
+id = "types"
+name = "Types"
+icon = "◆"
+colour = "types"
+
+[[category.entry]]
+block = "type.struct"
+
+[[category.entry]]
+block = "type.new"
+
+[[category.entry]]
+block = "type.field"
+
+[[category.entry]]
+block = "type.set_field"
+
+[[category.entry]]
+block = "type.enum"
+
+[[category.entry]]
+block = "type.enum_value"
+
+[[category]]
+id = "files"
+name = "Files"
+icon = "▤"
+colour = "files"
+
+[[category.entry]]
+block = "file.for_each_line"
+preset = { extra = { hasFailed = true } }
+
+[[category.entry]]
+block = "file.open"
+preset = { extra = { hasFailed = true } }
+
+[[category.entry]]
+block = "file.read_line"
+
+[[category.entry]]
+block = "file.write"
+
+[[category.entry]]
+block = "file.exists"
+
+[[category]]
+id = "errors"
+name = "Errors"
+icon = "⚠"
+colour = "errors"
+
+[[category.entry]]
+block = "error.try"
+
+[[category.entry]]
+block = "error.throw"
+
+[[category.entry]]
+block = "error.message"
+
+[[category.entry]]
+block = "error.rethrow"

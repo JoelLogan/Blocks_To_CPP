@@ -1,8 +1,9 @@
 /**
  * The block editor's keys (docs/spec/04-user-interface.md §4.7), as one table: the keyboard plugin
  * binds exactly these, the canvas describes them to screen readers, and the manual accessibility
- * checklist (docs/manual-tests/m2-accessibility.md) lists them. Blockly's own keys and the
- * clipboard's are listed too, so the table is the whole map of the editor's keys.
+ * checklist (docs/manual-tests/m2-accessibility.md) lists them. Blockly's own keys, the
+ * clipboard's, and those of Quick Insert and toolbox search (editor/quick-insert/) are listed too,
+ * so the table is the whole map of the editor's keys.
  */
 
 /** Where a key works. */
@@ -38,6 +39,12 @@ export const KEY_MAP: readonly KeyHelp[] = [
   { scope: 'canvas', keys: 'Ctrl+D', action: 'Duplicate the block' },
   { scope: 'canvas', keys: 'Ctrl+Z / Ctrl+Y', action: 'Undo or redo' },
   { scope: 'canvas', keys: 'Ctrl+Enter', action: 'Open the block’s menu' },
+  {
+    scope: 'canvas',
+    keys: 'Ctrl+Space',
+    action: 'Quick Insert: type a block’s name or a line of code',
+  },
+  { scope: 'canvas', keys: 'Ctrl+F', action: 'Search the toolbox for a block' },
   { scope: 'canvas', keys: 'Ctrl+= / Ctrl+-', action: 'Zoom in or out' },
   { scope: 'canvas', keys: 'Ctrl+0', action: 'Reset the zoom to 100%' },
   { scope: 'move', keys: '↓ / ↑ (or → / ←)', action: 'Next or previous place for the block' },
@@ -64,7 +71,8 @@ export const KEY_MAP: readonly KeyHelp[] = [
 export const CANVAS_DESCRIPTION =
   'Arrow keys move between blocks and their parts. Enter edits a field. M moves a block. ' +
   'T opens the toolbox. Delete removes a block. Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+D copy, ' +
-  'cut, paste and duplicate. Ctrl+Z undoes. Ctrl+= and Ctrl+- zoom, Ctrl+0 resets the zoom.';
+  'cut, paste and duplicate. Ctrl+Z undoes. Ctrl+= and Ctrl+- zoom, Ctrl+0 resets the zoom. ' +
+  'Ctrl+Space opens Quick Insert, Ctrl+F searches the toolbox.';
 
 /** What the toolbox's blocks tell screen readers about their keys. */
 export const FLYOUT_DESCRIPTION =

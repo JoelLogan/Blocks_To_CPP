@@ -12,8 +12,11 @@ use b2c_ir::diag::{Location, Part};
 use b2c_ir::ids::{ModuleId, SymbolId};
 use b2c_model::{Block, Document, Input};
 
-use crate::access::{decl_field, is_statement_type, param_rows, statement_lists};
-use crate::scope::{COUNTER_LIST, ListKey, PARAMS_LIST};
+use crate::access::{
+    NAMESPACE_MEMBERS, NAMESPACE_MOUTH, catch_count, decl_field, is_statement_type, namespace_members,
+    param_rows, rows, statement_lists,
+};
+use crate::scope::{COUNTER_LIST, ITEM_LIST, ListKey, PARAMS_LIST};
 
 /// Deepest block nesting the analyser follows (statement and value nesting
 /// combined). A loaded project file cannot get close: its JSON nesting limit
@@ -23,7 +26,7 @@ pub(crate) const MAX_BLOCK_DEPTH: usize = 64;
 /// What a declaration declares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DeclKind {
-    /// A local variable (`var.declare`).
+    /// A local variable (`var.declare`, and `file.open`'s `FILE`).
     Variable,
     /// A function parameter.
     Parameter,
@@ -31,6 +34,23 @@ pub(crate) enum DeclKind {
     Counter,
     /// A function.
     Function,
+    /// A variable a loop over items declares for its body: a *for each*
+    /// item, a map's key and value, a file's line (w2.md §2.13).
+    LoopItem,
+    /// The error of a catch part, visible in that part only.
+    CatchVariable,
+    /// A global variable or constant (`var.global`).
+    Global,
+    /// A struct (`type.struct`).
+    Struct,
+    /// An enum (`type.enum`).
+    Enum,
+    /// A field of a struct (a row of `extra.fields`).
+    Field,
+    /// A value of an enum (a row of `extra.values`).
+    Enumerator,
+    /// A user namespace (`program.namespace`, w3-modules.md §2.12).
+    Namespace,
 }
 
 /// Whether a declaration is part of the program.
@@ -59,7 +79,8 @@ pub(crate) struct DeclInfo {
     pub(crate) location: Location,
     /// The statement lists enclosing it, outermost first (empty for functions).
     pub(crate) path: Vec<ListKey>,
-    /// For parameters: the function's name.
+    /// For parameters: the function's name; for fields and enum values: the
+    /// struct's or enum's name.
     pub(crate) owner: Option<String>,
 }
 
@@ -75,7 +96,7 @@ pub(crate) fn collect(document: &Document) -> BTreeMap<SymbolId, DeclInfo> {
         collector.module = index;
         collector.module_id = Some(module.id.clone());
         let mut blocks: Vec<&Block> = module.workspace.blocks.iter().collect();
-        blocks.sort_by(|a, b| a.id.cmp(&b.id));
+        Block::sort_by_id(&mut blocks);
         for block in blocks {
             collector.top_level(block);
         }
@@ -140,11 +161,20 @@ impl Collector {
         };
         match block.block_type.as_str() {
             "program.main" => {
-                let path = [ListKey::new(&block.id, "BODY")];
-                self.list(block, "BODY", &path, status, 1);
+                // With arguments (w2.md §1.9), `ARGV` encloses the body as a
+                // function's parameters do.
+                let mut path = Vec::new();
+                if main_has_args(block) {
+                    path.push(ListKey::new(&block.id, PARAMS_LIST));
+                    self.record(block, "ARGV", DeclKind::Variable, status, &path);
+                }
+                path.push(ListKey::new(&block.id, "BODY"));
+                self.list(block, "BODY", &mut path, status, 1);
                 self.other_statements(block, &["BODY"], 1, status);
             }
-            "func.define" => self.function(block, status),
+            "func.define" | "type.struct" | "type.enum" | "var.global" | "program.namespace" => {
+                self.member(block, status, 0);
+            }
             _ => self.anywhere(block, Self::off_program(status), 0),
         }
         // A loose stack (05 §5.4) is outside the program, like its head. The
@@ -154,6 +184,47 @@ impl Collector {
         for stacked in &block.stack {
             self.anywhere(stacked, DeclStatus::Detached, 0);
         }
+    }
+
+    /// A definition that may also sit in a namespace's mouth: a function, a
+    /// struct, an enum, a global or a namespace (w3-modules.md §2.12), at
+    /// namespace nesting `depth` (0 at the top level).
+    fn member(&mut self, block: &Block, status: DeclStatus, depth: usize) {
+        match block.block_type.as_str() {
+            "func.define" => self.function(block, status),
+            "program.namespace" => self.namespace(block, status, depth),
+            _ => {
+                self.definition(block, status);
+                self.other_statements(block, &[], 1, status);
+                self.inputs(block, 0, status);
+            }
+        }
+    }
+
+    /// A namespace and the definitions in its mouth, which are part of the
+    /// program like top-level ones (their paths are empty): a disabled
+    /// namespace disables them all. A block of another kind in the mouth is
+    /// not part of the program (the catalog reports it, `B2C-E0604`).
+    fn namespace(&mut self, block: &Block, status: DeclStatus, depth: usize) {
+        self.record(block, "NAME", DeclKind::Namespace, status, &[]);
+        if depth >= MAX_BLOCK_DEPTH {
+            return;
+        }
+        for nested in crate::access::statements(block, NAMESPACE_MOUTH) {
+            if !NAMESPACE_MEMBERS.contains(&nested.block_type.as_str()) {
+                self.anywhere(nested, Self::off_program(status), depth + 1);
+            }
+        }
+        for member in namespace_members(block) {
+            let status = if member.disabled && status == DeclStatus::Active {
+                DeclStatus::Disabled
+            } else {
+                status
+            };
+            self.member(member, status, depth + 1);
+        }
+        self.other_statements(block, &[NAMESPACE_MOUTH], 1, status);
+        self.inputs(block, 0, status);
     }
 
     fn function(&mut self, block: &Block, status: DeclStatus) {
@@ -176,19 +247,52 @@ impl Collector {
                 );
             }
         }
-        let body = [params[0].clone(), ListKey::new(&block.id, "BODY")];
-        self.list(block, "BODY", &body, status, 1);
+        let [params] = params;
+        let mut body = vec![params, ListKey::new(&block.id, "BODY")];
+        self.list(block, "BODY", &mut body, status, 1);
         self.other_statements(block, &["BODY"], 1, status);
     }
 
-    /// The statements of one list of `owner`, at `path`.
-    fn list(&mut self, owner: &Block, name: &str, path: &[ListKey], status: DeclStatus, depth: usize) {
+    /// A struct, an enum or a global (w2.md §2.2, §2.7): module-level names,
+    /// with the struct's fields and the enum's values (their rows).
+    fn definition(&mut self, block: &Block, status: DeclStatus) {
+        let (kind, key, row_kind) = match block.block_type.as_str() {
+            "type.struct" => (DeclKind::Struct, "fields", DeclKind::Field),
+            "type.enum" => (DeclKind::Enum, "values", DeclKind::Enumerator),
+            _ => {
+                self.record(block, "NAME", DeclKind::Global, status, &[]);
+                return;
+            }
+        };
+        self.record(block, "NAME", kind, status, &[]);
+        let owner = decl_field(block, "NAME").map(|d| d.name.clone()).ok();
+        for (i, row) in rows(block, key).into_iter().enumerate() {
+            if let Ok(row) = row {
+                let part = format!("{key}[{i}]");
+                self.record_symbol(
+                    &row.sym,
+                    &row.name,
+                    block,
+                    &part,
+                    row_kind,
+                    status,
+                    &[],
+                    owner.as_deref(),
+                );
+            }
+        }
+    }
+
+    /// The statements of one list of `owner`, at `path`. The path is one
+    /// stack for the whole walk: each block pushes its keys onto it and
+    /// pops them again, so that no statement copies its path.
+    fn list(&mut self, owner: &Block, name: &str, path: &mut Vec<ListKey>, status: DeclStatus, depth: usize) {
         for block in crate::access::statements(owner, name) {
             self.statement(block, path, status, depth);
         }
     }
 
-    fn statement(&mut self, block: &Block, path: &[ListKey], status: DeclStatus, depth: usize) {
+    fn statement(&mut self, block: &Block, path: &mut Vec<ListKey>, status: DeclStatus, depth: usize) {
         if depth > MAX_BLOCK_DEPTH {
             return;
         }
@@ -201,22 +305,57 @@ impl Collector {
             self.anywhere(block, Self::off_program(status), depth);
             return;
         }
-        let mut inner: Vec<ListKey> = path.to_vec();
+        // The length of the block's own path, to which its lists' keys are
+        // added (and a `for` loop's counter, which encloses them all).
+        let outer = path.len();
+        // The pseudo-list around a loop's `BODY` that holds what the loop
+        // declares for it (W2's loops over items, w2.md §2.13).
+        let mut body_prefix = None;
         match block.block_type.as_str() {
-            "var.declare" => self.record(block, "NAME", DeclKind::Variable, status, path),
+            "var.declare" | "file.open" => {
+                let field = if block.block_type == "file.open" {
+                    "FILE"
+                } else {
+                    "NAME"
+                };
+                self.record(block, field, DeclKind::Variable, status, path);
+            }
             "control.for_range" => {
-                inner.push(ListKey::new(&block.id, COUNTER_LIST));
-                self.record(block, "VAR", DeclKind::Counter, status, &inner);
+                path.push(ListKey::new(&block.id, COUNTER_LIST));
+                self.record(block, "VAR", DeclKind::Counter, status, path);
+            }
+            "coll.for_each" | "coll.for_each_pair" | "file.for_each_line" => {
+                let item = ListKey::new(&block.id, ITEM_LIST);
+                path.push(item.clone());
+                for field in loop_item_fields(&block.block_type) {
+                    self.record(block, field, DeclKind::LoopItem, status, path);
+                }
+                path.truncate(outer);
+                body_prefix = Some(item);
+            }
+            "error.try" => {
+                for i in 0..catch_count(block) {
+                    path.push(ListKey::new(&block.id, &format!("CATCH{i}")));
+                    self.record(block, &format!("NAME{i}"), DeclKind::CatchVariable, status, path);
+                    path.truncate(outer);
+                }
             }
             _ => {}
         }
+        let inner = path.len();
         let lists = statement_lists(block);
         let names: Vec<&str> = lists.iter().map(|(name, _)| name.as_str()).collect();
         for (name, _) in &lists {
-            let mut list_path = inner.clone();
-            list_path.push(ListKey::new(&block.id, name));
-            self.list(block, name, &list_path, status, depth + 1);
+            if name == "BODY"
+                && let Some(prefix) = &body_prefix
+            {
+                path.push(prefix.clone());
+            }
+            path.push(ListKey::new(&block.id, name));
+            self.list(block, name, path, status, depth + 1);
+            path.truncate(inner);
         }
+        path.truncate(outer);
         self.other_statements(block, &names, depth, status);
         self.inputs(block, depth, status);
     }
@@ -255,6 +394,19 @@ impl Collector {
         match block.block_type.as_str() {
             "var.declare" | "func.define" => self.record(block, "NAME", Self::kind_of(block), status, &[]),
             "control.for_range" => self.record(block, "VAR", DeclKind::Counter, status, &[]),
+            "file.open" => self.record(block, "FILE", DeclKind::Variable, status, &[]),
+            "coll.for_each" | "coll.for_each_pair" | "file.for_each_line" => {
+                for field in loop_item_fields(&block.block_type) {
+                    self.record(block, field, DeclKind::LoopItem, status, &[]);
+                }
+            }
+            "error.try" => {
+                for i in 0..catch_count(block) {
+                    self.record(block, &format!("NAME{i}"), DeclKind::CatchVariable, status, &[]);
+                }
+            }
+            "type.struct" | "type.enum" | "var.global" => self.definition(block, status),
+            "program.namespace" => self.record(block, "NAME", DeclKind::Namespace, status, &[]),
             _ => {}
         }
         for list in block.statements.values() {
@@ -285,6 +437,23 @@ impl Collector {
             DeclStatus::Detached
         }
     }
+}
+
+/// The `symbol_decl` fields of a loop over items, which its body sees
+/// (w2.md §1.2, §1.8).
+fn loop_item_fields(block_type: &str) -> &'static [&'static str] {
+    match block_type {
+        "coll.for_each" => &["ITEM"],
+        "coll.for_each_pair" => &["KEY", "VALUE"],
+        "file.for_each_line" => &["LINE"],
+        _ => &[],
+    }
+}
+
+/// Whether a `when program starts` block has *with arguments* ticked
+/// (`ARGS`, w2.md §1.9); a damaged tick counts as not ticked.
+pub(crate) fn main_has_args(block: &Block) -> bool {
+    crate::access::bool_field(block, "ARGS", false).unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -399,6 +568,90 @@ mod tests {
         assert_eq!(get(&decls, "x").status, DeclStatus::Detached);
         assert_eq!(get(&decls, "y").status, DeclStatus::Detached);
         assert_eq!(get(&decls, "z").status, DeclStatus::Disabled);
+    }
+
+    /// W2's declaring blocks (w2.md §2.13), before the blocks exist: their
+    /// packages test how the names are used.
+    #[test]
+    fn w2_declarations_are_collected_with_their_scopes() {
+        let decl = |sym: &str| json!({"sym": sym, "name": sym});
+        let d = doc(&json!([
+            {"id": "st", "type": "type.struct", "v": 1, "x": 0, "y": 0,
+             "fields": {"NAME": decl("Student")},
+             "extra": {"fields": [{"sym": "mark", "name": "mark", "type": "int"}]}},
+            {"id": "en", "type": "type.enum", "v": 1, "x": 0, "y": 200,
+             "fields": {"NAME": decl("Action")},
+             "extra": {"values": [{"sym": "Quit", "name": "Quit"}, {"sym": "Go", "name": "Go"}]}},
+            {"id": "gl", "type": "var.global", "v": 1, "x": 0, "y": 400, "fields": {"NAME": decl("count")}},
+            {"id": "main", "type": "program.main", "v": 1, "x": 0, "y": 600, "statements": {"BODY": [
+                {"id": "each", "type": "coll.for_each", "v": 1, "fields": {"ITEM": decl("item")},
+                 "statements": {"BODY": [declare("d1", "inner", false)]}},
+                {"id": "pair", "type": "coll.for_each_pair", "v": 1,
+                 "fields": {"KEY": decl("key"), "VALUE": decl("value")}},
+                {"id": "lines", "type": "file.for_each_line", "v": 1, "fields": {"LINE": decl("line")}},
+                {"id": "open", "type": "file.open", "v": 1, "fields": {"FILE": decl("file")}},
+                {"id": "try", "type": "error.try", "v": 1, "extra": {"catchCount": 2},
+                 "fields": {"NAME0": decl("e0"), "NAME1": decl("e1")},
+                 "statements": {"CATCH1": [declare("d2", "in_catch", false)]}}
+            ]}}
+        ]));
+        let decls = collect(&d);
+        let key = |block: &str, list: &str| ListKey::new(&BlockId::new(block).expect("id"), list);
+        let main = key("main", "BODY");
+
+        let student = get(&decls, "Student");
+        assert_eq!(
+            (student.kind, student.status),
+            (DeclKind::Struct, DeclStatus::Active)
+        );
+        assert!(student.path.is_empty());
+        let mark = get(&decls, "mark");
+        assert_eq!(
+            (mark.kind, mark.owner.as_deref()),
+            (DeclKind::Field, Some("Student"))
+        );
+        assert_eq!(
+            mark.location.part,
+            Part::Field {
+                name: String::from("fields[0]")
+            }
+        );
+        assert_eq!(get(&decls, "Action").kind, DeclKind::Enum);
+        let go = get(&decls, "Go");
+        assert_eq!(
+            (go.kind, go.owner.as_deref()),
+            (DeclKind::Enumerator, Some("Action"))
+        );
+        assert_eq!(
+            go.location.part,
+            Part::Field {
+                name: String::from("values[1]")
+            }
+        );
+        let count = get(&decls, "count");
+        assert_eq!((count.kind, count.status), (DeclKind::Global, DeclStatus::Active));
+
+        // A loop's item is in the pseudo-list around its body, which the
+        // body's own declarations are inside.
+        let item = get(&decls, "item");
+        assert_eq!(item.kind, DeclKind::LoopItem);
+        assert_eq!(item.path, vec![main.clone(), key("each", ITEM_LIST)]);
+        assert_eq!(
+            get(&decls, "inner").path,
+            vec![main.clone(), key("each", ITEM_LIST), key("each", "BODY")]
+        );
+        for name in ["key", "value", "line"] {
+            assert_eq!(get(&decls, name).kind, DeclKind::LoopItem, "{name}");
+        }
+        let file = get(&decls, "file");
+        assert_eq!((file.kind, file.path), (DeclKind::Variable, vec![main.clone()]));
+
+        // A caught error is in its catch part only.
+        let e1 = get(&decls, "e1");
+        assert_eq!(e1.kind, DeclKind::CatchVariable);
+        assert_eq!(e1.path, vec![main.clone(), key("try", "CATCH1")]);
+        assert_eq!(get(&decls, "e0").path, vec![main.clone(), key("try", "CATCH0")]);
+        assert_eq!(get(&decls, "in_catch").path, vec![main, key("try", "CATCH1")]);
     }
 
     #[test]

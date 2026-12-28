@@ -20,7 +20,10 @@ import {
   type B2cMutatorName,
 } from './types';
 
-/** The mutator of each catalog block with variable parts (as block registration maps them). */
+/**
+ * The mutator of each catalog block with variable parts (as block registration maps them), and of
+ * no other: the blocks of milestone M3's wave W2 too (docs/plans/m3-contracts/w2.md §2.13).
+ */
 export const TEST_MUTATOR_FOR_BLOCK: Readonly<Record<string, B2cMutatorName>> = {
   'io.print': B2C_MUTATOR_ITEMS,
   'text.join': B2C_MUTATOR_ITEMS,
@@ -29,6 +32,17 @@ export const TEST_MUTATOR_FOR_BLOCK: Readonly<Record<string, B2cMutatorName>> = 
   'func.call': B2C_MUTATOR_CALL_ARGS,
   'func.call_stmt': B2C_MUTATOR_CALL_ARGS,
   'func.define': B2C_MUTATOR_PARAMS,
+  // W2 (w2.md §2.13).
+  'coll.list_of': B2C_MUTATOR_ITEMS,
+  'file.write': B2C_MUTATOR_ITEMS,
+  'control.switch': B2C_MUTATOR_IF,
+  'error.try': B2C_MUTATOR_IF,
+  'file.for_each_line': B2C_MUTATOR_IF,
+  'file.open': B2C_MUTATOR_IF,
+  'type.new': B2C_MUTATOR_CALL_ARGS,
+  'type.struct': B2C_MUTATOR_PARAMS,
+  'type.enum': B2C_MUTATOR_PARAMS,
+  'text.format': B2C_MUTATOR_ITEMS,
 };
 
 /** A field holding any value, such as `{ref}` or `{sym, name}`. */
@@ -58,6 +72,7 @@ function layout(def: BlockDefJson, withAnchor: boolean): TestInput[] {
     ...def.statements
       .filter((statement) => statement.repeat !== null || statement.when !== null)
       .map((statement) => statement.name),
+    ...def.fields.filter((field) => field.repeat !== null).map((field) => field.name),
   ]);
   const inputs: TestInput[] = [];
   const mentioned = new Set<string>();
@@ -113,7 +128,7 @@ function layout(def: BlockDefJson, withAnchor: boolean): TestInput[] {
     }
   }
   for (const field of def.fields) {
-    if (!mentioned.has(field.name)) {
+    if (!mentioned.has(field.name) && !variable.has(field.name)) {
       pending.push({ field });
     }
   }
@@ -140,11 +155,17 @@ function testField(def: FieldDefJson): Blockly.Field {
     case 'dropdown':
       return dropdown(def.options.map(([label, value]) => [label, value]));
     case 'type':
-      return dropdown(def.types.map((type) => [type, type]));
+      // A type field may list no types (w2.md §2.1): any value (a user type's key) stands in.
+      return def.types.length === 0
+        ? new ValueField('')
+        : dropdown(def.types.map((type) => [type, type]));
     case 'checkbox':
       return new Blockly.FieldCheckbox(def.default === true);
     case 'text':
     case 'number':
+    case 'header':
+    case 'namespace':
+    case 'module':
       return new Blockly.FieldTextInput(text ?? '');
     case 'symbol_decl':
     case 'symbol_ref':
@@ -181,7 +202,8 @@ export function defineTestBlocks(options: TestBlockOptions = {}): void {
             }
           }
         }
-        if (def.shape === 'statement') {
+        if (def.shape === 'statement' || def.namespaceMember === true) {
+          // A namespace member also has the two connections (w3-modules.md §2.12).
           this.setPreviousStatement(true);
           this.setNextStatement(true);
         } else if (def.shape === 'reporter' || def.shape === 'predicate') {

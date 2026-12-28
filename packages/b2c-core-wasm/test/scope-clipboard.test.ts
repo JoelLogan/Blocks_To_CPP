@@ -15,8 +15,9 @@ import type {
   Diagnostic,
   PastePrepareResult,
   PasteTarget,
+  PreviewOptions,
   StaticConversion,
-  StaticType,
+  TypeJson,
 } from '../src/index';
 import { CoreError, initCoreFromBytes, randomSeedHex } from '../src/index';
 
@@ -30,6 +31,7 @@ const codes = (diagnostics: Diagnostic[]) => diagnostics.map((d) => d.code);
 /** The names of the symbols in an answer (`null`, no answer, has none). */
 const names = (symbols: { name: string }[] | null) => (symbols ?? []).map((s) => s.name);
 const seed = (n: number) => n.toString(16).padStart(64, '0');
+const FOUR: PreviewOptions = { indentWidth: 4 };
 
 /** A JSON tree as plain data, for the tests' own edits. */
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -135,25 +137,16 @@ function otherDocument(): string {
   return JSON.stringify(tree, null, 2);
 }
 
-/** The analyser's conversion rule (`b2c_lang::conversion`), written out from its documentation. */
-function expectedConversion(from: StaticType, to: StaticType): StaticConversion {
-  const numbers: StaticType[] = ['int', 'double', 'char'];
-  if (from === 'error' || to === 'error' || from === to) {
-    return 'same';
-  }
-  if ((from === 'bool' && numbers.includes(to)) || (numbers.includes(from) && to === 'bool')) {
-    return 'boolNumber';
-  }
-  if (
-    (to === 'double' && (from === 'int' || from === 'char')) ||
-    (from === 'char' && to === 'int')
-  ) {
-    return 'widening';
-  }
-  if ((from === 'double' && (to === 'int' || to === 'char')) || (from === 'int' && to === 'char')) {
-    return 'narrowing';
-  }
-  return 'invalid';
+/**
+ * The shared type fixture that b2c-lang writes (docs/plans/m3-contracts/types.md §9): the sample
+ * types and the analyser's conversion between every pair of them.
+ */
+function typeFixture(): {
+  samples: { type: TypeJson }[];
+  conversions: StaticConversion[][];
+} {
+  const text = readFileSync(repo('packages/blockly-ext/src/types/fixture.json'), 'utf8');
+  return JSON.parse(text) as { samples: { type: TypeJson }[]; conversions: StaticConversion[][] };
 }
 
 /** The rows of tests/security/clipboard/README.md: file and loader codes (null: accepted). */
@@ -263,15 +256,21 @@ describe.skipIf(!built && !required)('scope and clipboard in the built core', ()
   });
 
   describe('conversionTable', () => {
-    it('is the analyser rule for every pair', () => {
+    it('is the analyser rule for every pair of the fixture samples, as type terms', () => {
       const table: ConversionRow[] = core.conversionTable();
-      const types: StaticType[] = ['void', 'bool', 'char', 'int', 'double', 'string', 'error'];
-      expect(table).toHaveLength(49);
+      const fixture = typeFixture();
+      const types = fixture.samples.map((sample) => sample.type);
+      expect(types).toContain('std::string');
+      expect(types).toContainEqual({ 'std::vector': 'int' });
+      expect(table).toHaveLength(types.length * types.length);
       expect(table).toEqual(
-        types.flatMap((from) =>
-          types.map((to) => ({ from, to, conversion: expectedConversion(from, to) })),
+        types.flatMap((from, i) =>
+          types.map((to, j) => ({ from, to, conversion: fixture.conversions[i]?.[j] })),
         ),
       );
+      // M2's rule, written out: text to a number does not convert.
+      expect(table).toContainEqual({ from: 'std::string', to: 'int', conversion: 'invalid' });
+      expect(table).toContainEqual({ from: 'int', to: 'double', conversion: 'widening' });
     });
   });
 
@@ -279,7 +278,7 @@ describe.skipIf(!built && !required)('scope and clipboard in the built core', ()
     it('copies blocks with their outside references and their C++', () => {
       const game = example('guessing_game');
       core.update(game, { indentWidth: 4 });
-      const made = core.clipboardMake(game, ['b009']);
+      const made = core.clipboardMake(game, ['b009'], FOUR);
       if (!made.ok) {
         throw new Error('the copy failed');
       }
@@ -293,9 +292,51 @@ describe.skipIf(!built && !required)('scope and clipboard in the built core', ()
       expect(made.payload).not.toContain('"x"');
     });
 
+    it("cuts the C++ from the applied preview it is given, at the options' indent width", () => {
+      const game = example('guessing_game');
+      for (const indentWidth of [2, 4] as const) {
+        const preview = core.update(game, { indentWidth });
+        if (preview.contentHash === null || preview.sourceMap === null) {
+          throw new Error('the preview failed');
+        }
+        const reuse = {
+          contentHash: preview.contentHash,
+          indentWidth,
+          files: preview.files,
+          sourceMap: preview.sourceMap,
+        };
+        for (const ids of [['b009'], ['b004'], ['b005', 'b009']]) {
+          const analysed = core.clipboardMake(game, ids, { indentWidth });
+          expect(core.clipboardMake(game, ids, { indentWidth }, reuse)).toEqual(analysed);
+        }
+        // Another width than the preview's: generated at the options' width.
+        const other = indentWidth === 2 ? 4 : 2;
+        const made = core.clipboardMake(game, ['b009'], { indentWidth: other }, reuse);
+        expect(made).toEqual(core.clipboardMake(game, ['b009'], { indentWidth: other }));
+        expect(made.ok && made.text?.includes(`\n${' '.repeat(other)}std::cout`)).toBe(true);
+      }
+      // A malformed preview is refused.
+      const preview = core.update(game, FOUR);
+      const broken = {
+        contentHash: 'not a hash',
+        indentWidth: 4,
+        files: preview.files,
+        sourceMap: preview.sourceMap ?? {
+          version: 2,
+          modules: [],
+          blocks: [],
+          parts: [],
+          files: [],
+        },
+      } as const;
+      expect(() => core.clipboardMake(game, ['b009'], FOUR, broken)).toThrow(
+        expect.objectContaining({ kind: 'invalidArguments' }) as Error,
+      );
+    });
+
     it('round-trips: a paste next to the original builds', () => {
       const game = example('guessing_game');
-      const made = core.clipboardMake(game, ['b009']);
+      const made = core.clipboardMake(game, ['b009'], FOUR);
       if (!made.ok) {
         throw new Error('the copy failed');
       }
@@ -314,7 +355,7 @@ describe.skipIf(!built && !required)('scope and clipboard in the built core', ()
     });
 
     it('re-binds by name where the names are visible, and gives E0201 elsewhere', () => {
-      const made = core.clipboardMake(example('guessing_game'), ['b009']);
+      const made = core.clipboardMake(example('guessing_game'), ['b009'], FOUR);
       if (!made.ok) {
         throw new Error('the copy failed');
       }
@@ -342,7 +383,7 @@ describe.skipIf(!built && !required)('scope and clipboard in the built core', ()
     });
 
     it('re-binds a paste on the canvas with the parked scope, the end of main', () => {
-      const made = core.clipboardMake(example('guessing_game'), ['b009']);
+      const made = core.clipboardMake(example('guessing_game'), ['b009'], FOUR);
       if (!made.ok) {
         throw new Error('the copy failed');
       }
@@ -357,7 +398,7 @@ describe.skipIf(!built && !required)('scope and clipboard in the built core', ()
 
     it('gives fresh IDs on every duplicate (1,000 times, the document still loads)', () => {
       let document = example('guessing_game');
-      const made = core.clipboardMake(document, ['b005']);
+      const made = core.clipboardMake(document, ['b005'], FOUR);
       if (!made.ok) {
         throw new Error('the copy failed');
       }
@@ -390,7 +431,7 @@ describe.skipIf(!built && !required)('scope and clipboard in the built core', ()
 
     it('refuses generated attacks with the loader codes', () => {
       const game = example('guessing_game');
-      const made = core.clipboardMake(game, ['b005']);
+      const made = core.clipboardMake(game, ['b005'], FOUR);
       if (!made.ok) {
         throw new Error('the copy failed');
       }
@@ -423,7 +464,7 @@ describe.skipIf(!built && !required)('scope and clipboard in the built core', ()
 
     it('refuses bad arguments with CoreError', () => {
       const game = example('guessing_game');
-      const made = core.clipboardMake(game, ['b005']);
+      const made = core.clipboardMake(game, ['b005'], FOUR);
       if (!made.ok) {
         throw new Error('the copy failed');
       }
@@ -436,8 +477,10 @@ describe.skipIf(!built && !required)('scope and clipboard in the built core', ()
         }
         throw new Error('expected a CoreError');
       };
-      expect(invalid(() => core.clipboardMake(game, ['nope']))).toBe('invalidArguments');
-      expect(invalid(() => core.clipboardMake(game, ['b005', 'b005']))).toBe('invalidArguments');
+      expect(invalid(() => core.clipboardMake(game, ['nope'], FOUR))).toBe('invalidArguments');
+      expect(invalid(() => core.clipboardMake(game, ['b005', 'b005'], FOUR))).toBe(
+        'invalidArguments',
+      );
       const target: PasteTarget = { module: 'mod_main', block: null, input: null };
       expect(invalid(() => core.pastePrepare(made.payload, game, target, 'short'))).toBe(
         'invalidArguments',
@@ -448,7 +491,7 @@ describe.skipIf(!built && !required)('scope and clipboard in the built core', ()
         ),
       ).toBe('invalidArguments');
       // The instance keeps working.
-      expect(core.version().catalog).toBe('1.2.0');
+      expect(core.version().catalog).toBe('1.3.0');
     });
   });
 });

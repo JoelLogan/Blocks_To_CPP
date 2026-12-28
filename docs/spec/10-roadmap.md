@@ -16,7 +16,8 @@
 > problems on blocks and in a list, the setup page, a console with Stop and
 > exit decoding, projects with autosave and crash recovery, workspace trust
 > and Restricted Mode, the validated clipboard and the reload of files
-> changed outside the app, behind the hardened IPC contract of 36 commands.
+> changed outside the app, behind the hardened IPC contract of 36 commands
+> (39 since M3's wave W3).
 > The guessing-game exit test, assembled from the *Empty* template, and the
 > breadth E2E flows pass in CI on both systems (commit `8c531d3`); the visual
 > diff of the canvas, and since 2026-10-15 of the window's chrome, runs there
@@ -232,16 +233,63 @@ the getting-started guide describe the polished editor.
 
 ### M3: Language breadth I
 
-* Expression slots and Quick Insert. Type picker. Collections, strings,
-  structs, enums, files, errors, random and time.
+> **Status (2026-10-28).** Waves W1 (types and typed slots) and W2 (the
+> language blocks) are done. Three slices of the later waves were merged
+> into the M3 branch on 2026-10-28: W3's export, run and settings slice
+> (close-input, run options, export to CMake and Make, the project settings
+> page; multi-module projects remain), W4's first slice (Appearance, expert
+> mode and the gating service) and W5's first item (the preview worker's
+> spike, behind a flag).
+> The ten assignments of the exit are green (`M3 assignments: 10 of 10
+> green`): every block project builds and runs on its golden data. W2's
+> integration step ([W2 contract §5.3](../plans/m3-contracts/w2.md#53-the-integration-step))
+> ran the full checks, the every-g++ forms test on a project with every
+> catalog block, the Linux E2E suite at four window sizes and the native
+> benchmark of W2's blocks; `webview.drag-typed-1000.frame-p95-all` is
+> still reported, so W3's integration gates it. What remains is listed in
+> [next steps §3.4](../plans/next-steps.md#34-waves).
+>
+> **W3 (2026-11-20).** Wave W3 is done: multi-module projects with headers
+> (functions, structs, enums, globals and constants across modules), the
+> module strip, the project name on the project settings page, the
+> *namespace* and *use namespace … in this file* blocks with Textbook style
+> and the M3 subset of the lookup model, and the per-unit object cache
+> ([W3 contract](../plans/m3-contracts/w3-modules.md)). The if-time sweep
+> (*use namespace … here*, the standard sub-namespaces, *use header of
+> module*) moved to M4; all three were built in M3 after wave W4. Its
+> record is in
+> [next steps §3.9](../plans/next-steps.md#39-w3-done-and-what-remains).
+
+* Expression slots and Quick Insert (typing in slots, *Expand into blocks*
+  and *Collapse to text*, and Quick Insert's statements read by the
+  compiler core's parser done 2026-12-21 to 2026-12-24 in R13,
+  [03 §3.4](03-block-language.md#34-expression-slots),
+  [§3.14](03-block-language.md#314-quick-insert-type-to-block); the forms
+  whose types come later and *Insert as Raw C++* moved to M4). Type
+  picker. Collections, strings,
+  structs, enums, files, errors, random and time (the collection, text,
+  struct, enum, file and error blocks, *wait* and *random decimal* done
+  2026-10-28 in wave W2, [03 §3.7](03-block-language.md#37-block-catalog-by-category);
+  the file blocks that do not open a file, a random seed, the clock and the
+  stopwatch moved to M4).
 * Multi-module projects with headers. Export to CMake/Make. Friendly
-  message catalog for g++ errors. Support helpers.
+  message catalog for g++ errors. Support helpers. (Multi-module projects,
+  the header split, `b2c_support.hpp` and the object cache done in wave W3,
+  [06 §6.7](06-compiler-pipeline.md#67-ordering-and-declarations).)
 * Global variables and constants (with a const/constexpr suggestion), math
   functions and text/number conversions. Organisation blocks (namespace, use
   header, use namespace, static_assert) and the textbook-style
-  `using namespace std` project setting (Q4).
+  `using namespace std` project setting (Q4). (Globals and constants, with
+  `constexpr` chosen by the analyser, the math functions, the conversions,
+  *use header* and *check at compile time* done in wave W2; *namespace*,
+  *use namespace … in this file* and Textbook style done in wave W3, without
+  Textbook style's preview; *use namespace … here* and the standard
+  sub-namespaces done after wave W4, as W3's contract has them, and *use
+  header of module* after them.)
 * The expert-mode switch (Q8): Friendly/C++ block labels and *Show advanced
-  blocks*. Toolbox search. A project settings dialog (standard, options,
+  blocks* (done in wave W4, on the Settings page,
+  [04 §4.12](04-user-interface.md#412-settings-page)). Toolbox search (done
+  in wave W4, [04 §4.2](04-user-interface.md#42-toolbox)). A project settings dialog (standard, options,
   build configurations, defines) and run options (arguments, working
   directory, stdin from a file, run in an external terminal).
 * Ending a program's input: in pipe mode, where Ctrl+D is an ordinary byte, a
@@ -252,33 +300,46 @@ the getting-started guide describe the polished editor.
   command to the IPC contract.
 * Quick fixes on diagnostics, applied as one undo step. *Copy bug report* for
   suspected generator bugs. Feature gating by C++ standard and toolchain
-  capability, with fallbacks. A snapshot test of every catalog block's
-  default C++, compiled with `-fsyntax-only`.
+  capability, with fallbacks. (Done in wave W4: five quick fixes and *Copy
+  bug report*, [04 §4.4](04-user-interface.md#44-diagnostics-ux); the
+  gating service, [04 §4.2](04-user-interface.md#42-toolbox); the friendly
+  g++ messages, [07 §7.5.3](07-toolchain-build-run.md#753-diagnostics-capture-and-mapping);
+  the type picker and Quick Insert's one-liners,
+  [03 §3.5.1](03-block-language.md#351-the-type-picker).) A snapshot test of every catalog block's
+  default C++, compiled with `-fsyntax-only` (done 2026-10-25,
+  [09 §9.2](09-quality-and-delivery.md#92-testing-strategy)).
 * `switch` (with fall-through), `do … while`, `wait`, *with arguments* on
   *when program starts* (a checkbox, not a second block), overloads, default
   arguments and the *moved* parameter mode. Type-specific variable
   operations, and with *Show advanced blocks* the bitwise compound
-  assignments. The project name in the project settings dialog.
+  assignments. (Done in wave W2, falling through as the block *go on into
+  the next case*; the *moved* parameter mode moved to M4, where `move`
+  arrives.)
+* The project name in the project settings dialog (done in wave W3: the
+  page's *Project* section, [04 §4.1](04-user-interface.md#41-main-window-layout)).
 * The type and slot foundations: an open type representation, typed slots,
   catalog schema extensions (including the catalog's `headers`),
   `text + "x"` where C++ allows it, and constant folding for overflow and
-  division by zero.
+  division by zero (done 2026-10-25: [ADR-0017](../adr/0017-open-type-representation.md),
+  [ADR-0018](../adr/0018-slot-typing.md), project format version 2 and
+  catalog 1.3.0; the blocks that use them come next).
 * From the M2 polish wave (owner's decisions of 2026-10-10):
   * the live preview in a Web Worker (ADR-0016, after a single `update()`
     export), with a compact source map and a C++ panel that pauses while
     hidden;
   * the small-program benchmarks gated, once the toolbox refreshes per
-    section and a baseline has been measured;
-  * Blockly 13, continuous-toolbox 13 and xterm.js 6.1 with its add-ons,
-    after a spike that also checks which workarounds the
-    [upstream reports](../plans/upstream/README.md) let go; the
-    patched Blockly render management and a linear `getDescendants`, if
-    [ADR-0014](../adr/0014-extending-blockly.md) and the measurement allow
-    it;
+    section and a baseline has been measured (the refresh's precondition met
+    in wave W2: the flyout keeps its unchanged blocks between showings, and
+    the `declare-variable` benchmarks report its refresh);
+  * Blockly 13, continuous-toolbox 13 and xterm.js 6.1 (M3-3), and the
+    patched Blockly render management with a linear `getDescendants`
+    (M3-2): moved after M3 by wave W0's spike, to M4 with their conditions
+    (below);
   * lowering parked stacks for the scope query and block types
     ([ADR-0012](../adr/0012-parked-blocks.md));
   * the Appearance setting (System, Light, Dark) after a `[data-theme]`
-    token refactor, with the console's colours following it, and, if still
+    token refactor, with the console's colours following it (done in wave
+    W4, [04 §4.8](04-user-interface.md#48-accessibility)), and, if still
     wanted, *Clear the console when a run starts*;
   * `pnpm doctor`, and a weekly job that follows `BUILDING.md`'s Debian
     steps in Debian 12 and 13 containers;
@@ -286,12 +347,93 @@ the getting-started guide describe the polished editor.
     newer `g++-N` names, and the skipped-lines marker on Windows;
   * every polish item moved past the cut line.
 * **Exit:** a typical intro-CS course's assignments (I/O, loops, functions,
-  vectors, structs, files) can be completed. Each has a golden test.
+  vectors, structs, files) can be completed. Each has a golden test. The
+  assignments are the ten of decision M3-D1, kept as acceptance tests in
+  [`tests/assignments/`](../../tests/assignments/README.md) until each one's
+  block project passes and joins the golden tests (met for the ten on
+  2026-10-28: each is an example with its golden test).
 
 ### M4: Language breadth II
 
 * Classes (inheritance, virtual, operators, special members), lambdas,
   memory and smart pointers, templates and constraints, concurrency.
+* From M3's expression slots (R13, owner decisions EXP-5, EXP-6 and EXP-10
+  of 2026-12-21, [contract §11](../plans/m3-contracts/expr-slots.md#11-decisions-for-the-owner));
+  until then a slot or a Quick Insert line explains each
+  ([03 §3.4](03-block-language.md#34-expression-slots)):
+  * `->`, unary `*` and `&`, `this` and `nullptr` in slots, which need the
+    pointer and reference types and the class blocks;
+  * `const_cast` and `dynamic_cast`, which need `const` and reference
+    types and class hierarchies (`static_cast` to the four basic types is
+    M3's);
+  * template arguments on a name (`f<int>(x)`, `std::max<int>(a, b)`),
+    which need templates and the `std` pack's metadata;
+  * `<=>`, which needs a type for its result (`std::strong_ordering` and
+    its kin) and a block that reads one;
+  * the number suffixes as types (`5u`, `10L`, `10LL`, `3uz`, `2.5f`), which
+    need `unsigned`, `long`, `long long`, `std::size_t` and `float` in the
+    IR and the type picker; until then they are read and refused
+    (`B2C-E0310`, [08 §8.4.4](08-security.md#844-numbers)), and octal
+    needs *number*'s dropdown;
+  * library names in slots beyond the M3 blocks' closed table, with the
+    `std` pack and the generic member block (a member call outside the
+    table is `B2C-E0445`);
+  * *Insert as Raw C++* in Quick Insert, with the Raw C++ blocks
+    ([03 §3.10](03-block-language.md#310-raw-c-blocks)).
+* From M3's performance and platform work (from the M2 polish wave), moved
+  after M3 by wave W0's spike
+  ([record](../plans/m3-spike-blockly13.md),
+  [W5 contract §1](../plans/m3-contracts/w5-performance.md#1-scope)):
+  * Blockly 13, continuous-toolbox 13 and xterm.js 6.1 with its add-ons
+    (M3-3). The spike was not clean (4 of 105 Linux E2E tests and 79 unit
+    tests failed, the slots drew differently, dragging at 5,000 blocks was
+    16.7 % slower, and Blockly 13's own keyboard navigation is a product
+    decision), so under decision M3-D7 the upgrade waits until after M3;
+    xterm.js 6.1 needs a stable release. It also checks which workarounds
+    the [upstream reports](../plans/upstream/README.md) let go.
+  * The patched Blockly render management and a linear `getDescendants`
+    (M3-2), under [ADR-0014](../adr/0014-extending-blockly.md)'s rules and
+    as the measurement allows: P-3's spike justified it (an edit at the end
+    of a 1,000-block program drew in 20 ms instead of 440 ms,
+    [the patch](../plans/upstream/blockly-render-management.md)); if
+    Blockly 13 comes first, the patch is made again against its render
+    management and measured again. It is what still keeps a paste or a
+    duplicate at 1,000 blocks over N12's 100 ms, and what shortens the one
+    task left in typing into a slot there, the drawing when typing pauses
+    (about 0.6–1 s at the end of a 1,000-block `main`,
+    [09 §9.2](09-quality-and-delivery.md#92-testing-strategy)).
+* From M3's close-out (wave W6, the owner's decision of 2026-12-27): a
+  nightly benchmark gate on Windows that the hosted runners' variance does
+  not trip. M3's nightly only reports there
+  ([09 §9.2](09-quality-and-delivery.md#92-testing-strategy)); M4 normalises
+  each Windows metric against a calibration benchmark measured in the same
+  run (or moves the job to a dedicated runner), shows on the default
+  branch's history that unchanged code passes, and then gates Windows again.
+  The same calibration covers Linux's `webview.drag-5000.frame-p95-all`,
+  which the default branch's unchanged code measured at 26–57 ms over six
+  nights (it stays gated meanwhile).
+* From M3's close-out (the owner's decision of 2026-12-27, after the A/B
+  run that found cold start 12.2% and the longest task after a selection
+  at 1,000 blocks 13.8% slower than at M2, both accepted for M3):
+  * find what makes a click on a block restyle the whole page and stop it.
+    At 1,000 blocks a click deep in `main` takes 0.5–1.4 s, about as long
+    as restyling the page's ~30,000 elements, and it did at M2 too;
+    without the restyle it should take about as long as a click near the
+    top (50–100 ms);
+  * draw the toolbox's flyout lazily at start (M3's has 1,898 elements,
+    M2's 863), so cold start no longer pays for categories not yet shown.
+* From M3's wave W2: *moved* parameters (with `move`), the generic member
+  block (with the `std` pack's metadata), the file blocks that act on files
+  no block opened (*delete file*, *create folder*, *for each file in
+  folder*, with the filesystem pack and its threat review), a random seed,
+  the clock and the stopwatch, and *read word* with the other console
+  stream blocks ([W2 contract §1.10](../plans/m3-contracts/w2.md#110-not-in-w2)).
+  The structured binding waits until pairs exist, after M3.
+* From M3's wave W3 ([W3 contract §1.8](../plans/m3-contracts/w3-modules.md#18-not-in-w3)):
+  Textbook style's preview, *Rename all and turn
+  on* and the hovers that explain `::`; the lookup model's rules for
+  classes, Raw C++ and library packs; and the background probe of a
+  toolchain newer than the standard-name table.
 * Library-pack system (the `std` pack complete), library profiles, generic
   member block, Raw C++ blocks. First decided: whether building a project
   created in the app asks for trust once it holds Raw C++ or libraries
@@ -377,7 +519,7 @@ drop glib 0.18 and its tracked advisory (`osv-scanner.toml`).
 
 | Risk | Likelihood | Impact | Mitigation |
 |------|------------|--------|------------|
-| Blockly performance in WebKitGTK on large workspaces | Medium | Medium | The first readings, taken locally on Linux under a virtual display without a GPU, are above N3 and N4: the preview task at 1,000 blocks about 120 ms at p95 (the native pipeline alone about 19 ms), and dragging at 5,000 blocks about 50 ms per frame at p95. CI's readings for dragging at 5,000 blocks (p95) are 40 ms on Linux and 914 ms on Windows. In the app (2026-10-10, debug backend, Linux without a GPU): selecting 1.2 s, an edit at the end of `main` 0.85 s, dragging a 1,000-block stack 14 s in all; a toolbox rebuild 0.13–0.17 s at 40 blocks. Benchmarked on 2026-10-12/13 (debug backend, end-to-end frontend build, after the preview churn was reduced): the longest task after a click at 1,000 blocks about 1.2 s (the toolbox's rebuild about 0.55 s of it), an edit until the page settles with the C++ panel shown about 1.4 s at p95, the preview task about 100 ms at p95 (120 ms before P-2). Mitigation: gated benchmarks with A/B runs ([09 §9.2](09-quality-and-delivery.md#92-testing-strategy)); a patched and upstreamed render management and a linear `getDescendants` (M3, if the measurement justifies the patch under [ADR-0014](../adr/0014-extending-blockly.md)); the preview in a Web Worker ([02 §2.6](02-architecture.md#26-process-model-and-concurrency), M3); per-function views (M5). Also per-module canvases and collapse/virtualisation. Fallback: recommend splitting modules. |
+| Blockly performance in WebKitGTK on large workspaces | Medium | Medium | The first readings, taken locally on Linux under a virtual display without a GPU, are above N3 and N4: the preview task at 1,000 blocks about 120 ms at p95 (the native pipeline alone about 19 ms), and dragging at 5,000 blocks about 50 ms per frame at p95. CI's readings for dragging at 5,000 blocks (p95) are 40 ms on Linux and 914 ms on Windows. In the app (2026-10-10, debug backend, Linux without a GPU): selecting 1.2 s, an edit at the end of `main` 0.85 s, dragging a 1,000-block stack 14 s in all; a toolbox rebuild 0.13–0.17 s at 40 blocks. Benchmarked on 2026-10-12/13 (debug backend, end-to-end frontend build, after the preview churn was reduced): the longest task after a click at 1,000 blocks about 1.2 s (the toolbox's rebuild about 0.55 s of it), an edit until the page settles with the C++ panel shown about 1.4 s at p95, the preview task about 100 ms at p95 (120 ms before P-2). Mitigation: gated benchmarks with A/B runs ([09 §9.2](09-quality-and-delivery.md#92-testing-strategy)); a patched and upstreamed render management and a linear `getDescendants` (moved after M3, to M4, as the measurement justifies the patch under [ADR-0014](../adr/0014-extending-blockly.md)); the preview in a Web Worker ([02 §2.6](02-architecture.md#26-process-model-and-concurrency), M3); per-function views (M5). Also per-module canvases and collapse/virtualisation. Fallback: recommend splitting modules. |
 | Rendering differences between WebView2 and WebKitGTK | Medium | Low | E2E on both, a visual-diff test of the core canvas, avoid cutting-edge CSS |
 | Type-checker false positives frustrate users | Medium | High | Gradual typing; only report certain errors; defer to g++; a differential test oracle |
 | Windows toolchain variety (broken PATHs, mixed runtimes) | High | Medium | Strong probing, health checks, clear guided setup, a wide manual test matrix |

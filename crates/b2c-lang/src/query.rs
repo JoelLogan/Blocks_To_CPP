@@ -17,23 +17,48 @@
 //!   answers like it ([`ScopeIndex::record_tree`], called by the lowering);
 //! * a *parked* block (a top-level statement, reporter or predicate, the
 //!   blocks stacked below a top-level block, and every block nested in them,
-//!   ADR-0012) answers with the parked scope of its module: what is visible
-//!   at the end of the module's `main` body, or the module's functions alone
-//!   when it has no `main` ([`ScopeIndex::record_unlowered`]);
+//!   ADR-0012) is lowered in a sandbox for these questions only (M3-4,
+//!   `lower/parked.rs`): its stack starts from the parked scope of its
+//!   module (what is visible at the end of the module's `main` body, or the
+//!   module's functions alone when it has no `main`), and a parked `create`
+//!   is visible below it in its stack. Its declarations are kept apart from
+//!   the program ([`Parked`]). A parked block the sandbox does not reach
+//!   answers with the parked scope ([`ScopeIndex::record_unlowered`]);
 //! * a definition that is not lowered (a disabled one, or one too damaged to
 //!   lower), and every block in it, answers with the module's functions.
 //!
 //! Each of these walks is iterative and stops at [`MAX_BLOCK_DEPTH`], like the
 //! lowering, so a block nested too deeply anywhere gives no answer.
 //!
+//! In a project of several modules a module also sees the definitions the
+//! other modules share (w3-modules.md §2.1), after its own definitions: a
+//! name resolves first to the module's own definition, so another module's
+//! shared definition is listed only when the module has no definition of
+//! its name in the same namespaces, and, like the module's own definitions,
+//! only where no local name hides it. Names in different namespaces never
+//! clash (06 §6.14.7): an own `::count` hides no shared `geo::count`, and
+//! an own `geo::count` no shared `::count`. So each definition is keyed by
+//! its name with its namespaces (`geo::count`, `count` at global scope, as
+//! the lowering keys a module's definitions), and a local, which C++ finds
+//! before any of them, hides it by its own name, the key's last part. The
+//! index keeps one program-wide list of shared definitions with their
+//! module, so it still grows with the declarations, not with their product
+//! with the modules.
+//!
+//! The answer also lists the fields of each struct and the enumerators of
+//! each enum it lists, with their owner (types.md §2.4): blocks refer to
+//! them through their type, and a paste binds them through it. No name
+//! hides them, and they hide no name.
+//!
 //! [`Scopes`]: crate::scope::Scopes
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use b2c_ir::CollectBTree;
 use b2c_ir::diag::Part;
 use b2c_ir::ids::{BlockId, ModuleId, SymbolId};
-use b2c_ir::sast::{Expr, ItemKind, Program, Stmt, SymbolKind};
-use b2c_ir::scope_info::SymbolInfo;
+use b2c_ir::sast::{Expr, ItemKind, Program, Stmt, Symbol, SymbolKind, SymbolTable};
+use b2c_ir::scope_info::{SymbolInfo, SymbolInfoKind};
 use b2c_ir::types::Type;
 use b2c_model::{Block, Document, Input};
 
@@ -43,7 +68,36 @@ use crate::scope::{NodeId, Trail};
 
 /// The top-level blocks that are definitions, which are never parked
 /// (ADR-0012): the lowering lowers them as items, or skips them as a whole.
-const DEFINITION_TYPES: [&str; 2] = ["program.main", "func.define"];
+/// W2's are among them (w2.md §2.13), and W3's namespace blocks
+/// (w3-modules.md §2.12): a namespace, never lowered as an item, answers with
+/// the module's functions, as a skipped definition does, and so do the
+/// blocks in its mouth that the lowering did not reach. A test checks the
+/// list against the catalog.
+pub(crate) const DEFINITION_TYPES: [&str; 9] = [
+    "program.main",
+    "func.define",
+    "type.struct",
+    "type.enum",
+    "var.global",
+    "program.use_header",
+    "program.use_module",
+    "program.namespace",
+    "program.use_namespace",
+];
+
+/// What the parked stacks' sandbox lowered (M3-4, `lower/parked.rs`): never
+/// part of the program, which codegen, the checks and the build read, only
+/// of the editor's questions.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct Parked {
+    /// The symbols the parked stacks declare, which the scope query lists
+    /// where they are visible (below their `create` in their stack).
+    pub(crate) symbols: SymbolTable,
+    /// The statements of the parked stacks, for [`Analysis::block_types`].
+    pub(crate) stmts: Vec<Stmt>,
+    /// The parked reporters and predicates on their own, likewise.
+    pub(crate) values: Vec<Expr>,
+}
 
 /// What was visible at a recorded position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,15 +127,26 @@ pub(crate) struct ScopeIndex {
     trail: Trail,
     /// Recorded positions, by block.
     blocks: BTreeMap<BlockId, BlockPoints>,
-    /// The functions that calls in each module can use, by module index:
-    /// `(name, symbol)` in symbol order.
+    /// The definitions of each module that are visible everywhere in it,
+    /// by module index: `(key, symbol)` in symbol order, the key being the
+    /// name with its namespaces ([`own_name`]). Its functions, structs,
+    /// enums, globals and top-level namespaces.
     functions: Vec<Vec<(String, SymbolId)>>,
+    /// The definitions the modules share (w3-modules.md §2.1): `(module
+    /// index, key, symbol)`, in symbol order. Each module sees those of the
+    /// others whose keys it has no definition of.
+    shared: Vec<(usize, String, SymbolId)>,
     /// The user's name of every symbol in the table, when it differs from the
     /// C++ name there (an invalid name gets a placeholder in the table).
     names: BTreeMap<SymbolId, String>,
     /// What is visible at the end of the body of each module's `main` (the
     /// first one lowered there), by module index.
     main_ends: BTreeMap<usize, Point>,
+    /// The variables a block declares for one of its own statement lists
+    /// only: a catch part's error (w2.md §2.5) and a *for each* item (a copy
+    /// or an editable one is a variable), which are not visible after the
+    /// block ([`Analysis::scope_after`]).
+    part_variables: BTreeSet<SymbolId>,
 }
 
 impl ScopeIndex {
@@ -94,6 +159,13 @@ impl ScopeIndex {
         points.at.get_or_insert(point);
     }
 
+    /// Records a variable that a block declares for one of its own
+    /// statement lists only (a catch part's error, a *for each* item), so
+    /// that it is not visible after the block.
+    pub(crate) fn record_part_variable(&mut self, sym: &SymbolId) {
+        self.part_variables.insert(sym.clone());
+    }
+
     /// Records what is visible at the end of a `main` body, the parked scope
     /// of its module (the first `main` lowered in a module wins).
     pub(crate) fn record_main_end(&mut self, end: Point) {
@@ -102,7 +174,7 @@ impl ScopeIndex {
 
     /// The parked scope of a module: what is visible at the end of its
     /// `main` body, or, without one, its functions alone.
-    fn parked_point(&self, module: usize) -> Point {
+    pub(crate) fn parked_point(&self, module: usize) -> Point {
         self.main_ends
             .get(&module)
             .copied()
@@ -141,9 +213,10 @@ impl ScopeIndex {
     }
 
     /// Records the blocks of a document that the lowering never reached as a
-    /// whole: each top-level block that is not a definition, with its
-    /// `stack`, and the blocks stacked below a definition, answer with the
-    /// parked scope of their module; a definition the lowering skipped
+    /// whole: the blocks of each top-level block that is not a definition,
+    /// with its `stack`, and of the blocks stacked below a definition, that
+    /// the parked stacks' sandbox did not reach, answer with the parked
+    /// scope of their module; a definition the lowering skipped
     /// (disabled, or too damaged to lower) answers, with everything in it,
     /// with the module's functions. Called once the lowering has recorded
     /// every `main` end. Returns how many blocks it visited.
@@ -181,13 +254,16 @@ impl ScopeIndex {
         self.names.insert(sym.clone(), name.to_owned());
     }
 
-    /// Completes the index with the scope stack's trail and the functions of
-    /// each module (`(module index, name, symbol)`, in any order).
+    /// Completes the index with the scope stack's trail, the definitions of
+    /// each module and the definitions the modules share (each as `(module
+    /// index, key, symbol)`, in any order; the key is the name with its
+    /// namespaces, `geo::count`, or the name alone at global scope).
     pub(crate) fn finish<'a>(
         &mut self,
         trail: Trail,
         modules: usize,
         functions: impl IntoIterator<Item = (usize, &'a str, &'a SymbolId)>,
+        shared: impl IntoIterator<Item = (usize, &'a str, &'a SymbolId)>,
     ) {
         self.trail = trail;
         self.functions = vec![Vec::new(); modules];
@@ -199,6 +275,12 @@ impl ScopeIndex {
         for list in &mut self.functions {
             list.sort_by(|a, b| a.1.cmp(&b.1));
         }
+        self.shared = shared
+            .into_iter()
+            .filter(|(module, _, _)| *module < modules)
+            .map(|(module, name, sym)| (module, name.to_owned(), sym.clone()))
+            .collect();
+        self.shared.sort_by(|a, b| a.2.cmp(&b.2));
     }
 
     /// The position a query asks about: the statement list or value input
@@ -212,10 +294,14 @@ impl ScopeIndex {
     }
 
     /// The symbols visible at a position, innermost first, then the
-    /// functions of its module. A name declared again in an inner list hides
-    /// the outer symbol (C++ would find the inner one, and the analyser
-    /// reports a reference to the outer one), and a local name hides a
-    /// function with that name.
+    /// definitions of its module, then the definitions other modules share.
+    /// A name declared again in an inner list hides the outer symbol (C++
+    /// would find the inner one, and the analyser reports a reference to the
+    /// outer one), a local name hides a definition with that name, whatever
+    /// its namespaces (a namespace's members are listed by their own name,
+    /// 06 §6.5), and a definition of the module hides another module's
+    /// shared definition with its name in the same namespaces only
+    /// (w3-modules.md §2.1, 06 §6.14.7).
     fn visible(&self, point: Point) -> Vec<&SymbolId> {
         let mut names: BTreeSet<&str> = BTreeSet::new();
         let mut found = Vec::new();
@@ -233,13 +319,28 @@ impl ScopeIndex {
             // from looping.
             node = step.parent.filter(|parent| *parent < index);
         }
-        for (name, sym) in self.functions.get(point.module).into_iter().flatten() {
-            if !names.contains(name.as_str()) {
+        let own = self.functions.get(point.module).map_or(&[][..], Vec::as_slice);
+        for (key, sym) in own {
+            if !names.contains(own_name(key)) {
                 found.push(sym);
+            }
+        }
+        if self.shared.iter().any(|(module, _, _)| *module != point.module) {
+            let own: BTreeSet<&str> = own.iter().map(|(key, _)| key.as_str()).collect_set();
+            for (module, key, sym) in &self.shared {
+                if *module != point.module && !names.contains(own_name(key)) && !own.contains(key.as_str()) {
+                    found.push(sym);
+                }
             }
         }
         found
     }
+}
+
+/// The own name of a definition's key in the scope index: its last part
+/// (`count` for `geo::count` and for `count`), the name a local hides it by.
+fn own_name(key: &str) -> &str {
+    key.rsplit_once("::").map_or(key, |(_, name)| name)
 }
 
 impl Analysis {
@@ -250,8 +351,12 @@ impl Analysis {
     ///   block, the result is what is visible **at the block**: the variables
     ///   declared before it in the same and the enclosing statement lists, the
     ///   counter of each `for` loop it is inside, the parameters of the
-    ///   function it is inside, and every function of its module (definition
-    ///   order never matters). Inside the starting value of a `create`
+    ///   function it is inside, and every definition of its module
+    ///   (definition order never matters), then each definition another
+    ///   module shares that has the name of none of the module's definitions
+    ///   in the same namespaces (w3-modules.md §2.1): an own `::count` hides
+    ///   a shared `::count`, not a shared `geo::count` (06 §6.14.7). Inside
+    ///   the starting value of a `create`
     ///   block, or the start, end and step of a `for` loop, the variable
     ///   being created and any outer variable with its name are left out.
     /// * With the name of one of the block's statement inputs (`BODY`, `DO0`,
@@ -261,8 +366,15 @@ impl Analysis {
     /// For an attached block, exactly the symbols that the analyser accepts a
     /// reference to at that point are listed: a symbol that a newer
     /// declaration with the same name hides is left out, and so are
-    /// declarations in disabled blocks, functions of other modules and
-    /// functions hidden by a local name.
+    /// declarations in disabled blocks, definitions other modules do not
+    /// share, those hidden by a definition of the module with the same
+    /// namespaces and name, and definitions hidden by a local name (by
+    /// their own name, whatever their namespaces).
+    ///
+    /// With a struct or an enum, the answer lists its fields or enumerators
+    /// too (`field` and `enumerator` records, with their `owner`): blocks
+    /// refer to them through their type, so no local name hides them, and
+    /// they hide nothing.
     ///
     /// Blocks the analyser does not lower answer too, with any `input`:
     ///
@@ -272,9 +384,11 @@ impl Analysis {
     ///   declaration declares nothing, so the same symbols are visible at it
     ///   and after it. Every block nested in it answers like it.
     /// * A parked block (a top-level statement, reporter or predicate, a
-    ///   block in a parked stack, or one nested in them; ADR-0012) answers
-    ///   with the **parked scope** of its module ([`Self::parked_scope`]).
-    ///   Declarations inside parked blocks declare nothing.
+    ///   block in a parked stack, or one nested in them; ADR-0012) answers as
+    ///   if its stack were a statement list that starts with the **parked
+    ///   scope** of its module ([`Self::parked_scope`]): a parked `create`
+    ///   is visible below it in its stack (M3-4), and nowhere else. The
+    ///   program never has these declarations.
     /// * A definition the analyser skips (a disabled `when program starts`
     ///   or function), and every block in it, answers with the module's
     ///   functions.
@@ -294,17 +408,19 @@ impl Analysis {
     /// empty list means that nothing is visible there.
     pub fn scope_at(&self, block: &BlockId, input: Option<&str>) -> Option<Vec<SymbolInfo>> {
         let point = self.index.point(block, input)?;
-        Some(self.infos(self.index.visible(point)))
+        Some(self.infos(self.with_members(self.index.visible(point))))
     }
 
     /// What is visible **directly after** a block in its statement list,
     /// where a block inserted after it would be: what is visible at the
     /// block, plus the variable the block creates if the analyser accepted
-    /// that declaration (it hides any other symbol with its name). A
-    /// disabled or parked `create` declares nothing, and a `for` loop's
-    /// counter is visible only inside the loop, so for those it is what is
-    /// visible at the block. `None` when the analysis has no answer for the
-    /// block ([`Self::scope_at`]). Sorted like [`Self::symbols_in_scope`].
+    /// that declaration (it hides any other symbol with its name); after a
+    /// parked `create`, its variable, in its stack. A disabled `create`
+    /// declares nothing, and a `for` loop's
+    /// counter, a *for each* item and a catch part's error are visible only
+    /// inside their block, so for those it is what is visible at the block.
+    /// `None` when the analysis has no answer for the block
+    /// ([`Self::scope_at`]). Sorted like [`Self::symbols_in_scope`].
     pub fn scope_after(&self, block: &BlockId) -> Option<Vec<SymbolInfo>> {
         let mut visible = self.scope_at(block, None)?;
         let created = self
@@ -312,14 +428,19 @@ impl Analysis {
             .symbols
             .symbols
             .iter()
-            .find(|(_, symbol)| {
-                symbol.origin.block == *block && matches!(symbol.kind, SymbolKind::Variable { .. })
+            .chain(&self.parked.symbols.symbols)
+            .find(|(id, symbol)| {
+                symbol.origin.block == *block
+                    && matches!(symbol.kind, SymbolKind::Variable { .. })
+                    && !self.index.part_variables.contains(*id)
             })
             .map(|(id, _)| id);
         if let Some(own) = created.and_then(|id| self.infos(vec![id]).pop()) {
-            visible.retain(|info| info.name != own.name);
+            // The new variable hides what has its name, but not the members
+            // of a type, which are reached through the type.
+            visible.retain(|info| info.name != own.name || is_member(info));
             visible.push(own);
-            visible.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+            sort_by_name(&mut visible);
         }
         Some(visible)
     }
@@ -334,45 +455,268 @@ impl Analysis {
     /// [`Self::symbols_in_scope`].
     pub fn parked_scope(&self, module: &ModuleId) -> Vec<SymbolInfo> {
         match self.program.modules.iter().position(|m| m.id == *module) {
-            Some(index) => self.infos(self.index.visible(self.index.parked_point(index))),
+            Some(index) => self.infos(self.with_members(self.index.visible(self.index.parked_point(index)))),
             None => Vec::new(),
         }
     }
 
     /// Every symbol of the program (those of disabled and unattached blocks
-    /// are not part of it), sorted by name (byte order), then by ID.
+    /// are not part of it), and those the parked stacks declare, which the
+    /// scope query lists below their `create` (M3-4); sorted by name (byte
+    /// order), then by ID.
     pub fn symbol_infos(&self) -> Vec<SymbolInfo> {
-        self.infos(self.program.symbols.symbols.keys().collect())
+        self.infos(
+            self.program
+                .symbols
+                .symbols
+                .keys()
+                .chain(self.parked.symbols.symbols.keys())
+                .collect(),
+        )
     }
 
     /// The static type of each value block of the program, by block ID: the
     /// type of the expression that the block became ([`Type::Error`] when it
     /// has an error). Expression slots are not blocks and are not listed;
-    /// blocks outside the program (disabled, unattached, or in a second
-    /// `when program starts`) are not either.
+    /// blocks outside the program (disabled, or in a second `when program
+    /// starts`) are not either, but those of parked stacks are, typed in
+    /// their stack (M3-4).
     pub fn block_types(&self) -> BTreeMap<BlockId, Type> {
-        block_types(&self.program)
+        block_types(&self.program, &self.parked)
+    }
+
+    /// A symbol of the program, or one a parked stack declares.
+    fn symbol(&self, id: &SymbolId) -> Option<&Symbol> {
+        self.program
+            .symbols
+            .get(id)
+            .or_else(|| self.parked.symbols.get(id))
+    }
+
+    /// These symbols, each struct and enum among them followed by its fields
+    /// or enumerators: those of its members that the table has as members of
+    /// it (types.md §2.4).
+    fn with_members<'a>(&'a self, ids: Vec<&'a SymbolId>) -> Vec<&'a SymbolId> {
+        let symbols = &self.program.symbols;
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            out.push(id);
+            let members = match symbols.get(id).map(|symbol| &symbol.kind) {
+                Some(SymbolKind::Struct { fields, .. }) => fields.as_slice(),
+                Some(SymbolKind::Enum { values }) => values.as_slice(),
+                _ => &[],
+            };
+            out.extend(members.iter().filter(|member| {
+                matches!(
+                    symbols.get(member).map(|symbol| &symbol.kind),
+                    Some(SymbolKind::Field { owner } | SymbolKind::Enumerator { owner }) if owner == id
+                )
+            }));
+        }
+        out
     }
 
     /// The records of these symbols (each once, unknown ones skipped), sorted.
     fn infos(&self, ids: Vec<&SymbolId>) -> Vec<SymbolInfo> {
+        let shared = shared_symbols(&self.program);
         let mut seen = BTreeSet::new();
         let mut infos: Vec<SymbolInfo> = ids
             .into_iter()
             .filter(|id| seen.insert(*id))
             .filter_map(|id| {
-                let symbol = self.program.symbols.get(id)?;
+                let symbol = self.symbol(id)?;
                 let name = self
                     .index
                     .names
                     .get(id)
                     .map_or_else(|| symbol.name.as_str(), String::as_str);
-                Some(SymbolInfo::new(id.clone(), name, symbol))
+                let mut info = SymbolInfo::new(id.clone(), name, symbol)?;
+                info.shared = shared.contains(id);
+                Some(info)
             })
             .collect();
-        infos.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+        sort_by_name(&mut infos);
         infos
     }
+}
+
+/// Sorts symbol records by name, then by symbol ID: the order of every
+/// list of symbols the scope query answers with. One function for every
+/// such sort, so the WebAssembly core holds one copy.
+fn sort_by_name(infos: &mut [SymbolInfo]) {
+    infos.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+}
+
+/// The symbols of the program's shared definitions (ADR-0019): the
+/// functions, structs, enums and globals whose items are shared, which only
+/// a project of several modules has.
+fn shared_symbols(program: &Program) -> BTreeSet<&SymbolId> {
+    program
+        .modules
+        .iter()
+        .flat_map(|module| &module.items)
+        .filter(|item| item.shared)
+        .filter_map(|item| match &item.kind {
+            ItemKind::Function(def) => Some(&def.symbol),
+            ItemKind::Struct(def) => Some(&def.symbol),
+            ItemKind::Enum(def) => Some(&def.symbol),
+            ItemKind::Global(def) => Some(&def.symbol),
+            ItemKind::Main(_) | ItemKind::UseHeader { .. } | ItemKind::UseModule { .. } => None,
+        })
+        .collect_set()
+}
+
+/// A position of the scope index ([`ScopeIndexParts`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScopePoint {
+    /// The trail node there (`None`: no local symbol).
+    pub node: Option<usize>,
+    /// The index of the module whose functions are visible.
+    pub module: usize,
+}
+
+impl From<Point> for ScopePoint {
+    fn from(point: Point) -> Self {
+        Self {
+            node: point.node,
+            module: point.module,
+        }
+    }
+}
+
+/// The positions recorded for one block ([`ScopeIndexParts::blocks`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScopeBlock<'a> {
+    /// The block.
+    pub id: &'a BlockId,
+    /// The position at the block, if one was recorded there.
+    pub at: Option<ScopePoint>,
+    /// The position of each statement list or value input recorded under
+    /// its own name, sorted by name.
+    pub inputs: Vec<(&'a str, ScopePoint)>,
+}
+
+/// A read-only view of the scope index behind [`Analysis::scope_at`], for an
+/// encoder that answers the same questions elsewhere (the editor's preview
+/// worker, docs/plans/m3-contracts/worker.md §4). A lookup over these parts
+/// that walks the trail as [`Analysis::scope_at`] does (each name counted
+/// once, a parent followed only when it is smaller than its node, then the
+/// module's [`Self::functions`] whose own names, the last part of their
+/// keys, were not seen, then the [`Self::shared`] definitions of the other
+/// modules whose own names were not seen and whose keys are not among the
+/// module's, then each struct's and enum's [`Self::members`]) gives exactly
+/// its answers.
+#[derive(Debug, Clone, Copy)]
+pub struct ScopeIndexParts<'a> {
+    analysis: &'a Analysis,
+}
+
+impl<'a> ScopeIndexParts<'a> {
+    /// The trail, in order: each node's parent (always a smaller index in an
+    /// index the lowering made), the name C++ sees, and the symbol it names
+    /// (`None` for a hidden name).
+    pub fn trail(self) -> impl Iterator<Item = (Option<usize>, &'a str, Option<&'a SymbolId>)> + 'a {
+        self.analysis
+            .index
+            .trail
+            .iter()
+            .map(|node| (node.parent, node.name.as_str(), node.sym.as_ref()))
+    }
+
+    /// Every recorded block, sorted by ID, with its recorded positions.
+    pub fn blocks(self) -> impl Iterator<Item = ScopeBlock<'a>> + 'a {
+        self.analysis.index.blocks.iter().map(|(id, points)| ScopeBlock {
+            id,
+            at: points.at.map(ScopePoint::from),
+            inputs: points
+                .inputs
+                .iter()
+                .map(|(name, point)| (name.as_str(), ScopePoint::from(*point)))
+                .collect(),
+        })
+    }
+
+    /// The modules, by module index: what [`Analysis::parked_scope`] is asked
+    /// about by ID.
+    pub fn modules(self) -> impl Iterator<Item = &'a ModuleId> + 'a {
+        self.analysis.program.modules.iter().map(|module| &module.id)
+    }
+
+    /// The definitions each module sees everywhere in it, by module index:
+    /// `(key, symbol)`, in symbol order. The key is the C++ name with its
+    /// namespaces (`geo::count`), or the name alone at global scope; a local
+    /// hides the definition by the key's last part.
+    pub fn functions(self) -> impl Iterator<Item = &'a [(String, SymbolId)]> + 'a {
+        self.analysis.index.functions.iter().map(Vec::as_slice)
+    }
+
+    /// The definitions the modules share (w3-modules.md §2.1), as `(module
+    /// index, key, symbol)`, in symbol order, keyed as [`Self::functions`]:
+    /// each module sees those of the other modules whose own names the walk
+    /// of the trail has not seen and whose keys the module's
+    /// [`Self::functions`] do not have (an own `::count` hides a shared
+    /// `::count`, not a shared `geo::count`, 06 §6.14.7).
+    pub fn shared(self) -> impl Iterator<Item = (usize, &'a str, &'a SymbolId)> + 'a {
+        self.analysis
+            .index
+            .shared
+            .iter()
+            .map(|(module, name, sym)| (*module, name.as_str(), sym))
+    }
+
+    /// The parked point of each module, by module index (the modules of
+    /// [`Self::modules`]): the trail node at the end of its first lowered
+    /// `main` body, or `None` when its parked scope is its functions alone.
+    pub fn parked(self) -> impl Iterator<Item = Option<usize>> + 'a {
+        let index = &self.analysis.index;
+        (0..self.analysis.program.modules.len()).map(move |module| index.parked_point(module).node)
+    }
+
+    /// Each struct and enum of the table with the members a scope answer
+    /// lists after it, in that order (its fields or enumerators whose owner
+    /// it is); sorted by the owner's ID, those without members left out.
+    pub fn members(self) -> impl Iterator<Item = (&'a SymbolId, Vec<&'a SymbolId>)> + 'a {
+        let analysis = self.analysis;
+        analysis.program.symbols.symbols.keys().filter_map(move |id| {
+            let members = analysis.with_members(vec![id]);
+            (members.len() > 1).then(|| (id, members[1..].to_vec()))
+        })
+    }
+
+    /// The variable each block creates that [`Analysis::scope_after`] adds
+    /// after it, sorted by block ID (blocks that create none are left out).
+    pub fn created(self) -> Vec<(&'a BlockId, &'a SymbolId)> {
+        let analysis = self.analysis;
+        let mut created: BTreeMap<&'a BlockId, &'a SymbolId> = BTreeMap::new();
+        let parked = &analysis.parked.symbols.symbols;
+        for (id, symbol) in analysis.program.symbols.symbols.iter().chain(parked) {
+            if matches!(symbol.kind, SymbolKind::Variable { .. })
+                && !analysis.index.part_variables.contains(id)
+            {
+                // The first in ID order, as `scope_after` finds it.
+                created.entry(&symbol.origin.block).or_insert(id);
+            }
+        }
+        created.into_iter().collect()
+    }
+}
+
+impl Analysis {
+    /// The scope index behind [`Self::scope_at`], [`Self::scope_after`] and
+    /// [`Self::parked_scope`], read-only, for an encoder: the editor's
+    /// preview worker sends it with each preview
+    /// (docs/plans/m3-contracts/worker.md §4).
+    pub fn scope_index_parts(&self) -> ScopeIndexParts<'_> {
+        ScopeIndexParts { analysis: self }
+    }
+}
+
+/// Whether a record is a field or an enumerator: a member of a user type.
+fn is_member(info: &SymbolInfo) -> bool {
+    matches!(
+        info.kind,
+        SymbolInfoKind::Field { .. } | SymbolInfoKind::Enumerator { .. }
+    )
 }
 
 /// The type of every value block in a program (see [`Analysis::block_types`]).
@@ -382,33 +726,60 @@ impl Analysis {
 /// two `&&`) is typed by the outermost one, which the walk meets first. The
 /// expression that a statement block itself became (a call whose result is
 /// ignored) belongs to a statement, not to a value block, and is skipped.
-fn block_types(program: &Program) -> BTreeMap<BlockId, Type> {
+fn block_types(program: &Program, parked: &Parked) -> BTreeMap<BlockId, Type> {
     let mut types = BTreeMap::new();
     let mut stmts: Vec<&Stmt> = Vec::new();
     for item in program.modules.iter().flat_map(|module| &module.items) {
-        let body = match &item.kind {
-            ItemKind::Main(main) => &main.body,
-            ItemKind::Function(function) => &function.body,
+        let (body, values): (Option<&b2c_ir::sast::Block>, Vec<&Expr>) = match &item.kind {
+            ItemKind::Main(main) => (Some(&main.body), Vec::new()),
+            // A function's default values (W2) belong to its own block.
+            ItemKind::Function(function) => (
+                Some(&function.body),
+                function
+                    .params
+                    .iter()
+                    .filter_map(|p| p.default.as_ref())
+                    .collect(),
+            ),
+            // A definition's values (W2): a global's starting value, a
+            // struct's field defaults.
+            ItemKind::Global(global) => (None, global.init.iter().collect()),
+            ItemKind::Struct(def) => (None, def.defaults.values().collect()),
+            ItemKind::Enum(_) | ItemKind::UseHeader { .. } | ItemKind::UseModule { .. } => (None, Vec::new()),
         };
-        stmts.extend(body.stmts.iter().rev());
+        if let Some(body) = body {
+            stmts.extend(body.stmts.iter().rev());
+        }
+        record_types(Some(&item.origin.block), values, &mut types);
     }
-    let mut exprs: Vec<&Expr> = Vec::new();
+    // The parked stacks' statements (M3-4), beneath the program's, so that
+    // they come last: a block the program has keeps its type there.
+    stmts.splice(0..0, parked.stmts.iter().rev());
     while let Some(stmt) = stmts.pop() {
         let (values, bodies) = crate::nesting::parts(stmt);
         for body in bodies.into_iter().rev() {
             stmts.extend(body.stmts.iter().rev());
         }
-        exprs.extend(values.into_iter().rev());
-        while let Some(expr) = exprs.pop() {
-            if expr.origin.part == Part::Whole && expr.origin.block != stmt.origin.block {
-                types
-                    .entry(expr.origin.block.clone())
-                    .or_insert_with(|| expr.ty.clone());
-            }
-            exprs.extend(crate::flow::children(expr).into_iter().rev());
-        }
+        record_types(Some(&stmt.origin.block), values, &mut types);
     }
+    // And the parked reporters and predicates on their own.
+    record_types(None, parked.values.iter().collect(), &mut types);
     types
+}
+
+/// Records the type of every value block in `values` and their operands,
+/// except the expressions the block `owner` itself became (none for a value
+/// block on its own).
+fn record_types<'p>(owner: Option<&BlockId>, values: Vec<&'p Expr>, types: &mut BTreeMap<BlockId, Type>) {
+    let mut exprs: Vec<&'p Expr> = values.into_iter().rev().collect();
+    while let Some(expr) = exprs.pop() {
+        if expr.origin.part == Part::Whole && Some(&expr.origin.block) != owner {
+            types
+                .entry(expr.origin.block.clone())
+                .or_insert_with(|| expr.ty.clone());
+        }
+        exprs.extend(crate::flow::children(expr).into_iter().rev());
+    }
 }
 
 #[cfg(test)]
@@ -439,6 +810,19 @@ mod tests {
         found.iter().map(ToString::to_string).collect()
     }
 
+    /// The definitions are exactly the catalog's top-level blocks (its hat
+    /// and definitions), W2's among them (w2.md §2.13, §5.3).
+    #[test]
+    fn the_definitions_are_the_catalog_s_top_level_blocks() {
+        let top_level: std::collections::BTreeSet<&str> = b2c_catalog::core_catalog()
+            .blocks
+            .values()
+            .filter(|def| def.shape.is_top_level())
+            .map(|def| def.id.as_str())
+            .collect();
+        assert_eq!(top_level, DEFINITION_TYPES.into_iter().collect());
+    }
+
     #[test]
     fn inner_names_hide_outer_ones_and_functions() {
         let mut index = ScopeIndex::default();
@@ -449,7 +833,7 @@ mod tests {
             node(Some(1), "f", None),
         ];
         let functions = [(0, "f", &sym("f")), (0, "g", &sym("g")), (1, "h", &sym("h"))];
-        index.finish(trail, 2, functions);
+        index.finish(trail, 2, functions, []);
         let at = |node, module| index.visible(Point { node, module });
         assert_eq!(ids(&at(None, 0)), ["f", "g"]);
         assert_eq!(ids(&at(None, 1)), ["h"]);
@@ -464,11 +848,84 @@ mod tests {
         assert_eq!(ids(&at(Some(99), 0)), ["f", "g"], "a node outside the trail");
     }
 
+    /// A module sees the functions other modules share, after its own
+    /// definitions, unless it has a definition of that name or a local name
+    /// hides it (w3-modules.md §2.1).
+    #[test]
+    fn other_modules_shared_functions_come_after_the_own_definitions() {
+        let mut index = ScopeIndex::default();
+        let trail = vec![node(None, "total", Some("total_local"))];
+        let own = [
+            (0, "area", &sym("area_main")),
+            (1, "scale", &sym("scale_utils")),
+            (1, "area", &sym("area_utils")),
+        ];
+        let shared = [
+            (1, "area", &sym("area_utils")),
+            (1, "total", &sym("total_utils")),
+            (1, "round", &sym("round_utils")),
+            (2, "round", &sym("round_more")),
+            (7, "lost", &sym("lost")),
+        ];
+        index.finish(trail, 3, own, shared);
+        let at = |node, module| index.visible(Point { node, module });
+        // `main`'s own `area` hides `utils`' shared one.
+        assert_eq!(
+            ids(&at(None, 0)),
+            ["area_main", "round_more", "round_utils", "total_utils"]
+        );
+        // A local name hides a shared function as it hides an own one.
+        assert_eq!(
+            ids(&at(Some(0), 0)),
+            ["total_local", "area_main", "round_more", "round_utils"]
+        );
+        // A module never lists its own shared functions twice.
+        assert_eq!(ids(&at(None, 1)), ["area_utils", "scale_utils", "round_more"]);
+        assert_eq!(
+            index.shared.len(),
+            4,
+            "a module the program does not have is left out"
+        );
+    }
+
+    /// A definition of the module hides another module's shared one only
+    /// with the same namespaces and name; a local hides both by their own
+    /// name (06 §6.5, §6.14.7).
+    #[test]
+    fn shared_definitions_are_hidden_only_by_the_same_namespaces_and_name() {
+        let mut index = ScopeIndex::default();
+        let trail = vec![node(None, "count", Some("count_local"))];
+        let own = [
+            (0, "count", &sym("count_main")),
+            (0, "geo::area", &sym("area_main")),
+            (1, "geo::count", &sym("count_geo")),
+            (1, "area", &sym("area_utils")),
+            (1, "count", &sym("count_utils")),
+        ];
+        let shared = [
+            (1, "geo::count", &sym("count_geo")),
+            (1, "area", &sym("area_utils")),
+            (1, "count", &sym("count_utils")),
+        ];
+        index.finish(trail, 2, own, shared);
+        let at = |node, module| index.visible(Point { node, module });
+        // `main`'s own `::count` hides `utils`' shared `::count`, not its
+        // `geo::count`; its own `geo::area` does not hide `::area`.
+        assert_eq!(
+            ids(&at(None, 0)),
+            ["area_main", "count_main", "area_utils", "count_geo"]
+        );
+        // A local `count` hides every `count`, whatever its namespaces.
+        assert_eq!(ids(&at(Some(0), 0)), ["count_local", "area_main", "area_utils"]);
+        assert_eq!(own_name("geo::shapes::count"), "count");
+        assert_eq!(own_name("count"), "count");
+    }
+
     #[test]
     fn a_corrupted_trail_cannot_loop() {
         let mut index = ScopeIndex::default();
         let trail = vec![node(Some(1), "a", Some("a")), node(Some(0), "b", Some("b"))];
-        index.finish(trail, 0, []);
+        index.finish(trail, 0, [], []);
         let found = index.visible(Point {
             node: Some(1),
             module: 0,
@@ -518,7 +975,7 @@ mod tests {
             ]}}]
         }))
         .expect("document");
-        let analysis = crate::analyze(&document);
+        let analysis = crate::analyze_with(&document, b2c_catalog::core_catalog().sigs());
         // One trail node per declaration and one position per block (each
         // `create` also records its VALUE input, with one hidden name).
         assert_eq!(analysis.index.trail.len(), 2 * count);
@@ -531,8 +988,9 @@ mod tests {
     #[test]
     fn the_index_stays_linear_on_long_disabled_stacks() {
         // 5,000 `create` blocks stacked below a disabled loose head (parked),
-        // and 5,000 in a disabled loop in `main`: one position each, the same
-        // two for all of them, nothing declared, and each block visited once.
+        // and 5,000 in a disabled loop in `main`: one position each, each
+        // block visited once. The disabled ones declare nothing; the parked
+        // ones, lowered for the menus (M3-4), two trail nodes each.
         let count = 5_000;
         let creates = |prefix: &str| -> Vec<serde_json::Value> {
             (0..count)
@@ -559,21 +1017,23 @@ mod tests {
         }))
         .expect("document");
         let blocks = 2 * count + 4;
-        let analysis = crate::analyze(&document);
-        // `kept` declares one name, and hides it in its own starting value.
-        assert_eq!(analysis.index.trail.len(), 2);
+        let analysis = crate::analyze_with(&document, b2c_catalog::core_catalog().sigs());
+        // `kept` declares one name, and hides it in its own starting value;
+        // so does each parked `create`.
+        assert_eq!(analysis.index.trail.len(), 2 + 2 * count);
         assert_eq!(analysis.index.blocks.len(), blocks);
         let points: BTreeSet<Option<NodeId>> = analysis
             .index
             .blocks
-            .values()
-            .filter_map(|points| points.at.map(|point| point.node))
+            .iter()
+            .filter(|(id, _)| !id.as_str().starts_with('p'))
+            .filter_map(|(_, points)| points.at.map(|point| point.node))
             .collect();
-        // `main` and `kept` see nothing; the loop, everything in it and the
-        // parked stack see `kept` (node 1, after the hiding node 0).
+        // `main` and `kept` see nothing; the loop and everything in it see
+        // `kept` (node 1, after the hiding node 0).
         assert_eq!(points, BTreeSet::from([None, Some(1)]));
         let kept = ["kept"];
-        for id in ["d0", "d4999", "p0", "p4999", "head"] {
+        for id in ["d0", "d4999", "p0", "head"] {
             let names: Vec<String> = analysis
                 .symbols_in_scope(&block(id), None)
                 .into_iter()
@@ -581,6 +1041,8 @@ mod tests {
                 .collect();
             assert_eq!(names, kept, "{id}");
         }
+        // Below the parked head, each `create` sees those above it.
+        assert_eq!(analysis.symbols_in_scope(&block("p4999"), None).len(), count);
         // Every walk visits each block once.
         let mut index = ScopeIndex::default();
         assert_eq!(index.record_unlowered(&document), blocks);
@@ -592,6 +1054,141 @@ mod tests {
         };
         let looped = &document.modules[0].workspace.blocks[0].statements["BODY"][1];
         assert_eq!(index.record_tree(looped, point, 1), count + 1);
+    }
+
+    /// A table with a struct `Point` (fields `x` and `y`, and a field of
+    /// another struct listed by mistake), an enum `Color` (`Red`), a function
+    /// `area`, the locals `x` and `Point`, and the `y` that `b1` creates.
+    fn user_types_table(module: &ModuleId) -> b2c_ir::sast::SymbolTable {
+        let symbol = |name: &str, kind: SymbolKind, ty: Type| b2c_ir::sast::Symbol {
+            name: b2c_ir::text::Ident::new(name).expect("name"),
+            kind,
+            ty,
+            origin: Origin::whole(module.clone(), block("b_types")),
+        };
+        let variable = |name: &str, block: &str| {
+            let mut local = symbol(name, SymbolKind::Variable { is_const: false }, Type::Int);
+            local.origin.block = self::block(block);
+            local
+        };
+        let field =
+            |name: &str, owner: &str| symbol(name, SymbolKind::Field { owner: sym(owner) }, Type::Double);
+        let point = SymbolKind::Struct {
+            fields: vec![sym("f_x"), sym("f_y"), sym("f_stray")],
+            comparable: true,
+            printable: false,
+        };
+        let color = SymbolKind::Enum {
+            values: vec![sym("e_red")],
+        };
+        let red = SymbolKind::Enumerator { owner: sym("s_col") };
+        let area = SymbolKind::Function {
+            params: Vec::new(),
+            optional: 0,
+        };
+        let mut table = b2c_ir::sast::SymbolTable::default();
+        for (id, entry) in [
+            ("s_x", variable("x", "b0")),
+            ("s_local_pt", variable("Point", "b2")),
+            ("s_y", variable("y", "b1")),
+            ("s_pt", symbol("Point", point, Type::Named(sym("s_pt")))),
+            ("f_x", field("x", "s_pt")),
+            ("f_y", field("y", "s_pt")),
+            ("f_stray", field("stray", "s_other")),
+            ("s_col", symbol("Color", color, Type::Named(sym("s_col")))),
+            ("e_red", symbol("Red", red, Type::Named(sym("s_col")))),
+            ("f_area", symbol("area", area, Type::Double)),
+        ] {
+            table.symbols.insert(sym(id), entry);
+        }
+        table
+    }
+
+    /// An analysis with [`user_types_table`]: the user types and `area` are
+    /// visible everywhere in module `m`, as wave W2's definitions will be;
+    /// `b1` sees the local `x`, and `b2`, in an inner list, also a local
+    /// `Point` that hides the struct.
+    fn with_user_types() -> Analysis {
+        let module = ModuleId::new("m").expect("id");
+        let table = user_types_table(&module);
+        let mut index = ScopeIndex::default();
+        let outer = Point {
+            node: Some(0),
+            module: 0,
+        };
+        index.record_block(&block("b1"), outer);
+        index.record_block(
+            &block("b2"),
+            Point {
+                node: Some(1),
+                module: 0,
+            },
+        );
+        index.record_main_end(outer);
+        let (pt, col, area) = (sym("s_pt"), sym("s_col"), sym("f_area"));
+        index.finish(
+            vec![
+                node(None, "x", Some("s_x")),
+                node(Some(0), "Point", Some("s_local_pt")),
+            ],
+            1,
+            [(0, "Point", &pt), (0, "Color", &col), (0, "area", &area)],
+            [],
+        );
+        Analysis {
+            program: Program {
+                standard: b2c_ir::sast::CppStandard::Cpp20,
+                modules: vec![b2c_ir::sast::Module {
+                    id: module,
+                    name: String::from("main"),
+                    items: Vec::new(),
+                }],
+                symbols: table,
+                layout: b2c_ir::layout::Layout::default(),
+                spellings: b2c_ir::spelling::Spellings::default(),
+            },
+            diagnostics: Vec::new(),
+            index,
+            slot_types: BTreeMap::new(),
+            constants: BTreeMap::new(),
+            parked: Parked::default(),
+        }
+    }
+
+    fn listed(infos: &[SymbolInfo]) -> Vec<String> {
+        infos.iter().map(|info| info.id.to_string()).collect()
+    }
+
+    /// The clipboard binds a pasted field or enumerator through its owner
+    /// (types.md §2.4), so the scope query lists each visible struct's and
+    /// enum's members, with their owner.
+    #[test]
+    fn user_types_come_with_their_members() {
+        let analysis = with_user_types();
+        let at = analysis.scope_at(&block("b1"), None).expect("an answer");
+        // Sorted by name: `x` the field and `x` the local, by ID.
+        assert_eq!(
+            listed(&at),
+            ["s_col", "s_pt", "e_red", "f_area", "f_x", "s_x", "f_y"]
+        );
+        let field = at.iter().find(|info| info.id == sym("f_x")).expect("the field");
+        assert_eq!(field.kind, SymbolInfoKind::Field { owner: sym("s_pt") });
+        let red = at.iter().find(|info| info.id == sym("e_red")).expect("the value");
+        assert_eq!(red.kind, SymbolInfoKind::Enumerator { owner: sym("s_col") });
+        // A local `Point` hides the struct, and so its fields; not the enum.
+        let inner = analysis.scope_at(&block("b2"), Some("BODY")).expect("an answer");
+        assert_eq!(listed(&inner), ["s_col", "s_local_pt", "e_red", "f_area", "s_x"]);
+        // After `create y`: the new `y` hides nothing of `Point`.
+        let after = analysis.scope_after(&block("b1")).expect("an answer");
+        assert_eq!(
+            listed(&after),
+            ["s_col", "s_pt", "e_red", "f_area", "f_x", "s_x", "f_y", "s_y"]
+        );
+        // The parked scope, which a paste on the canvas binds with.
+        let parked = analysis.parked_scope(&ModuleId::new("m").expect("id"));
+        assert_eq!(listed(&parked), listed(&at));
+        // Every symbol, members included, is in the program's list once.
+        assert_eq!(analysis.symbol_infos().len(), 10);
     }
 
     #[test]
@@ -625,14 +1222,19 @@ mod tests {
                 id: module.clone(),
                 name: String::from("main"),
                 items: vec![b2c_ir::sast::Item {
-                    kind: ItemKind::Main(b2c_ir::sast::MainDef { body }),
+                    kind: ItemKind::Main(b2c_ir::sast::MainDef { body, args: None }),
                     origin: Origin::whole(module, block("main")),
                     comment: None,
+                    headers: b2c_ir::headers::ItemHeaders::default(),
+                    shared: false,
+                    namespace: None,
                 }],
             }],
             symbols: b2c_ir::sast::SymbolTable::default(),
+            layout: b2c_ir::layout::Layout::default(),
+            spellings: b2c_ir::spelling::Spellings::default(),
         };
-        let types = block_types(&program);
+        let types = block_types(&program, &Parked::default());
         assert_eq!(types.len(), 1);
         assert_eq!(types.get(&block("leaf")), Some(&Type::Bool));
         // Dropping the tree as a whole would recurse; take it apart level by
@@ -644,6 +1246,7 @@ mod tests {
             .flat_map(|item| match item.kind {
                 ItemKind::Main(main) => main.body.stmts,
                 ItemKind::Function(function) => function.body.stmts,
+                _ => Vec::new(),
             })
             .collect();
         while let Some(stmt) = stmts.pop() {
@@ -651,5 +1254,115 @@ mod tests {
                 stmts.extend(body.stmts);
             }
         }
+    }
+
+    /// What [`Analysis::scope_at`] answers, worked out from
+    /// [`Analysis::scope_index_parts`] alone, as the editor's lookup does.
+    fn lookup(analysis: &Analysis, at: Option<ScopePoint>) -> Option<Vec<String>> {
+        let parts = analysis.scope_index_parts();
+        let ScopePoint { node: start, module } = at?;
+        let trail: Vec<_> = parts.trail().collect();
+        let mut names = BTreeSet::new();
+        let mut found: Vec<&SymbolId> = Vec::new();
+        let mut node = start;
+        while let Some(index) = node {
+            let Some(&(parent, name, sym)) = trail.get(index) else {
+                break;
+            };
+            if names.insert(name) {
+                found.extend(sym);
+            }
+            node = parent.filter(|parent| *parent < index);
+        }
+        let own = parts.functions().nth(module).unwrap_or_default();
+        found.extend(
+            own.iter()
+                .filter(|(name, _)| !names.contains(name.as_str()))
+                .map(|(_, sym)| sym),
+        );
+        let own: BTreeSet<&str> = own.iter().map(|(name, _)| name.as_str()).collect();
+        found.extend(
+            parts
+                .shared()
+                .filter(|(of, name, _)| *of != module && !names.contains(name) && !own.contains(name))
+                .map(|(_, _, sym)| sym),
+        );
+        let members: BTreeMap<_, _> = parts.members().collect();
+        let mut out: Vec<&SymbolId> = Vec::new();
+        for id in found {
+            out.push(id);
+            out.extend(members.get(id).into_iter().flatten());
+        }
+        let mut infos: Vec<SymbolInfo> = analysis.symbol_infos();
+        infos.retain(|info| out.contains(&&info.id));
+        Some(infos.iter().map(|info| info.id.to_string()).collect())
+    }
+
+    /// The parts give exactly the scope query's answers: at every recorded
+    /// block and input, in a parked scope, and after a block.
+    #[test]
+    fn the_parts_answer_as_the_scope_query_does() {
+        let analysis = with_user_types();
+        let parts = analysis.scope_index_parts();
+        let mut asked = 0;
+        for ScopeBlock { id, at, inputs } in parts.blocks() {
+            assert_eq!(
+                lookup(&analysis, at),
+                analysis.scope_at(id, None).map(|found| listed(&found))
+            );
+            for (name, point) in inputs {
+                assert_eq!(
+                    lookup(&analysis, Some(point)),
+                    analysis.scope_at(id, Some(name)).map(|found| listed(&found))
+                );
+            }
+            asked += 1;
+        }
+        assert_eq!(asked, 2);
+        let modules: Vec<_> = parts.modules().collect();
+        let parked: Vec<_> = parts.parked().collect();
+        assert_eq!(modules.len(), 1);
+        assert_eq!(parked, [Some(0)]);
+        assert_eq!(
+            lookup(
+                &analysis,
+                Some(ScopePoint {
+                    node: parked[0],
+                    module: 0
+                })
+            ),
+            Some(listed(&analysis.parked_scope(modules[0])))
+        );
+        for (node, (parent, _, _)) in parts.trail().enumerate() {
+            assert!(parent.is_none_or(|parent| parent < node));
+        }
+        let members: Vec<_> = parts
+            .members()
+            .map(|(owner, members)| {
+                (
+                    owner.to_string(),
+                    members.iter().map(ToString::to_string).collect::<Vec<_>>(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            members,
+            [
+                (String::from("s_col"), vec![String::from("e_red")]),
+                (
+                    String::from("s_pt"),
+                    vec![String::from("f_x"), String::from("f_y")]
+                )
+            ]
+        );
+        let created: Vec<_> = parts
+            .created()
+            .into_iter()
+            .map(|(block, sym)| (block.to_string(), sym.to_string()))
+            .collect();
+        assert!(
+            created.contains(&(String::from("b1"), String::from("s_y"))),
+            "{created:?}"
+        );
     }
 }

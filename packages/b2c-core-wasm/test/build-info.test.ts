@@ -3,6 +3,7 @@
 
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -191,6 +192,18 @@ describe('the input list', () => {
       }
     }
     expect([...CORE_CRATES].sort()).toEqual([...closure].sort());
+  });
+
+  it("covers every crate's build script", () => {
+    const inputPaths = new Set(INPUT_GROUPS.flatMap((group) => group.paths));
+    for (const crate of CORE_CRATES) {
+      const script = `crates/${crate}/build.rs`;
+      expect([script, inputPaths.has(script)]).toEqual([
+        script,
+        existsSync(path.join(repoRoot, script)),
+      ]);
+    }
+    expect(inputPaths.has('crates/b2c-catalog/build.rs')).toBe(true);
   });
 
   /**

@@ -47,6 +47,18 @@ export default defineConfig({
     host: 'localhost',
     watch: { ignored: ['**/src-tauri/**'] },
   },
+  // The preview worker (ADR-0016): an ES module worker whose files go under workers/, where the
+  // backend serves them with the worker's own policy (WORKER_CSP, src-tauri/src/window.rs).
+  worker: {
+    format: 'es',
+    rolldownOptions: {
+      output: {
+        entryFileNames: 'workers/[name]-[hash].js',
+        chunkFileNames: 'workers/[name]-[hash].js',
+        assetFileNames: 'workers/[name]-[hash][extname]',
+      },
+    },
+  },
   build: {
     // WebView2 on Windows (Chromium) and WebKitGTK 2.40+ on Linux.
     target: ['es2022', 'chrome110', 'safari16'],

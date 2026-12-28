@@ -5,7 +5,9 @@
 //! Besides cases for each rule, two tests tie the scope query to the
 //! analyser's own name resolution: every reference in the examples is
 //! offered where it is, and a property test checks on random programs that
-//! a reference at a position is accepted exactly when the query offers it.
+//! a reference at a position is accepted exactly when the query offers it,
+//! but for a function or global that a local name hides there, which the
+//! query leaves out and the analyser writes `::name` (06 §6.14.2).
 
 // Test code: unwrap/expect/panic and printing to stderr are fine here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::print_stderr)]
@@ -17,8 +19,9 @@ use std::fmt::Write as _;
 
 use b2c_ir::diag::Severity;
 use b2c_ir::sast::PassMode;
+use b2c_ir::spelling::Spelling;
 use b2c_ir::{BlockId, ModuleId, SymbolId, SymbolInfo, SymbolInfoKind, Type};
-use b2c_lang::{Analysis, Conversion, analyze, conversion};
+use b2c_lang::{Analysis, Conversion, conversion};
 use b2c_model::{Document, FieldValue, Input, Token};
 use common::*;
 use proptest::prelude::*;
@@ -191,7 +194,8 @@ fn parameters_are_visible_only_in_their_function() {
         area.kind,
         SymbolInfoKind::Function {
             params: vec![sym("sym_w"), sym("sym_h")],
-            returns: Type::Void
+            returns: Type::Void,
+            optional: 0,
         }
     );
 }
@@ -202,7 +206,7 @@ fn functions_are_visible_everywhere_in_their_module() {
     let ids = [&in_main, &in_first, &in_last, &in_other_module].map(id_of);
     let mut off = func("off", "void", &[], vec![]);
     off["disabled"] = json!(true);
-    let a = analyze(&doc_modules(vec![
+    let a = analyse(&doc_modules(vec![
         (
             "main",
             vec![
@@ -469,19 +473,33 @@ fn parked_blocks_answer_with_the_end_of_main() {
         reporter,
     ]);
     let end = ["f", "x", "y"];
-    for id in &ids {
+    for id in [&ids[0], &ids[1], &ids[6], &ids[7], &ids[8]] {
         assert_eq!(visible(&a, id, None), end, "at {id}");
     }
-    // Their inputs and statement lists answer the same: a declaration in a
-    // parked stack declares nothing, and neither does a parked loop's counter.
-    assert_eq!(visible(&a, &ids[4], Some("BODY")), end);
+    // Below a parked `create`, its stack sees its variable, and a parked
+    // loop's body its counter (M3-4); the program has neither.
+    let below = ["f", "parked", "x", "y"];
+    for id in [&ids[2], &ids[4], &ids[5]] {
+        assert_eq!(visible(&a, id, None), below, "at {id}");
+    }
+    let in_loop = ["f", "k", "parked", "x", "y"];
+    assert_eq!(visible(&a, &ids[3], None), in_loop);
+    assert_eq!(visible(&a, &ids[4], Some("BODY")), in_loop);
     assert_eq!(visible(&a, &ids[1], Some("VALUE")), end);
     assert_eq!(visible(&a, &ids[0], Some("NO_SUCH_INPUT")), end);
     assert!(
-        a.symbol_infos()
+        ["parked", "k"]
             .iter()
-            .all(|s| s.name != "parked" && s.name != "k"),
-        "parked blocks declare nothing"
+            .all(|name| a.symbol_infos().iter().any(|s| s.name == *name)),
+        "the update's symbols list them"
+    );
+    assert!(
+        a.program
+            .symbols
+            .symbols
+            .values()
+            .all(|s| s.name.as_str() != "parked" && s.name.as_str() != "k"),
+        "the program has no parked declaration"
     );
 }
 
@@ -508,7 +526,7 @@ fn without_main_parked_blocks_see_their_modules_functions() {
             Some(block) => first.push(block),
             None => {}
         }
-        let a = analyze(&doc_modules(vec![("main", first), ("other", second)]));
+        let a = analyse(&doc_modules(vec![("main", first), ("other", second)]));
         let second_expected: &[&str] = if case == 2 { &["h", "x"] } else { &["h"] };
         assert_eq!(visible(&a, &ids[0], None), ["f", "g"], "case {case}");
         assert_eq!(visible(&a, &ids[1], None), second_expected, "case {case}");
@@ -673,7 +691,7 @@ fn unknown_blocks_give_nothing() {
         "modules": []
     }))
     .expect("document");
-    let a = analyze(&empty);
+    let a = analyse(&empty);
     assert!(a.symbols_in_scope(&block("main"), None).is_empty());
     assert_eq!(a.scope_at(&block("main"), None), None);
     assert!(a.parked_scope(&ModuleId::new("m").unwrap()).is_empty());
@@ -709,8 +727,8 @@ fn the_query_tells_an_unknown_block_from_one_that_sees_nothing() {
 fn after_a_block_its_own_variable_is_visible() {
     // `scope_after` is where a block inserted after this one would be: a
     // `create` the analyser accepted adds its variable, hiding an outer one
-    // with its name; a loop's counter, a disabled `create` and a parked one
-    // add nothing.
+    // with its name, and so does a parked one (M3-4); a loop's counter and a
+    // disabled `create` add nothing.
     let outer = declare_as("int", "x", "s_outer", None);
     let inner = declare_as("int", "x", "s_inner", None);
     let counted = for_range("i", num("0"), "to", num("3"), None, vec![]);
@@ -731,7 +749,14 @@ fn after_a_block_its_own_variable_is_visible() {
     assert_eq!(names_of(Some(after(&ids[1]))), Some(vec![String::from("x")]));
     assert_eq!(after(&ids[1]), a.symbols_in_scope(&block(&ids[1]), None));
     assert_eq!(after(&ids[2]), a.symbols_in_scope(&block(&ids[2]), None));
-    assert_eq!(after(&ids[3]), a.parked_scope(&ModuleId::new("mod_0").unwrap()));
+    assert_eq!(
+        names_of(Some(after(&ids[3]))),
+        Some(vec![String::from("parked"), String::from("x")])
+    );
+    assert_eq!(
+        names_of(Some(a.parked_scope(&ModuleId::new("mod_0").unwrap()))),
+        Some(vec![String::from("x")])
+    );
     assert_eq!(a.scope_after(&block("no_such_block")), None);
 }
 
@@ -764,7 +789,7 @@ fn a_disabled_value_answers_where_an_enabled_one_would() {
 
 #[test]
 fn every_module_has_its_parked_scope() {
-    let a = analyze(&doc_modules(vec![
+    let a = analyse(&doc_modules(vec![
         (
             "main",
             vec![
@@ -834,10 +859,15 @@ fn the_place_of_a_new_block_is_known_before_it_is_analysed() {
         let name = file_name(&path);
         let text = std::fs::read_to_string(&path).unwrap();
         let original: Value = serde_json::from_str(&text).unwrap();
-        let before = analyze(&resolved(text.as_bytes(), &name));
+        let before = analyse(&resolved(text.as_bytes(), &name));
         let mut lists = Vec::new();
         statement_lists(&original, &mut lists);
         for (owner, list, items) in lists {
+            // A namespace's mouth holds definitions, never a statement
+            // (`B2C-E0604`, w3-modules.md §2.12).
+            if list == "DEFINITIONS" {
+                continue;
+            }
             for at in 0..=items.len() {
                 let expected = match at.checked_sub(1).and_then(|i| items.get(i)) {
                     None => before.scope_at(&block(&owner), Some(&list)),
@@ -850,7 +880,7 @@ fn the_place_of_a_new_block_is_known_before_it_is_analysed() {
                     .as_array_mut()
                     .unwrap()
                     .insert(at, inserted);
-                let after = analyze(&resolved(edited.to_string().as_bytes(), &name));
+                let after = analyse(&resolved(edited.to_string().as_bytes(), &name));
                 assert_eq!(
                     after.scope_at(&block("new_block"), None),
                     expected,
@@ -892,7 +922,7 @@ fn results_are_sorted_by_name_then_id_with_the_users_names() {
 }
 
 #[test]
-fn symbol_infos_lists_the_program_and_nothing_else() {
+fn symbol_infos_lists_the_program_and_the_parked_declarations() {
     let a = run(vec![
         main(vec![
             declare_const("double", "rate", num("1.5")),
@@ -918,10 +948,13 @@ fn symbol_infos_lists_the_program_and_nothing_else() {
         vec![
             json!({"id": "sym_i", "name": "i", "kind": "loopVariable", "type": "int",
                    "module": "mod_0", "declBlock": for_block}),
+            // A parked `create` (M3-4); the disabled one declares nothing.
+            json!({"id": "sym_loose", "name": "loose", "kind": "variable", "isConst": false,
+                   "type": "int", "module": "mod_0", "declBlock": json[1]["declBlock"]}),
             json!({"id": "sym_n", "name": "n", "kind": "parameter", "mode": "editable", "type": "int",
                    "module": "mod_0", "declBlock": "fn_twice"}),
             json!({"id": "sym_rate", "name": "rate", "kind": "variable", "isConst": true,
-                   "type": "double", "module": "mod_0", "declBlock": json[2]["declBlock"]}),
+                   "type": "double", "module": "mod_0", "declBlock": json[3]["declBlock"]}),
             json!({"id": "sym_twice", "name": "twice", "kind": "function", "params": ["sym_n"],
                    "returns": "int", "type": "int", "module": "mod_0", "declBlock": "fn_twice"}),
         ]
@@ -935,7 +968,7 @@ fn symbol_infos_lists_the_program_and_nothing_else() {
 
 #[test]
 fn guessing_game_offers_what_each_block_can_use() {
-    let a = analyze(&resolved_example("guessing_game.b2c"));
+    let a = analyse(&resolved_example("guessing_game.b2c"));
     assert!(a.diagnostics.is_empty(), "{}", render_all(&a));
     // b005 is the `ask` inside the loop, b002 creates `secret` (the first block).
     assert_eq!(visible(&a, "b005", None), ["guess", "secret"]);
@@ -988,7 +1021,7 @@ fn references(document: &Document) -> Vec<(BlockId, String, SymbolId)> {
 fn every_reference_in_the_examples_is_offered_where_it_is() {
     let mut total = 0;
     for (name, document) in resolved_examples() {
-        let a = analyze(&document);
+        let a = analyse(&document);
         assert!(
             !a.diagnostics.iter().any(|d| d.severity == Severity::Error),
             "{name}: {}",
@@ -1021,7 +1054,7 @@ fn every_reference_in_the_examples_is_offered_where_it_is() {
 fn block_types_of_the_examples() {
     let mut text = String::new();
     for (name, document) in resolved_examples() {
-        let a = analyze(&document);
+        let a = analyse(&document);
         let types = a.block_types();
         writeln!(text, "{name}:").expect("write");
         if types.is_empty() {
@@ -1092,7 +1125,7 @@ fn block_types_cover_every_reporter() {
             vec![ret(Some(e("n / 2.0")))],
         ),
     ]);
-    let types = analyze(&document).block_types();
+    let types = analyse(&document).block_types();
     for (block_id, ty) in &expected {
         assert_eq!(types.get(&block(block_id)), Some(ty), "{block_id}");
     }
@@ -1295,8 +1328,9 @@ enum Reach {
     /// It is inside the disabled block with this ID (a statement in a list
     /// that is analysed, or a disabled function): it answers like that block.
     Like(String),
-    /// It is parked (in a loose stack, or nested in one): it answers with
-    /// the parked scope.
+    /// It is parked (in a loose stack, or nested in one): it answers as
+    /// the same block does with the stack attached at the end of `main`'s
+    /// body, in a list of its own (M3-4).
     Parked,
 }
 
@@ -1542,7 +1576,42 @@ const NAME_ERRORS: [&str; 7] = [
 ];
 
 fn analyse_text(text: &str) -> Analysis {
-    analyze(&serde_json::from_str::<Document>(text).expect("generated document"))
+    analyse(&serde_json::from_str::<Document>(text).expect("generated document"))
+}
+
+/// The project text with the loose stack (the head at `x` 600) attached at
+/// the end of `main`'s body, inside an `if` of its own: a list nested in
+/// the body, as the parked stacks' sandbox lowers a stack (M3-4).
+fn attach_parked(text: &str) -> String {
+    let mut value: Value = serde_json::from_str(text).expect("generated document");
+    let blocks = value["modules"][0]["workspace"]["blocks"]
+        .as_array_mut()
+        .expect("blocks");
+    let Some(at) = blocks.iter().position(|b| b["x"] == json!(600)) else {
+        return text.to_owned();
+    };
+    let mut head = blocks.remove(at);
+    let mut list = vec![];
+    if let Some(Value::Array(stack)) = head.as_object_mut().and_then(|h| h.remove("stack")) {
+        list = stack;
+    }
+    if let Some(map) = head.as_object_mut() {
+        map.remove("x");
+        map.remove("y");
+    }
+    list.insert(0, head);
+    let wrapper = json!({"id": "attached_if", "type": "control.if", "v": 1,
+        "extra": {"elseIfCount": 0, "hasElse": false},
+        "inputs": {"COND0": {"expr": [{"kw": "true"}]}}, "statements": {"DO0": list}});
+    let main = blocks
+        .iter_mut()
+        .find(|b| b["id"] == json!("main"))
+        .expect("main");
+    main["statements"]["BODY"]
+        .as_array_mut()
+        .expect("body")
+        .push(wrapper);
+    value.to_string()
 }
 
 /// The project text with the block `id` enabled.
@@ -1592,12 +1661,21 @@ fn check_program(program: &GenProgram) -> Result<(), TestCaseError> {
             .collect();
         prop_assert_eq!(base.symbols_in_scope(&block(id), None), functions, "{}", id);
     }
+    let attached = renderer
+        .probes
+        .iter()
+        .any(|probe| probe.reach == Reach::Parked)
+        .then(|| analyse_text(&attach_parked(&text)));
     for probe in &renderer.probes {
         let here = base.symbols_in_scope(&block(&probe.block), None);
         match &probe.reach {
             Reach::Reached => {}
             Reach::Parked => {
-                prop_assert_eq!(&here, &parked, "{} is parked", &probe.block);
+                let there = attached
+                    .as_ref()
+                    .map(|a| a.symbols_in_scope(&block(&probe.block), None))
+                    .unwrap_or_default();
+                prop_assert_eq!(&here, &there, "{} is parked", &probe.block);
                 continue;
             }
             Reach::Like(ancestor) => {
@@ -1639,8 +1717,16 @@ fn check_program(program: &GenProgram) -> Result<(), TestCaseError> {
             // `int a = a + 1;` is legal C++ (with a warning), but the query
             // never offers a variable inside its own starting value.
             let own_value = probe.initialises.as_deref() == Some(candidate.as_str());
+            // A function or global that a local name hides: the analyser
+            // writes it `::a` (06 §6.14.2), but the query lists only the
+            // local of that name (06 §6.5).
+            let hidden = a
+                .program
+                .spellings
+                .reference(&block(&probe.block), &SymbolId::new(candidate).unwrap())
+                != Spelling::Plain;
             prop_assert!(
-                listed != rejected || (own_value && !listed),
+                listed != rejected || (!listed && (own_value || hidden)),
                 "probe {} with {candidate}: offered {listed}, rejected {rejected}\noffered: {offered:?}\n{}\n{text}",
                 probe.block,
                 render_all(&a)

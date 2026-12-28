@@ -25,16 +25,37 @@ export interface Glue {
   update(document_json: string, options_json: string): string;
   /** `b2c_core_wasm::symbols_in_scope`: a JSON list, or `null` for no answer. */
   symbols_in_scope(block_id: string, input?: string | null): string;
+  /**
+   * `b2c_core_wasm::scope_index`: the scope index of the last update whose document loaded, or
+   * `null` before one.
+   */
+  scope_index(): string;
   /** `b2c_core_wasm::conversion_table`. */
   conversion_table(): string;
   /** `b2c_core_wasm::clipboard_make`. */
-  clipboard_make(document_json: string, block_ids_json: string): string;
+  clipboard_make(
+    document_json: string,
+    block_ids_json: string,
+    options_json: string,
+    reuse_json?: string | null,
+  ): string;
+  /**
+   * `b2c_core_wasm::slot_parse`: one expression slot parsed on its own (no session), as the
+   * analysis parses it (docs/plans/m3-contracts/expr-slots.md §2.2).
+   */
+  slot_parse(request_json: string): string;
+  /**
+   * `b2c_core_wasm::quick_line`: one Quick Insert line read as a statement block (no session),
+   * its expressions parsed as slots (docs/plans/m3-contracts/expr-slots.md §2.4).
+   */
+  quick_line(request_json: string): string;
   /** `b2c_core_wasm::paste_prepare`. */
   paste_prepare(
     clipboard_text: string,
     document_json: string,
     target_json: string,
     seed_hex: string,
+    visible_json?: string | null,
   ): string;
 }
 

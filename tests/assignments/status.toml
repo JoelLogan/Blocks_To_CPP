@@ -1,0 +1,23 @@
+# The M3 acceptance assignments (docs/plans/next-steps.md §3.3, decision
+# M3-D1) and where each one stands. The index in README.md lists them in
+# this order. The test crates/b2c-build/tests/assignments.rs reads this file.
+#
+#   "pending": tests/assignments/<name>/ holds the assignment, a reference
+#              solution and its run data; the reference solution must pass.
+#              The block project, while it is built, is <name>.b2c there.
+#   "green":   examples/<name>.b2c, built from blocks, passes; its run data
+#              is in tests/golden/<name>/.
+#
+# How to turn an assignment green: tests/assignments/README.md.
+
+[assignments]
+temperature_table = "green"
+grade_average = "green"
+word_count = "green"
+student_records = "green"
+bank_menu = "green"
+palindrome = "green"
+dice_statistics = "green"
+guessing_game = "green"
+matrix_sum = "green"
+input_validation = "green"

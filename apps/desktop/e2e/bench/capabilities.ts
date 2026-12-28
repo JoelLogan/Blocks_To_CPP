@@ -43,10 +43,47 @@ export const BENCH_HOOK_METHODS = {
   select: ['blockElement', 'code', 'scrollCanvasBy', 'grabPoint'],
   // The clicks of `select` and the edits of `preview`, on the guessing game.
   guessing: ['blockElement', 'code', 'scrollCanvasBy', 'grabPoint', 'insertBlocks', 'selectBlock'],
+  // Opening the document, clicking the stack (timedClick's reveal), the pasted copies in the
+  // project and deleting them; the unmatched case holds the preview's answers and checks that the
+  // worker previews.
+  clipboard: [
+    'blockElement',
+    'code',
+    'scrollCanvasBy',
+    'grabPoint',
+    'document',
+    'selectBlock',
+    'holdPreviewAnswers',
+    'previewThread',
+  ],
+  // Opening each document, the declarations (EDIT_SCRIPT) and deleting them.
+  declare: ['blockElement', 'code', 'insertBlocks', 'selectBlock'],
   // The Empty template's `main` (from the document), the program, and the console's transcript.
   console: ['document', 'insertBlocks', 'consoleText'],
   // Opening the document, centring on the handle, where the handle is and where to grab it.
   drag: ['blockElement', 'code', 'selectBlock', 'grabPoint'],
+  // Opening the document, scrolling the slot's block into view, where its field is, and the
+  // slot's tokens after each round of typing.
+  'slot-typing': [
+    'blockElement',
+    'code',
+    'scrollCanvasBy',
+    'grabPoint',
+    'fieldElement',
+    'document',
+  ],
+  // Opening the document, centring on the number block, where it and the column's inputs are, the
+  // document after each drop, and the keyboard listing's span.
+  'typed-slots': [
+    'blockElement',
+    'code',
+    'selectBlock',
+    'grabPoint',
+    'connectionPoint',
+    'document',
+    'timings',
+    'scrollCanvasBy',
+  ],
 } as const satisfies Readonly<Record<string, readonly HookMethod[]>>;
 
 /** A benchmark that uses the hook. */

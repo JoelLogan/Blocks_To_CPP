@@ -16,21 +16,29 @@
 //! 3. prepares `<cache>/builds/<project>/<config>-<hash8>/`, waits for its
 //!    lock (or for cancellation) and marks it as used;
 //! 4. writes the generated files that changed, the source map and, for IDE
-//!    builds, the init unit (07 §7.6.3);
-//! 5. is *up to date* when nothing was written and the build manifest
-//!    records exactly this build's inputs and still matches the executable;
+//!    builds, the init unit (07 §7.6.3), and deletes the generated files of
+//!    an earlier build that this one does not generate (a renamed module's),
+//!    so `gen/` holds exactly this build's files;
+//! 5. is *up to date* when nothing was written or deleted and the build
+//!    manifest records exactly this build's inputs and still matches the
+//!    executable;
 //! 6. otherwise deletes the manifest and compiles: a single translation
 //!    unit (plus the init unit) in one compile-and-link invocation, several
 //!    in parallel (at most `min(available_parallelism, 8)` at once) and then
-//!    a link once all have succeeded;
+//!    a link once all have succeeded, with the objects named relative to the
+//!    compiler's working directory (`../out/<stem>.o`);
 //! 7. maps every compiler and linker message to the blocks through the source
 //!    map (07 §7.5.3), sorted by translation unit, so the order never
-//!    depends on which compiler finished first;
+//!    depends on which compiler finished first; a place outside every block
+//!    goes to its file's module, and a header's message that several units
+//!    report is kept once;
 //! 8. on success records the manifest atomically and marks the folder as
 //!    used again (so it is the most recently used entry when eviction runs
 //!    after the build; an up-to-date build does the same); on failure or
-//!    cancellation deletes the executable and the objects it was making.
+//!    cancellation deletes the executable and the objects it was making, by
+//!    their absolute paths.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
@@ -38,7 +46,8 @@ use std::time::Instant;
 
 use b2c_ipc::dto::{BuildConfig, BuildStage};
 use b2c_ir::diag::Related;
-use b2c_ir::source_map::{GeneratedProject, Position, SourceMap};
+use b2c_ir::source_map::{FileKind, GeneratedProject, Position, SourceMap};
+use b2c_ir::text::is_device_name;
 use b2c_ir::{DiagSource, Diagnostic, Location, Severity};
 use b2c_model::{BuildConfiguration, Document};
 use b2c_process::CancelToken;
@@ -50,10 +59,14 @@ use b2c_toolchain::probe::{ProbeError, ProbeOptions, Toolchain, probe};
 use b2c_toolchain::target::Platform;
 use sha2::{Digest as _, Sha256};
 
-use crate::build_dir::{BuildDir, BuildDirError, is_device_name, write_generated_tracked, write_if_changed};
+use crate::build_dir::{
+    BuildDir, BuildDirError, prune_generated, stale_generated_files, write_generated_tracked,
+    write_if_changed,
+};
 use crate::frontend::{FrontendOptions, run_frontend_cancellable};
 use crate::ide;
 use crate::manifest::{self, ManifestInputs, ManifestStep, ManifestToolchain, StepKind};
+use crate::objects::{self, CachedUnit, KeyBase};
 use crate::session::{RecordOutcome, ToolchainForBuild};
 use crate::toolchains::{Selected, ToolchainChoice, select};
 
@@ -597,6 +610,23 @@ struct Project<'a> {
 struct Step {
     kind: StepKind,
     command: CompilerCommand,
+    /// The absolute path of what the step writes (a unit's temporary
+    /// object, or the executable). Its argv may name it relative to the
+    /// compiler's working directory (`../tmp/main.o`); whatever opens,
+    /// renames or deletes the output uses this path, never the argv's text,
+    /// which would be read relative to this process's working folder
+    /// (w3-modules.md §2.7).
+    output: PathBuf,
+    /// For a translation unit of a build with several: its files in the
+    /// object cache (all absolute paths), into which `output` is renamed
+    /// once it compiled.
+    cached: Option<CachedUnit>,
+}
+
+/// A translation unit to compile: its source file and that file's text.
+struct Unit<'a> {
+    source: PathBuf,
+    text: &'a [u8],
 }
 
 /// Prepares the build folder, decides whether the program is up to date,
@@ -702,13 +732,18 @@ fn prepare(
     plan: &CommandPlan,
     project_hash: [u8; 32],
 ) -> Result<Prepared, BuildError> {
-    // A build whose generated files change must never look up to date, even
-    // if it is interrupted before it compiles: drop the manifest first.
-    let pending = files_differ(dir, project.generated, input.ide);
+    // A build whose generated files change (or go) must never look up to
+    // date, even if it is interrupted before it compiles: drop the manifest
+    // first.
+    let pending = files_differ(dir, project.generated, input.ide)
+        || !stale_generated_files(&dir.gen_dir(), project.generated).is_empty();
     if pending {
         manifest::remove(dir.root()).map_err(|error| manifest_error(&error))?;
     }
     let written = write_generated_tracked(&dir.gen_dir(), project.generated)?;
+    // `gen/` holds exactly this build's files: those of a renamed or deleted
+    // module go (w3-modules.md §2.7), and a deletion is a change.
+    let pruned = prune_generated(&dir.gen_dir(), project.generated)?;
     if let Ok(json) = serde_json::to_vec_pretty(&project.generated.source_map) {
         write_if_changed(&dir.root().join("sourcemap.json"), &json)?;
     }
@@ -716,12 +751,31 @@ fn prepare(
     if main_count == 0 {
         return Err(BuildError::Internal("the generated project has no source file"));
     }
-    let mut sources = written.sources;
-    let mut changed = pending || written.changed;
+    // `written.sources` are the generated sources, in the order of their
+    // files.
+    let mut units: Vec<Unit<'_>> = written
+        .sources
+        .into_iter()
+        .zip(
+            project
+                .generated
+                .files
+                .iter()
+                .filter(|file| file.kind == FileKind::Source),
+        )
+        .map(|(source, file)| Unit {
+            source,
+            text: file.contents.as_bytes(),
+        })
+        .collect();
+    let mut changed = pending || written.changed || pruned;
     if input.ide {
         let (path, ide_changed) = ide::write_init_unit(dir)?;
         changed |= ide_changed;
-        sources.push(path);
+        units.push(Unit {
+            source: path,
+            text: ide::INIT_UNIT_SOURCE.as_bytes(),
+        });
     }
 
     let executable = dir.out_dir().join(format!(
@@ -729,7 +783,8 @@ fn prepare(
         program_name(project.document),
         project.toolchain.platform().exe_suffix()
     ));
-    let steps = plan_steps(plan, &sources, main_count, dir, &executable);
+    let key_base = KeyBase::new(project.toolchain, project.generated);
+    let steps = plan_steps(plan, &units, main_count, dir, &executable, &key_base);
     let manifest_inputs = ManifestInputs {
         project_hash,
         toolchain: ManifestToolchain::new(project.toolchain),
@@ -798,7 +853,15 @@ fn compile_and_record(
         Ok(StepResult::Failed) => Ok(RecordOutcome::ProjectErrors),
         Err(error) => Err(error),
     };
-    if !matches!(recorded, Ok(RecordOutcome::Built)) {
+    if matches!(recorded, Ok(RecordOutcome::Built)) {
+        // `obj/` keeps only this build's objects and messages (w3-modules.md
+        // §1.6).
+        let pruned = objects::prune(
+            &dir.obj_dir(),
+            prepared.steps.iter().filter_map(|step| step.cached.as_ref()),
+        );
+        tracing::debug!(pruned, "old objects deleted");
+    } else {
         remove_outputs(&prepared.steps);
     }
     recorded
@@ -825,21 +888,18 @@ fn files_differ(dir: &BuildDir, generated: &GeneratedProject, ide: bool) -> bool
             ))
 }
 
-/// Deletes what the steps write (objects and the executable), best effort:
-/// a running program on Windows cannot be deleted, and its manifest is
-/// already gone.
+/// Deletes what the steps write (the units' temporaries and the
+/// executable), by their absolute paths, best effort: a running program on
+/// Windows cannot be deleted, and its manifest is already gone. The objects
+/// in the cache stay, so after an error in one unit is fixed only that unit
+/// compiles (w3-modules.md §1.6).
 fn remove_outputs(steps: &[Step]) {
     for step in steps {
-        if let Some(output) = output_of(&step.command) {
-            let _ = std::fs::remove_file(output);
+        let _ = std::fs::remove_file(&step.output);
+        if let Some(cached) = &step.cached {
+            cached.remove_temporaries();
         }
     }
-}
-
-/// The `-o` argument of a compiler command.
-fn output_of(command: &CompilerCommand) -> Option<PathBuf> {
-    let position = command.args.iter().position(|arg| arg == "-o")?;
-    command.args.get(position + 1).map(PathBuf::from)
 }
 
 /// `<config>-<hash8>`: one build folder per configuration, toolchain and set
@@ -874,7 +934,7 @@ fn config_key(
 /// already restricts to `[a-z][a-z0-9_-]{0,63}`. A name that Windows
 /// reserves for a device (`con`, `nul`, …) and anything unexpected become
 /// `program`.
-fn program_name(document: &Document) -> String {
+pub(crate) fn program_name(document: &Document) -> String {
     document
         .modules
         .first()
@@ -890,44 +950,69 @@ fn program_name(document: &Document) -> String {
         .map_or_else(|| String::from("program"), str::to_owned)
 }
 
-/// The compiler steps. `sources` are the generated sources (the first
+/// The compiler steps. `units` are the generated sources (the first
 /// `main_count`) followed by the IDE init unit, if any. One generated source
 /// is compiled and linked with the init unit in one invocation; several are
-/// compiled one by one (the init unit too) and then linked.
+/// compiled one by one (the init unit too), each into the object cache
+/// under its key ([`KeyBase::unit_key`]), and then linked.
+///
+/// The objects are named relative to the compiler's working directory
+/// (`../tmp/<stem>.o` when compiled, `../obj/<stem>-<key12>.o` when linked,
+/// [`BuildDir::obj_dir_from_diag`]), so the link line of 257 units
+/// stays well under Windows' 32,767 characters however deep the cache
+/// folder is (w3-modules.md §2.7); each step also keeps its output's
+/// absolute path, and its cache files', for [`remove_outputs`] and
+/// [`CachedUnit::store`].
 fn plan_steps(
     plan: &CommandPlan,
-    sources: &[PathBuf],
+    units: &[Unit<'_>],
     main_count: usize,
     dir: &BuildDir,
     executable: &Path,
+    key_base: &KeyBase,
 ) -> Vec<Step> {
     if main_count == 1 {
+        let sources: Vec<PathBuf> = units.iter().map(|unit| unit.source.clone()).collect();
         return vec![Step {
             kind: StepKind::CompileAndLink,
-            command: plan.compile_and_link_many(sources, executable),
+            command: plan.compile_and_link_many(&sources, executable),
+            output: executable.to_path_buf(),
+            cached: None,
         }];
     }
-    let objects: Vec<PathBuf> = sources
+    let from_diag = dir.obj_dir_from_diag();
+    let mut steps: Vec<Step> = units
         .iter()
-        .map(|source| {
-            let stem = source
+        .map(|unit| {
+            let stem = unit
+                .source
                 .file_stem()
                 .map(|stem| stem.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            dir.out_dir().join(format!("{stem}.o"))
+            let command = plan.compile(
+                &unit.source,
+                &dir.tmp_dir_from_diag().join(objects::temp_object_name(&stem)),
+            );
+            let key = key_base.unit_key(&command, unit.text);
+            let cached = CachedUnit::new(&dir.obj_dir(), &dir.tmp_dir(), &stem, &key);
+            Step {
+                kind: StepKind::Compile,
+                command,
+                output: cached.temp_object.clone(),
+                cached: Some(cached),
+            }
         })
         .collect();
-    let mut steps: Vec<Step> = sources
+    let objects: Vec<PathBuf> = steps
         .iter()
-        .zip(&objects)
-        .map(|(source, object)| Step {
-            kind: StepKind::Compile,
-            command: plan.compile(source, object),
-        })
+        .filter_map(|step| step.cached.as_ref())
+        .map(|cached| from_diag.join(cached.object_name()))
         .collect();
     steps.push(Step {
         kind: StepKind::Link,
         command: plan.link(&objects, executable),
+        output: executable.to_path_buf(),
+        cached: None,
     });
     steps
 }
@@ -976,7 +1061,7 @@ fn run_steps(
     if let [single] = steps {
         reporter.progress(BuildStage::Compile, 0, 1);
         let report = run_step(context, single)?;
-        reporter.diagnostics(report.diagnostics);
+        reporter.diagnostics(merge_repeated(report.diagnostics));
         if report.result == StepResult::Succeeded {
             reporter.progress(BuildStage::Compile, 1, 1);
             reporter.progress(BuildStage::Link, 1, 1);
@@ -995,7 +1080,7 @@ fn run_steps(
     }
     reporter.progress(BuildStage::Link, 0, 1);
     let report = run_step(context, link)?;
-    reporter.diagnostics(report.diagnostics);
+    reporter.diagnostics(merge_repeated(report.diagnostics));
     if report.result == StepResult::Succeeded {
         reporter.progress(BuildStage::Link, 1, 1);
     }
@@ -1004,7 +1089,9 @@ fn run_steps(
 
 /// Compiles the translation units in parallel, at most
 /// `min(available_parallelism, 8)` at once. Progress is reported as each one
-/// finishes; the diagnostics are reported once, in translation-unit order.
+/// finishes; the diagnostics are reported once, in translation-unit order,
+/// with a header's message that several units reported kept once
+/// ([`merge_repeated`]).
 fn run_parallel(
     context: &StepContext<'_>,
     steps: &[Step],
@@ -1030,10 +1117,7 @@ fn run_parallel(
                         break;
                     };
                     let report = if context.cancel.is_cancelled() {
-                        Ok(StepReport {
-                            result: StepResult::Cancelled,
-                            diagnostics: Vec::new(),
-                        })
+                        Ok(StepReport::cancelled())
                     } else {
                         run_step(context, step)
                     };
@@ -1068,7 +1152,7 @@ fn run_parallel(
             None => worst = worst.worst(StepResult::Cancelled),
         }
     }
-    reporter.diagnostics(diagnostics);
+    reporter.diagnostics(merge_repeated(diagnostics));
     match first_error {
         Some(error) => Err(error),
         None => Ok(worst),
@@ -1078,13 +1162,136 @@ fn run_parallel(
 /// How one step ended and what it reported.
 struct StepReport {
     result: StepResult,
-    diagnostics: Vec<Diagnostic>,
+    diagnostics: Vec<Mapped>,
+    /// The compiler's messages as parsed, when the step succeeded (what
+    /// the object cache keeps beside the object).
+    messages: Option<ParsedOutput>,
 }
 
-/// Runs one compiler step and maps its messages.
+impl StepReport {
+    /// A step that did not run or did not finish because the build was
+    /// cancelled.
+    fn cancelled() -> Self {
+        Self {
+            result: StepResult::Cancelled,
+            diagnostics: Vec::new(),
+            messages: None,
+        }
+    }
+
+    /// A step that ended with `result`.
+    fn ended(result: StepResult, diagnostics: Vec<Mapped>) -> Self {
+        Self {
+            result,
+            diagnostics,
+            messages: None,
+        }
+    }
+}
+
+/// A diagnostic made from a compiler message, with the place the message
+/// was about, when it had one.
+struct Mapped {
+    diagnostic: Diagnostic,
+    place: Option<MessagePlace>,
+}
+
+impl Mapped {
+    /// A diagnostic about no place in a file (the compiler run itself).
+    fn unplaced(diagnostic: Diagnostic) -> Self {
+        Self {
+            diagnostic,
+            place: None,
+        }
+    }
+}
+
+/// What makes two compiler messages the same message: every unit that
+/// includes a header reports that header's messages (modules.md §6), each
+/// with the same code, severity, file, line, column and text.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct MessagePlace {
+    code: String,
+    severity: Severity,
+    file: String,
+    line: u32,
+    column: Option<u32>,
+    text: String,
+}
+
+/// The diagnostics of `mapped`, in order, with each message that several
+/// translation units reported (a header's) kept once, from the first unit
+/// (w3-modules.md §2.6). The later copies add their related locations
+/// (each place once, at most [`MAX_RELATED`]) and their raw text, so the
+/// build output still shows what every unit said.
+fn merge_repeated(mapped: Vec<Mapped>) -> Vec<Diagnostic> {
+    let mut kept: Vec<Diagnostic> = Vec::with_capacity(mapped.len());
+    let mut first: HashMap<MessagePlace, usize> = HashMap::new();
+    for Mapped { diagnostic, place } in mapped {
+        let Some(place) = place else {
+            kept.push(diagnostic);
+            continue;
+        };
+        if let Some(earlier) = first.get(&place).and_then(|&index| kept.get_mut(index)) {
+            absorb(earlier, diagnostic);
+        } else {
+            first.insert(place, kept.len());
+            kept.push(diagnostic);
+        }
+    }
+    kept
+}
+
+/// Adds `later`'s related locations and raw text to `earlier`, the same
+/// message from an earlier translation unit.
+fn absorb(earlier: &mut Diagnostic, later: Diagnostic) {
+    for related in later.related {
+        if earlier.related.len() >= MAX_RELATED {
+            break;
+        }
+        if !earlier
+            .related
+            .iter()
+            .any(|existing| existing.location == related.location)
+        {
+            earlier.related.push(related);
+        }
+    }
+    if let Some(raw) = later.raw {
+        earlier.raw = Some(match earlier.raw.take() {
+            Some(mut text) => {
+                text.push('\n');
+                text.push_str(&raw);
+                cap_raw(text)
+            }
+            None => raw,
+        });
+    }
+}
+
+/// Runs one compiler step and maps its messages. A unit whose object and
+/// messages are in the cache is not compiled: its messages are mapped again
+/// with the current source map, so its warnings are still reported. A unit
+/// that compiles is stored in the cache.
 fn run_step(context: &StepContext<'_>, step: &Step) -> Result<StepReport, BuildError> {
     let started = Instant::now();
+    if let Some(parsed) = step.cached.as_ref().and_then(CachedUnit::lookup) {
+        let diagnostics = map_placed(&parsed, context.source_map, &map_dirs(context.dir));
+        tracing::info!(
+            step = step_name(step.kind),
+            duration_ms = elapsed_ms(started),
+            result = "reused",
+            diagnostics = diagnostics.len(),
+            "compiler step finished"
+        );
+        return Ok(StepReport::ended(StepResult::Succeeded, diagnostics));
+    }
     let report = run_step_inner(context, &step.command)?;
+    if report.result == StepResult::Succeeded
+        && let Some(cached) = &step.cached
+    {
+        cached.store(report.messages.as_ref().unwrap_or(&ParsedOutput::default()))?;
+    }
     tracing::info!(
         step = step_name(step.kind),
         duration_ms = elapsed_ms(started),
@@ -1114,10 +1321,7 @@ fn step_result_name(result: StepResult) -> &'static str {
 
 fn run_step_inner(context: &StepContext<'_>, step: &CompilerCommand) -> Result<StepReport, BuildError> {
     let Some(mut run) = run_once(context, step)? else {
-        return Ok(StepReport {
-            result: StepResult::Cancelled,
-            diagnostics: Vec::new(),
-        });
+        return Ok(StepReport::cancelled());
     };
     if run.crashed() {
         // Some GCC releases crash only while writing SARIF or JSON
@@ -1125,12 +1329,7 @@ fn run_step_inner(context: &StepContext<'_>, step: &CompilerCommand) -> Result<S
         if let Some(plain) = step.with_plain_diagnostics() {
             match run_once(context, &plain)? {
                 Some(again) => run = again,
-                None => {
-                    return Ok(StepReport {
-                        result: StepResult::Cancelled,
-                        diagnostics: Vec::new(),
-                    });
-                }
+                None => return Ok(StepReport::cancelled()),
             }
         }
     }
@@ -1138,12 +1337,13 @@ fn run_step_inner(context: &StepContext<'_>, step: &CompilerCommand) -> Result<S
     let explained = run.explained();
     let limited = run.hit_limit();
     let refused_memory = run.refused_memory();
-    let StepRun { captured, mut mapped } = run;
+    let StepRun {
+        captured,
+        mut mapped,
+        parsed,
+    } = run;
     if captured.cancelled {
-        return Ok(StepReport {
-            result: StepResult::Cancelled,
-            diagnostics: Vec::new(),
-        });
+        return Ok(StepReport::cancelled());
     }
     if limited {
         let mut diagnostic = Diagnostic::error(
@@ -1156,23 +1356,18 @@ fn run_step_inner(context: &StepContext<'_>, step: &CompilerCommand) -> Result<S
             // GCC's own words about the memory it was refused.
             diagnostic.raw = Some(cap_raw(String::from_utf8_lossy(&captured.stderr).into_owned()));
         }
-        mapped.push(diagnostic);
-        return Ok(StepReport {
-            result: StepResult::Failed,
-            diagnostics: mapped,
-        });
+        mapped.push(Mapped::unplaced(diagnostic));
+        return Ok(StepReport::ended(StepResult::Failed, mapped));
     }
     if captured.status.success() {
         return Ok(StepReport {
             result: StepResult::Succeeded,
             diagnostics: mapped,
+            messages: Some(parsed),
         });
     }
     if explained {
-        return Ok(StepReport {
-            result: StepResult::Failed,
-            diagnostics: mapped,
-        });
+        return Ok(StepReport::ended(StepResult::Failed, mapped));
     }
     let mut diagnostic = if crashed {
         Diagnostic::error(
@@ -1193,22 +1388,24 @@ fn run_step_inner(context: &StepContext<'_>, step: &CompilerCommand) -> Result<S
         )
     };
     diagnostic.raw = Some(cap_raw(String::from_utf8_lossy(&captured.stderr).into_owned()));
-    mapped.push(diagnostic);
-    Ok(StepReport {
-        result: if crashed {
+    mapped.push(Mapped::unplaced(diagnostic));
+    Ok(StepReport::ended(
+        if crashed {
             StepResult::Crashed
         } else {
             StepResult::Failed
         },
-        diagnostics: mapped,
-    })
+        mapped,
+    ))
 }
 
 /// One run of a compiler step: its output and its messages, mapped to
 /// blocks.
 struct StepRun {
     captured: b2c_process::Captured,
-    mapped: Vec<Diagnostic>,
+    mapped: Vec<Mapped>,
+    /// The messages as parsed, before they were mapped.
+    parsed: ParsedOutput,
 }
 
 impl StepRun {
@@ -1216,7 +1413,7 @@ impl StepRun {
     fn explained(&self) -> bool {
         self.mapped
             .iter()
-            .any(|diagnostic| diagnostic.severity == Severity::Error)
+            .any(|mapped| mapped.diagnostic.severity == Severity::Error)
     }
 
     /// Whether the run ran into one of its limits (a `C:limit` diagnostic):
@@ -1291,12 +1488,12 @@ fn run_once(context: &StepContext<'_>, step: &CompilerCommand) -> Result<Option<
         Err(error) => return Err(error.into()),
     };
     let parsed = step.read_diagnostics(&context.dir.diag_dir(), &captured.stderr);
-    let dirs = MapDirs {
-        gen_dir: context.dir.gen_dir(),
-        ide_dir: context.dir.ide_dir(),
-    };
-    let mapped = map_messages(&parsed, context.source_map, &dirs);
-    Ok(Some(StepRun { captured, mapped }))
+    let mapped = map_placed(&parsed, context.source_map, &map_dirs(context.dir));
+    Ok(Some(StepRun {
+        captured,
+        mapped,
+        parsed,
+    }))
 }
 
 /// The folders whose files compiler messages can point into.
@@ -1305,28 +1502,47 @@ struct MapDirs {
     ide_dir: PathBuf,
 }
 
+/// The folders of `dir` whose files compiler messages can point into.
+fn map_dirs(dir: &BuildDir) -> MapDirs {
+    MapDirs {
+        gen_dir: dir.gen_dir(),
+        ide_dir: dir.ide_dir(),
+    }
+}
+
 /// Turns g++ and linker messages into diagnostics on the blocks that
-/// produced the code (spec §7.5.3).
+/// produced the code (spec §7.5.3), each with the place it was about.
 ///
 /// Generated code should never fail to compile when the analyser found no
 /// errors, so a compiler error is labelled as a probable bug in Blocks2Cpp,
 /// and so is any message about the IDE init unit.
-fn map_messages(parsed: &ParsedOutput, source_map: &SourceMap, dirs: &MapDirs) -> Vec<Diagnostic> {
-    let mut diagnostics: Vec<Diagnostic> = parsed
+fn map_placed(parsed: &ParsedOutput, source_map: &SourceMap, dirs: &MapDirs) -> Vec<Mapped> {
+    let mut mapped: Vec<Mapped> = parsed
         .messages
         .iter()
         .filter(|message| message.severity != MessageSeverity::Note)
-        .map(|message| map_message(message, source_map, dirs))
+        .map(|message| {
+            let diagnostic = map_message(message, source_map, dirs);
+            let place = message.location.as_ref().map(|position| MessagePlace {
+                code: diagnostic.code.0.clone(),
+                severity: diagnostic.severity,
+                file: position.file.clone(),
+                line: position.line,
+                column: position.column,
+                text: message.message.clone(),
+            });
+            Mapped { diagnostic, place }
+        })
         .collect();
     if parsed.truncated {
-        diagnostics.push(Diagnostic::info(
+        mapped.push(Mapped::unplaced(Diagnostic::info(
             "C:truncated",
             DiagSource::Compiler,
             Location::project(),
             "The compiler reported more messages than can be shown; only the first ones are listed.",
-        ));
+        )));
     }
-    diagnostics
+    mapped
 }
 
 /// Where a compiler position is: on a block, in a generated module (but not
@@ -1343,23 +1559,27 @@ fn locate(position: &SourcePos, source_map: &SourceMap, gen_dir: &Path) -> Optio
         ),
         None => source_map.lookup_line(&file, position.line),
     };
-    match range {
-        Some(range) => Some(
+    if let Some(range) = range {
+        return Some(
             Location::block(Some(range.module.clone()), range.block.clone()).with_part(range.part.clone()),
-        ),
-        // An unmapped place in a generated file (an include, a helper)
-        // belongs to that file's module (06 §6.9).
-        None => source_map
-            .files
-            .iter()
-            .find(|map| map.path == file)
-            .and_then(|map| map.ranges.first())
-            .map(|range| Location {
-                module: Some(range.module.clone()),
-                block: None,
-                part: b2c_ir::Part::Whole,
-            }),
+        );
     }
+    // An unmapped place in a generated file (an include, a helper, or a file
+    // with no ranges at all, such as an empty module's `.cpp`) belongs to
+    // that file's module (06 §6.9, modules.md §6); `b2c_support.hpp`, which
+    // has no module, to the project.
+    let map = source_map.files.iter().find(|map| map.path == file)?;
+    // A source map written before files named their module: the module of
+    // the file's first range.
+    let module = map
+        .module
+        .clone()
+        .or_else(|| map.ranges.first().map(|range| range.module.clone()))?;
+    Some(Location {
+        module: Some(module),
+        block: None,
+        part: b2c_ir::Part::Whole,
+    })
 }
 
 /// Include chains and notes that point into the blocks become related
@@ -1554,6 +1774,10 @@ fn restrict_permissions(executable: &Path) {
     let _ = executable;
 }
 
+// The friendly rules' fixtures, recorded from the g++ on `PATH`.
+#[cfg(test)]
+mod friendly_fixtures;
+
 #[cfg(test)]
 mod tests {
     use b2c_ir::source_map::{FileMap, MappedRange};
@@ -1578,6 +1802,7 @@ mod tests {
                 out_of_memory: false,
             },
             mapped: Vec::new(),
+            parsed: ParsedOutput::default(),
         }
     }
 
@@ -1698,6 +1923,7 @@ mod tests {
             version: 1,
             files: vec![FileMap {
                 path: String::from("main.cpp"),
+                module: None,
                 ranges: vec![
                     range(7, 5, 40, "b003"),
                     range(7, 18, 30, "b004"),
@@ -1784,6 +2010,14 @@ mod tests {
         assert_eq!(diagnostics[2].severity, Severity::Info);
     }
 
+    /// [`map_placed`]'s diagnostics alone.
+    fn map_messages(parsed: &ParsedOutput, source_map: &SourceMap, dirs: &MapDirs) -> Vec<Diagnostic> {
+        map_placed(parsed, source_map, dirs)
+            .into_iter()
+            .map(|mapped| mapped.diagnostic)
+            .collect()
+    }
+
     /// A place in a generated file outside every block (an include line, a
     /// helper) belongs to that file's module.
     #[test]
@@ -1818,6 +2052,219 @@ mod tests {
             &dirs(),
         );
         assert_eq!(diagnostics[0].primary, Location::project());
+    }
+
+    /// An error at `line` of the generated file `file`, outside every block.
+    fn unmapped_error(file: &str, line: u32) -> CompilerMessage {
+        let mut error = message(MessageOrigin::Compiler, MessageSeverity::Error, Some(1));
+        error.location = Some(at(&gen_dir().join(file), line, Some(1)));
+        error
+    }
+
+    /// A file's own module (`FileMap::module`) takes an unmapped place in
+    /// it, also in a file with no ranges at all (an empty module's `.cpp`, a
+    /// header with only includes); `b2c_support.hpp`, which has no module,
+    /// gives the project (w3-modules.md §2.6).
+    #[test]
+    fn files_without_ranges_belong_to_their_module() {
+        let module = |id: &str| ModuleId::new(id).unwrap();
+        let mut map = source_map();
+        map.files[0].module = Some(module("mod_first"));
+        for (path, owner) in [
+            ("utils.cpp", Some(module("mod_utils"))),
+            ("utils.hpp", Some(module("mod_utils"))),
+            ("b2c_support.hpp", None),
+        ] {
+            map.files.push(FileMap {
+                path: path.to_owned(),
+                module: owner,
+                ranges: Vec::new(),
+            });
+        }
+        let parsed = ParsedOutput {
+            messages: vec![
+                unmapped_error("main.cpp", 2),
+                unmapped_error("utils.cpp", 1),
+                unmapped_error("utils.hpp", 3),
+                unmapped_error("b2c_support.hpp", 9),
+            ],
+            truncated: false,
+        };
+        let primaries: Vec<Location> = map_messages(&parsed, &map, &dirs())
+            .into_iter()
+            .map(|diagnostic| diagnostic.primary)
+            .collect();
+        let in_module = |id: &str| Location {
+            module: Some(module(id)),
+            block: None,
+            part: Part::Whole,
+        };
+        assert_eq!(
+            primaries,
+            [
+                // The file's module, not its first range's.
+                in_module("mod_first"),
+                in_module("mod_utils"),
+                in_module("mod_utils"),
+                Location::project(),
+            ]
+        );
+    }
+
+    /// What g++ 13 writes with `-fdiagnostics-format=sarif-file` for one
+    /// warning (recorded from `int unused = 1;` in a header that two units
+    /// include, with the path moved to `file`).
+    fn recorded_sarif(file: &Path, line: u32, column: u32, rule: &str, text: &str) -> Vec<u8> {
+        serde_json::to_vec(&serde_json::json!({
+            "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+            "version": "2.1.0",
+            "runs": [{
+                "tool": {"driver": {
+                    "name": "GNU C++17",
+                    "version": "13.3.0",
+                    "rules": [{"id": rule}]
+                }},
+                "invocations": [{"executionSuccessful": true, "toolExecutionNotifications": []}],
+                "results": [{
+                    "ruleId": rule,
+                    "level": "warning",
+                    "message": {"text": text},
+                    "locations": [{
+                        "physicalLocation": {
+                            "artifactLocation": {"uri": file.to_string_lossy()},
+                            "region": {"startLine": line, "startColumn": column, "endColumn": column + 6},
+                            "contextRegion": {"startLine": line, "snippet": {"text": "    int unused = 1;\n"}}
+                        },
+                        "logicalLocations": [{"name": "twice", "fullyQualifiedName": "twice", "kind": "function"}]
+                    }]
+                }]
+            }]
+        }))
+        .unwrap()
+    }
+
+    /// A header's message reported by two units is kept once, from the
+    /// first, by code, severity, file, line, column and text; the later
+    /// units' raw text is kept with it. A message with another text or at
+    /// another place is kept as it is.
+    #[test]
+    fn a_header_message_reported_by_two_units_is_kept_once() {
+        let module = ModuleId::new("mod_utils").unwrap();
+        let mut map = source_map();
+        map.files.push(FileMap {
+            path: String::from("utils.hpp"),
+            module: Some(module.clone()),
+            ranges: vec![MappedRange {
+                start: Position { line: 4, column: 5 },
+                end: Position { line: 5, column: 20 },
+                module: module.clone(),
+                block: BlockId::new("b_unused").unwrap(),
+                part: Part::Whole,
+            }],
+        });
+        let header = gen_dir().join("utils.hpp");
+        let unused = "unused variable 'unused'";
+        let sarif = |line: u32, text: &str| {
+            b2c_toolchain::diagnostics::parse_sarif(&recorded_sarif(
+                &header,
+                line,
+                9,
+                "-Wunused-variable",
+                text,
+            ))
+            .unwrap()
+        };
+        // Unit 1 reports the header's warning; unit 2 the same and another
+        // text; unit 3 the same and the text at another line.
+        let unit = |extra: Option<(u32, &str)>| {
+            let mut parsed = sarif(4, unused);
+            if let Some((line, text)) = extra {
+                parsed.messages.extend(sarif(line, text).messages);
+            }
+            map_placed(&parsed, &map, &dirs())
+        };
+        let mut all = unit(None);
+        all.extend(unit(Some((4, "unused variable 'other'"))));
+        all.extend(unit(Some((5, unused))));
+        assert_eq!(all.len(), 5);
+        let found = merge_repeated(all);
+        let summary: Vec<(&str, Option<&str>, &str)> = found
+            .iter()
+            .map(|diagnostic| {
+                (
+                    diagnostic.code.0.as_str(),
+                    diagnostic.primary.block.as_ref().map(BlockId::as_str),
+                    diagnostic.message.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                (
+                    "C:-Wunused-variable",
+                    Some("b_unused"),
+                    "g++ warns: unused variable 'unused'"
+                ),
+                (
+                    "C:-Wunused-variable",
+                    Some("b_unused"),
+                    "g++ warns: unused variable 'other'"
+                ),
+                (
+                    "C:-Wunused-variable",
+                    Some("b_unused"),
+                    "g++ warns: unused variable 'unused'"
+                ),
+            ],
+            "{found:#?}"
+        );
+        // Three units said the first message: its raw text holds all three.
+        let raw = found[0].raw.as_deref().unwrap();
+        assert_eq!(raw.matches(unused).count(), 3, "{raw}");
+        let at_line_5 = found[2].raw.as_deref().unwrap();
+        assert_eq!(at_line_5.matches(unused).count(), 1, "{at_line_5}");
+        assert!(at_line_5.contains(":5:9: "), "{at_line_5}");
+
+        // Messages about no place (the compiler run) are never merged.
+        let run = || {
+            Mapped::unplaced(Diagnostic::error(
+                COMPILER_FAILED,
+                DiagSource::Compiler,
+                Location::project(),
+                "The compiler stopped.",
+            ))
+        };
+        assert_eq!(merge_repeated(vec![run(), run()]).len(), 2);
+    }
+
+    /// Merging keeps each related place once and at most [`MAX_RELATED`] of
+    /// them, and bounds the raw text.
+    #[test]
+    fn merged_messages_stay_bounded() {
+        let related = |block: &str| Related {
+            location: Location::block(
+                Some(ModuleId::new("mod_main").unwrap()),
+                BlockId::new(block).unwrap(),
+            ),
+            message: String::from("Included from here."),
+        };
+        let warning = || Diagnostic::warning("C:-Wx", DiagSource::Compiler, Location::project(), "x");
+        let mut earlier = warning();
+        earlier.related = vec![related("b001")];
+        earlier.raw = Some("a".repeat(MAX_RAW_BYTES - 10));
+        let mut later = earlier.clone();
+        later.related = (1..=40).map(|index| related(&format!("b{index:03}"))).collect();
+        absorb(&mut earlier, later);
+        assert_eq!(earlier.related.len(), MAX_RELATED);
+        assert_eq!(earlier.related[0], related("b001"));
+        assert_eq!(earlier.related[1], related("b002"));
+        assert!(earlier.raw.as_deref().unwrap().ends_with('…'));
+        let mut empty = warning();
+        let mut with_raw = warning();
+        with_raw.raw = Some(String::from("said"));
+        absorb(&mut empty, with_raw);
+        assert_eq!(empty.raw.as_deref(), Some("said"));
     }
 
     /// Include chains and notes that point into blocks become related
@@ -1892,6 +2339,7 @@ mod tests {
             version: 1,
             files: vec![FileMap {
                 path: String::from("main.cpp"),
+                module: None,
                 ranges: (1..=40)
                     .map(|line| MappedRange {
                         start: Position { line, column: 1 },
@@ -2008,20 +2456,275 @@ mod tests {
         }
     }
 
+    /// [`fake_toolchain`] for Windows (MinGW), which links statically.
+    fn windows_toolchain() -> Toolchain {
+        let mut windows = fake_toolchain();
+        windows.target = b2c_toolchain::target::Target::parse("x86_64-w64-mingw32");
+        windows.fingerprint.path = PathBuf::from("/opt/mingw64/bin/g++.exe");
+        windows.capabilities.static_link = true;
+        windows
+    }
+
+    /// The steps of a build of `stems` (and the IDE init unit) in `dir`.
+    fn steps_for(toolchain: &Toolchain, dir: &BuildDir, stems: &[String]) -> Vec<Step> {
+        let document = document();
+        let extra = ExtraFlags::none();
+        let inputs = BuildInputs::new(
+            toolchain,
+            Configuration::Debug.settings(&document),
+            document.project.language,
+            dir.gen_dir(),
+            &extra,
+        );
+        let plan = CommandPlan::new(&inputs).unwrap();
+        let mut units: Vec<Unit<'_>> = stems
+            .iter()
+            .map(|stem| Unit {
+                source: dir.gen_dir().join(format!("{stem}.cpp")),
+                text: b"int x;\n",
+            })
+            .collect();
+        units.push(Unit {
+            source: dir.ide_dir().join(ide::INIT_UNIT_FILE),
+            text: ide::INIT_UNIT_SOURCE.as_bytes(),
+        });
+        let generated = GeneratedProject {
+            files: Vec::new(),
+            source_map: SourceMap::default(),
+        };
+        let key_base = KeyBase::new(toolchain, &generated);
+        plan_steps(
+            &plan,
+            &units,
+            stems.len(),
+            dir,
+            &dir.out_dir().join("main.exe"),
+            &key_base,
+        )
+    }
+
+    /// The `-o` argument of a step.
+    fn dash_o(step: &Step) -> &std::ffi::OsStr {
+        let args = &step.command.args;
+        let position = args.iter().position(|arg| arg == "-o").unwrap();
+        &args[position + 1]
+    }
+
+    /// How long the command line that `CreateProcess` gets for `command`
+    /// is: every argument, a space after each, quotes around one that is
+    /// empty or holds a space or tab.
+    fn command_line_length(command: &CompilerCommand) -> usize {
+        std::iter::once(command.program.as_os_str())
+            .chain(command.args.iter().map(std::ffi::OsString::as_os_str))
+            .map(|arg| {
+                let text = arg.to_string_lossy();
+                let quotes = if text.is_empty() || text.contains([' ', '\t']) {
+                    2
+                } else {
+                    0
+                };
+                text.len() + 1 + quotes
+            })
+            .sum()
+    }
+
+    /// In the compiler's argv, objects are named from its working folder
+    /// (`../tmp/main.o` when compiled, `../obj/main-<key12>.o` when
+    /// linked); each step keeps the absolute paths of its output and cache
+    /// files, and a failed build deletes the temporaries and the executable
+    /// by those paths only, keeping the cached objects.
     #[test]
-    fn outputs_are_the_dash_o_arguments() {
-        let command = CompilerCommand {
-            program: PathBuf::from("/usr/bin/g++"),
-            args: vec!["-c".into(), "a.cpp".into(), "-o".into(), "/b/out/a.o".into()],
-            format: b2c_toolchain::probe::DiagnosticsFormat::Plain,
-            sarif_files: Vec::new(),
+    fn objects_are_named_from_the_compiler_folder_and_deleted_by_absolute_path() {
+        let cache = tempfile::tempdir().unwrap();
+        let project = b2c_ir::ids::ProjectId::new("prj_paths").unwrap();
+        let dir = BuildDir::create(cache.path(), &project, "debug-0123abcd").unwrap();
+        let steps = steps_for(
+            &fake_toolchain(),
+            &dir,
+            &[String::from("main"), String::from("utils")],
+        );
+        let kinds: Vec<StepKind> = steps.iter().map(|step| step.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                StepKind::Compile,
+                StepKind::Compile,
+                StepKind::Compile,
+                StepKind::Link
+            ]
+        );
+        let from_diag = Path::new("..").join("obj");
+        for (step, stem) in steps.iter().zip(["main", "utils", "b2c_ide_init"]) {
+            let cached = step.cached.as_ref().unwrap();
+            let temp = format!("{stem}.o");
+            assert_eq!(step.output, dir.tmp_dir().join(&temp));
+            assert_eq!(cached.temp_object, step.output);
+            assert_eq!(
+                cached.temp_messages,
+                dir.tmp_dir().join(format!("{stem}.messages.json"))
+            );
+            assert_eq!(Path::new(dash_o(step)), Path::new("..").join("tmp").join(&temp));
+            assert!(step.command.args.iter().any(|arg| arg == "-c"));
+            let name = cached.object_name().to_string_lossy().into_owned();
+            assert!(
+                name.starts_with(&format!("{stem}-")) && name.len() == stem.len() + 15,
+                "{name}"
+            );
+            assert_eq!(cached.object, dir.obj_dir().join(&name));
+        }
+        let link = &steps[3];
+        assert!(link.cached.is_none());
+        let executable = dir.out_dir().join("main.exe");
+        assert_eq!(link.output, executable);
+        assert_eq!(Path::new(dash_o(link)), executable);
+        for step in &steps[..3] {
+            let relative = from_diag.join(step.cached.as_ref().unwrap().object_name());
+            assert!(
+                link.command.args.iter().any(|arg| Path::new(arg) == relative),
+                "{:?}",
+                link.command.args
+            );
+        }
+        // The relative names reach the files from the compiler's folder.
+        for step in &steps {
+            std::fs::write(&step.output, "built").unwrap();
+            assert!(dir.diag_dir().join(dash_o(step)).is_file());
+            if let Some(cached) = &step.cached {
+                std::fs::write(&cached.temp_messages, "{}").unwrap();
+                std::fs::write(&cached.object, "cached").unwrap();
+                assert!(
+                    dir.diag_dir()
+                        .join(&from_diag)
+                        .join(cached.object_name())
+                        .is_file()
+                );
+            }
+        }
+        remove_outputs(&steps);
+        for step in &steps {
+            assert!(!step.output.exists(), "{}", step.output.display());
+            if let Some(cached) = &step.cached {
+                assert!(!cached.temp_messages.exists());
+                assert!(cached.object.is_file(), "{}", cached.object.display());
+            }
+        }
+
+        // One translation unit: one step, writing the executable.
+        let single = steps_for(&fake_toolchain(), &dir, &[String::from("main")]);
+        assert_eq!(single.len(), 1);
+        assert_eq!(single[0].kind, StepKind::CompileAndLink);
+        assert_eq!(single[0].output, executable);
+        assert!(single[0].cached.is_none());
+    }
+
+    /// A unit's key changes with the compiler, any flag (the standard among
+    /// them) and any header, so the cache never reuses an object across a
+    /// toolchain, flag or standard change, or a header edit.
+    #[test]
+    fn unit_keys_follow_the_toolchain_the_flags_and_the_headers() {
+        let cache = tempfile::tempdir().unwrap();
+        let project = b2c_ir::ids::ProjectId::new("prj_keys").unwrap();
+        let dir = BuildDir::create(cache.path(), &project, "debug-0123abcd").unwrap();
+        let stems = [String::from("main"), String::from("utils")];
+        let names = |steps: &[Step]| -> Vec<String> {
+            steps
+                .iter()
+                .filter_map(|step| step.cached.as_ref())
+                .map(|cached| cached.object_name().to_string_lossy().into_owned())
+                .collect()
         };
-        assert_eq!(output_of(&command), Some(PathBuf::from("/b/out/a.o")));
-        let no_output = CompilerCommand {
-            args: vec!["-c".into(), "a.cpp".into(), "-o".into()],
-            ..command
+        let first = names(&steps_for(&fake_toolchain(), &dir, &stems));
+        assert_eq!(first, names(&steps_for(&fake_toolchain(), &dir, &stems)));
+        let mut other = fake_toolchain();
+        other.fingerprint.sha256 = "1".repeat(64);
+        let changed = names(&steps_for(&other, &dir, &stems));
+        assert!(first.iter().zip(&changed).all(|(a, b)| a != b), "{changed:?}");
+        // The Windows toolchain's flags differ.
+        let windows = names(&steps_for(&windows_toolchain(), &dir, &stems));
+        assert!(first.iter().zip(&windows).all(|(a, b)| a != b), "{windows:?}");
+
+        let document = document();
+        let extra = ExtraFlags::none();
+        let toolchain = fake_toolchain();
+        let unit = [Unit {
+            source: dir.gen_dir().join("main.cpp"),
+            text: b"int x;\n",
+        }];
+        let key = |language: b2c_model::Language, generated: &GeneratedProject| {
+            let inputs = BuildInputs::new(
+                &toolchain,
+                Configuration::Debug.settings(&document),
+                language,
+                dir.gen_dir(),
+                &extra,
+            );
+            let plan = CommandPlan::new(&inputs).unwrap();
+            let base = KeyBase::new(&toolchain, generated);
+            let planned = plan_steps(&plan, &unit, 2, &dir, &dir.out_dir().join("main"), &base);
+            names(&planned)
         };
-        assert_eq!(output_of(&no_output), None);
+        let header = |contents: &str| GeneratedProject {
+            files: vec![b2c_ir::source_map::GeneratedFile {
+                path: String::from("utils.hpp"),
+                kind: FileKind::Header,
+                module: None,
+                contents: contents.to_owned(),
+            }],
+            source_map: SourceMap::default(),
+        };
+        let language = document.project.language;
+        let base = key(language, &header("#pragma once\n"));
+        assert_eq!(base, key(language, &header("#pragma once\n")));
+        assert_ne!(base, key(language, &header("#pragma once\nint f();\n")));
+        let mut newer = language;
+        newer.standard = match language.standard {
+            b2c_ir::sast::CppStandard::Cpp17 => b2c_ir::sast::CppStandard::Cpp20,
+            _ => b2c_ir::sast::CppStandard::Cpp17,
+        };
+        assert_ne!(base, key(newer, &header("#pragma once\n")));
+    }
+
+    /// g++'s link argv for 256 modules with 64-character stems (and the
+    /// IDE init unit) stays under 26,000 characters however deep the cache
+    /// folder is, leaving room under Windows' 32,767 for what collect2 and
+    /// ld add (w3-modules.md §2.7).
+    #[test]
+    fn the_link_line_of_256_modules_with_long_stems_stays_short() {
+        let cache = tempfile::tempdir().unwrap();
+        let deep = cache
+            .path()
+            .join("a".repeat(60))
+            .join("b".repeat(60))
+            .join("c".repeat(60));
+        let project = b2c_ir::ids::ProjectId::new("prj_long_names").unwrap();
+        let dir = BuildDir::create(&deep, &project, "release-0123abcd").unwrap();
+        let modules: Vec<String> = (0..256).map(|index| format!("m{index:063}")).collect();
+        assert!(modules.iter().all(|stem| stem.len() == 64));
+        // `../obj` joined with the host's separator (`..\obj\` on Windows).
+        let from_diag = dir.obj_dir_from_diag();
+        for toolchain in [fake_toolchain(), windows_toolchain()] {
+            let planned = steps_for(&toolchain, &dir, &modules);
+            assert_eq!(planned.len(), 258);
+            let link = planned.last().unwrap();
+            assert_eq!(link.kind, StepKind::Link);
+            assert!(link.command.args.iter().any(|arg| {
+                let arg = Path::new(arg);
+                let name = arg.file_name().unwrap_or_default().to_string_lossy();
+                arg.parent() == Some(from_diag.as_path())
+                    && name.starts_with('m')
+                    && name.len() == 64 + 15
+                    && arg.as_os_str().len() == "../obj/".len() + 64 + 15
+            }));
+            let length = command_line_length(&link.command);
+            assert!(length < 26_000, "{length}");
+            // Absolute objects would not fit: the bound is the relative names'.
+            let absolute: usize = planned
+                .iter()
+                .filter_map(|step| step.cached.as_ref())
+                .map(|cached| cached.object.as_os_str().len() + 1)
+                .sum();
+            assert!(absolute > 32_767, "{absolute}");
+        }
     }
 
     fn document() -> Document {

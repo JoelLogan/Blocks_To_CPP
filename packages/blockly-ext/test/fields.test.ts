@@ -1,6 +1,6 @@
 /** The seven Blocks2Cpp fields (src/fields/). */
 import * as Blockly from 'blockly/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   B2cCheckboxField,
@@ -12,6 +12,7 @@ import {
   B2cTypeField,
   DEFAULT_EDITOR_SERVICES,
   FIELD_TYPE,
+  NO_TYPE_LABEL,
   catalogBlock,
   createCatalogField,
   readB2cField,
@@ -222,6 +223,23 @@ describe('every field kind', () => {
     );
   });
 
+  it('let a type field list no types until the module gives some (w2.md §2.1)', () => {
+    const field = Blockly.fieldRegistry.fromJson({ type: FIELD_TYPE.type, types: [] });
+    expect(field).toBeInstanceOf(B2cTypeField);
+    if (!(field instanceof B2cTypeField)) {
+      return;
+    }
+    expect(field.listsTypes).toBe(false);
+    expect(field.getText()).toBe(NO_TYPE_LABEL);
+    // Nothing chosen: no value for the project file.
+    expect(readB2cField(field)).toBeNull();
+    expect(writeB2cField(field, { ref: 'sym_student' })).toBe(true);
+    expect(readB2cField(field)).toEqual({ ref: 'sym_student' });
+    // A field that lists types keeps every value, also the empty text.
+    const listed = new B2cTypeField(['int'], '');
+    expect(listed.hasType()).toBe(true);
+  });
+
   it('start with the catalog defaults', () => {
     const workspace = headlessWorkspace();
     const print = workspace.newBlock('io.print');
@@ -404,18 +422,129 @@ describe('symbol references', () => {
     expect((call.getField('FUNC') as B2cSymbolRefField).menuOptions()).toEqual([['f', 's_f']]);
   });
 
+  it('name overloads by their parameters’ types, in the menu and on the block', () => {
+    const workspace = headlessWorkspace();
+    const call = workspace.newBlock('func.call');
+    const pair = symbol('s_area2', 'area', 'function', { params: ['s_w', 's_h'], returns: 'int' });
+    const one = symbol('s_area1', 'area', 'function', { params: ['s_r'], returns: 'double' });
+    const square = symbol('s_sq', 'square', 'function', { params: ['s_n'], returns: 'int' });
+    const params: Record<string, SymbolInfo> = {
+      s_w: symbol('s_w', 'w', 'parameter'),
+      s_h: symbol('s_h', 'h', 'parameter'),
+      s_r: symbol('s_r', 'r', 'parameter', { type: 'double' }),
+      s_n: symbol('s_n', 'n', 'parameter'),
+    };
+    const all: Record<string, SymbolInfo> = {
+      ...params,
+      s_area2: pair,
+      s_area1: one,
+      s_sq: square,
+    };
+    setEditorServices({
+      ...DEFAULT_EDITOR_SERVICES,
+      symbols: {
+        symbolsAt: (blockId) => (blockId === call.id ? [pair, one, square] : []),
+        nameOf: (symId) => all[symId]?.name ?? null,
+        sharesName: (funcId) => funcId === 's_area1' || funcId === 's_area2',
+      },
+      types: { outputTypeOf: () => null, symbol: (id) => all[id] ?? null },
+    });
+    const field = call.getField('FUNC');
+    if (!(field instanceof B2cSymbolRefField)) {
+      throw new Error('no FUNC field');
+    }
+    expect(field.menuOptions()).toEqual([
+      ['area (int, int)', 's_area2'],
+      ['area (double)', 's_area1'],
+      ['square', 's_sq'],
+    ]);
+    field.setRef({ ref: 's_area1' });
+    expect(field.getText()).toBe('area (double)');
+    field.setRef({ ref: 's_sq' });
+    expect(field.getText()).toBe('square');
+  });
+
+  it('redraw a call whose function gained an overload when asked, and only then', async () => {
+    const workspace = renderedWorkspace();
+    const call = renderedBlock(workspace, 'func.call');
+    const area = symbol('s_area1', 'area', 'function', { params: ['s_r'], returns: 'double' });
+    const all: Record<string, SymbolInfo> = {
+      s_area1: area,
+      s_r: symbol('s_r', 'r', 'parameter', { type: 'double' }),
+    };
+    let overloaded = false;
+    setEditorServices({
+      ...DEFAULT_EDITOR_SERVICES,
+      symbols: {
+        symbolsAt: () => [area],
+        nameOf: (symId) => all[symId]?.name ?? null,
+        sharesName: () => overloaded,
+      },
+      types: { outputTypeOf: () => null, symbol: (id) => all[id] ?? null },
+    });
+    const field = call.getField('FUNC');
+    if (!(field instanceof B2cSymbolRefField)) {
+      throw new Error('no FUNC field');
+    }
+    field.setRef({ ref: 's_area1' });
+    await Blockly.renderManagement.finishQueuedRenders();
+    // Blockly draws spaces as no-break spaces.
+    const shown = (): string =>
+      (field.getSvgRoot()?.querySelector('text')?.textContent ?? '').replace(/\u00a0/g, ' ');
+    expect(shown()).toContain('area');
+    expect(shown()).not.toContain('double');
+    // The analysis now knows another `area`: the block still shows the old text until asked.
+    overloaded = true;
+    const rerender = vi.spyOn(field, 'forceRerender');
+    field.refreshText();
+    await Blockly.renderManagement.finishQueuedRenders();
+    expect(rerender).toHaveBeenCalledTimes(1);
+    expect(shown()).toContain('area (double)');
+    field.refreshText();
+    expect(rerender).toHaveBeenCalledTimes(1);
+  });
+
+  it('list only the symbols whose type binds the field’s pattern, and keep a chosen one', () => {
+    const workspace = headlessWorkspace();
+    const block = workspace.newBlock('var.set');
+    fakeSymbols(
+      {
+        [block.id]: [
+          symbol('s_count', 'count'),
+          symbol('s_list', 'marks', 'variable', { type: { 'std::vector': 'int' } }),
+          symbol('s_in', 'input', 'variable', { type: 'std::ifstream' }),
+          symbol('s_odd', 'odd', 'variable', { type: 'not a type' }),
+        ],
+      },
+      { s_in: 'input' },
+    );
+    const field = block.getField('VAR');
+    if (!(field instanceof B2cSymbolRefField)) {
+      throw new Error('no VAR field');
+    }
+    // `set` binds T (class value) from its variable: a file stream is not a value; a type the
+    // editor cannot read is listed.
+    expect(field.menuOptions()).toEqual([
+      ['count', 's_count'],
+      ['marks', 's_list'],
+      ['odd', 's_odd'],
+    ]);
+    field.setRef({ ref: 's_in' });
+    expect(field.menuOptions()[0]).toEqual(['input', 's_in']);
+  });
+
   it('list only what each block may change there (03 §3.6)', () => {
     const scope: readonly SymbolInfo[] = [
       symbol('s_n', 'n'),
       symbol('s_x', 'x', 'variable', { type: 'double' }),
       symbol('s_c', 'c', 'variable', { type: 'char' }),
       symbol('s_auto', 'unknown', 'variable', { type: 'error' }),
-      symbol('s_name', 'name', 'variable', { type: 'string' }),
+      symbol('s_name', 'name', 'variable', { type: 'std::string' }),
       symbol('s_won', 'won', 'variable', { type: 'bool' }),
       symbol('s_max', 'MAX', 'variable', { isConst: true }),
       symbol('s_i', 'i', 'loopVariable'),
       symbol('s_copy', 'copy', 'parameter', { mode: 'copy' }),
-      symbol('s_edit', 'edit', 'parameter', { mode: 'editable', type: 'string' }),
+      symbol('s_edit', 'edit', 'parameter', { mode: 'editable', type: 'std::string' }),
       symbol('s_ro', 'ro', 'parameter', { mode: 'read_only' }),
       symbol('s_f', 'f', 'function'),
     ];
@@ -442,9 +571,8 @@ describe('symbol references', () => {
     const assignable = ['n', 'x', 'c', 'unknown', 'name', 'won', 'copy', 'edit'];
     expect(listed('var.set')).toEqual(assignable);
     expect(listed('io.ask')).toEqual(assignable);
-    // change (with each of its operators) also leaves out text and true/false variables.
-    const numeric = ['n', 'x', 'c', 'unknown', 'copy'];
-    expect(listed('var.change')).toEqual(numeric);
+    // change also leaves out true/false variables, which are flipped instead (w2.md §1.9).
+    expect(listed('var.change')).toEqual(['n', 'x', 'c', 'unknown', 'name', 'copy', 'edit']);
   });
 
   it('keep a chosen reference shown and first when it is not of the field’s kinds', () => {
@@ -455,14 +583,14 @@ describe('symbol references', () => {
       {
         [change.id]: [
           symbol('s_n', 'n'),
-          symbol('s_name', 'name', 'variable', { type: 'string' }),
+          symbol('s_won', 'won', 'variable', { type: 'bool' }),
           symbol('s_i', 'i', 'loopVariable'),
         ],
       },
-      { s_name: 'name', s_i: 'i' },
+      { s_won: 'won', s_i: 'i' },
     );
     for (const [ref, label] of [
-      ['s_name', 'name'],
+      ['s_won', 'won'],
       ['s_i', 'i'],
     ] as const) {
       field.setRef({ ref });
@@ -638,6 +766,22 @@ describe('symbol references', () => {
     expect(checked).toEqual(['beta']);
     Blockly.DropDownDiv.hideWithoutAnimation();
   });
+
+  it('call the menu of a struct’s fields or an enum’s values after what it lists', () => {
+    const workspace = renderedWorkspace();
+    fakeSymbols({}, {});
+    for (const [type, name, label] of [
+      ['type.field', 'MEMBER', 'Fields of the struct'],
+      ['type.set_field', 'MEMBER', 'Fields of the struct'],
+      ['type.enum_value', 'VALUE', 'Values of the enum'],
+    ] as const) {
+      const field = renderedBlock(workspace, type).getField(name) as B2cSymbolRefField;
+      field.showEditor();
+      const menu = document.querySelector('.blocklyDropDownDiv .blocklyMenu');
+      expect(menu?.getAttribute('aria-label'), type).toBe(label);
+      Blockly.DropDownDiv.hideWithoutAnimation();
+    }
+  });
 });
 
 describe('type fields', () => {
@@ -649,8 +793,20 @@ describe('type fields', () => {
     expect(field.getText()).toBe('string');
     expect(
       field.getOptions(false).map((option) => (Array.isArray(option) ? option[0] : option)),
-    ).toEqual(['int', 'double', 'bool', 'char', 'string', 'auto']);
+    ).toEqual([
+      'int',
+      'double',
+      'bool',
+      'char',
+      'string',
+      'auto',
+      // The lists stand in for the type picker until W4 (w2.md §1.2).
+      'list of int',
+      'list of double',
+      'list of string',
+    ]);
     expect(field.optionValues()).toContain('std::string');
+    expect(field.optionValues()).toContain('{"std::vector":"int"}');
   });
 
   it('keep and show a type that is not on the list (the catalog check reports it)', () => {
@@ -659,6 +815,31 @@ describe('type fields', () => {
     field.setValue('long\u200b');
     expect(field.getValue()).toBe('long\u200b');
     expect(field.getText()).toBe('long⟨U+200B⟩');
+  });
+
+  it('hold a term by its key, so M2 values keep their text and templates round-trip', () => {
+    const workspace = headlessWorkspace();
+    const field = workspace.newBlock('var.declare').getField('TYPE') as B2cTypeField;
+    // An M2 value is its own key.
+    expect(writeB2cField(field, 'std::string')).toBe(true);
+    expect(field.getValue()).toBe('std::string');
+    expect(readB2cField(field)).toBe('std::string');
+    // A template and a user type are held by their keys and read back as their terms.
+    const list = { 'std::map': ['std::string', { 'std::vector': 'int' }] };
+    expect(writeB2cField(field, list)).toBe(true);
+    expect(field.getValue()).toBe('{"std::map":["std::string",{"std::vector":"int"}]}');
+    expect(readB2cField(field)).toEqual(list);
+    expect(writeB2cField(field, { ref: 'sym_Point' })).toBe(true);
+    expect(field.getValue()).toBe('{"ref":"sym_Point"}');
+    expect(readB2cField(field)).toEqual({ ref: 'sym_Point' });
+    // A value the field does not know is kept as text, even when it looks like JSON.
+    field.setValue('{ "std::vector": "int" }');
+    expect(readB2cField(field)).toBe('{ "std::vector": "int" }');
+    // A term of the wrong shape is refused, and the field keeps its value.
+    expect(writeB2cField(field, { 'std::vector': [] })).toBe(false);
+    expect(writeB2cField(field, { 'std::vector': 'int', 'std::set': 'int' })).toBe(false);
+    expect(writeB2cField(field, true)).toBe(false);
+    expect(field.getValue()).toBe('{ "std::vector": "int" }');
   });
 });
 
@@ -704,6 +885,13 @@ describe('dropdown fields', () => {
       ['times', 'mul'],
       ['divided by', 'div'],
       ['mod', 'mod'],
+      // W2's package C2 (w2.md §1.9): with no variable chosen, every operator is listed.
+      ['add to the end', 'append'],
+      ['bitwise and', 'and'],
+      ['bitwise or', 'or'],
+      ['bitwise xor', 'xor'],
+      ['shifted left by', 'shl'],
+      ['shifted right by', 'shr'],
     ]);
     expect(catalogBlock('var.update')).toBeUndefined();
   });
@@ -722,7 +910,15 @@ describe('checkbox fields', () => {
 describe('createCatalogField', () => {
   it('creates a field of the right class for each catalog kind', () => {
     const make = (kind: Parameters<typeof createCatalogField>[0]['kind']) =>
-      createCatalogField({ name: 'F', kind, options: [['A', 'a']], types: ['int'], default: null });
+      createCatalogField({
+        name: 'F',
+        kind,
+        options: [['A', 'a']],
+        types: ['int'],
+        default: null,
+        type: null,
+        repeat: null,
+      });
     expect(make('symbol_decl')).toBeInstanceOf(B2cSymbolDeclField);
     expect(make('symbol_ref')).toBeInstanceOf(B2cSymbolRefField);
     expect(make('type')).toBeInstanceOf(B2cTypeField);
@@ -730,5 +926,7 @@ describe('createCatalogField', () => {
     expect(make('text')).toBeInstanceOf(B2cTextField);
     expect(make('dropdown')).toBeInstanceOf(B2cDropdownField);
     expect(make('checkbox')).toBeInstanceOf(B2cCheckboxField);
+    // A header field (types.md §5.4) holds the header's text.
+    expect(make('header')).toBeInstanceOf(B2cTextField);
   });
 });

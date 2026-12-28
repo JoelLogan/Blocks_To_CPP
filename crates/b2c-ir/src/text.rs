@@ -11,6 +11,7 @@
 //!
 //! There is deliberately no `From<String>` for any of these types.
 
+use std::borrow::Cow;
 use std::fmt::{self, Write as _};
 
 use serde::{Deserialize, Serialize};
@@ -587,6 +588,50 @@ pub enum NumError {
         /// The target type's C++ name.
         ty: &'static str,
     },
+    /// A number with a C++ suffix (`5u`, `10L`, `2.5f`; 08 §8.4.4): read and
+    /// checked, but its type is none that Blocks2Cpp has yet (decision
+    /// EXP-6), so it is refused.
+    #[error("`{text}` is a number of type {ty}")]
+    Suffix {
+        /// The literal as written.
+        text: String,
+        /// The number without its suffix (`5`, `2.5`).
+        plain: String,
+        /// The type C++ gives the number (`unsigned int`, `float`).
+        ty: &'static str,
+    },
+}
+
+/// The type a C++ number suffix gives a number (08 §8.4.4): on a whole
+/// number `u`, `l`, `ll` and `z` (C++23) and their combinations with `u`
+/// (`ul`, `lu`, `ull`, `llu`, `uz`, `zu`), in either case but `ll` not
+/// mixed (`lL`); on a decimal number `f` and `l`. `None` for any other
+/// suffix. `float` tells which kind of number it follows.
+fn suffix_type(suffix: &str, float: bool) -> Option<&'static str> {
+    if float {
+        return match suffix {
+            "f" | "F" => Some("float"),
+            "l" | "L" => Some("long double"),
+            _ => None,
+        };
+    }
+    let (unsigned, size) = match suffix
+        .strip_prefix(['u', 'U'])
+        .or_else(|| suffix.strip_suffix(['u', 'U']))
+    {
+        Some(rest) => (true, rest),
+        None => (false, suffix),
+    };
+    Some(match (unsigned, size) {
+        (true, "") => "unsigned int",
+        (false, "l" | "L") => "long",
+        (true, "l" | "L") => "unsigned long",
+        (false, "ll" | "LL") => "long long",
+        (true, "ll" | "LL") => "unsigned long long",
+        (false, "z" | "Z") => "the signed type of std::size_t",
+        (true, "z" | "Z") => "std::size_t",
+        _ => return None,
+    })
 }
 
 /// A validated numeric literal, printed in a normalised form (spec §8.4.4).
@@ -623,6 +668,9 @@ impl NumLit {
         if text.is_empty() || text.len() > 400 {
             return Err(syntax());
         }
+        if let Some(error) = Self::suffixed(text) {
+            return Err(error);
+        }
         match ty {
             NumType::Int | NumType::LongLong => {
                 let value = parse_integer(text).ok_or_else(syntax)?;
@@ -637,8 +685,14 @@ impl NumLit {
                         ty: ty.cpp_name(),
                     });
                 }
+                // The value is at most `i64::MAX`, and a 64-bit number is
+                // written faster than a 128-bit one (the same digits).
+                let repr = match u64::try_from(value) {
+                    Ok(small) => small.to_string(),
+                    Err(_) => value.to_string(),
+                };
                 Ok(Self {
-                    repr: value.to_string().into(),
+                    repr: repr.into(),
                     ty,
                 })
             }
@@ -661,6 +715,28 @@ impl NumLit {
                     ty: ty.cpp_name(),
                 })
             }
+        }
+    }
+
+    /// [`NumError::Suffix`] when `text` is a number followed by a valid C++
+    /// suffix: the number is read as a whole number, or as a decimal one
+    /// when it has a `.` or an exponent and is not hexadecimal, and must be
+    /// valid without its suffix (it may be too large for an `int`).
+    fn suffixed(text: &str) -> Option<NumError> {
+        let hex = text.starts_with("0x") || text.starts_with("0X");
+        let float = !hex && text.contains(['.', 'e', 'E']);
+        let plain = text.trim_end_matches(|c: char| {
+            matches!(c, 'u' | 'U' | 'l' | 'L' | 'z' | 'Z') || (float && matches!(c, 'f' | 'F'))
+        });
+        let ty = suffix_type(&text[plain.len()..], float)?;
+        let number = if float { NumType::Double } else { NumType::LongLong };
+        match Self::parse(plain, number) {
+            Ok(_) | Err(NumError::OutOfRange { .. }) => Some(NumError::Suffix {
+                text: text.to_owned(),
+                plain: plain.to_owned(),
+                ty,
+            }),
+            Err(_) => None,
         }
     }
 
@@ -708,8 +784,12 @@ impl NumLit {
 /// must stand between two digits of `radix`: not first or last, not next to
 /// another `'`, a base prefix (`0x'1`), a decimal point (`1.'5`) or an
 /// exponent (`1e'5`), all of which GCC rejects.
-fn strip_separators(text: &str, radix: u32) -> Option<String> {
+fn strip_separators(text: &str, radix: u32) -> Option<Cow<'_, str>> {
     let bytes = text.as_bytes();
+    // Most numbers have none: they are read as they are, without a copy.
+    if !bytes.contains(&b'\'') {
+        return Some(Cow::Borrowed(text));
+    }
     let is_digit = |index: Option<usize>| {
         index
             .and_then(|index| bytes.get(index))
@@ -720,7 +800,7 @@ fn strip_separators(text: &str, radix: u32) -> Option<String> {
             return None;
         }
     }
-    Some(text.replace('\'', ""))
+    Some(Cow::Owned(text.replace('\'', "")))
 }
 
 /// Parses a non-negative integer literal; `None` if it is not one.
@@ -820,6 +900,118 @@ impl RawCode {
     /// Where the text came from.
     pub fn provenance(&self) -> RawProvenance {
         self.provenance
+    }
+}
+
+// ---------------------------------------------------------------------------
+// File stems
+// ---------------------------------------------------------------------------
+
+/// Windows device names (spec §8.4.1): a file with such a stem refers to a
+/// device instead of a file, in any folder, with any extension.
+const DEVICE_NAMES: [&str; 30] = [
+    "con",
+    "prn",
+    "aux",
+    "nul",
+    "com0",
+    "com1",
+    "com2",
+    "com3",
+    "com4",
+    "com5",
+    "com6",
+    "com7",
+    "com8",
+    "com9",
+    "lpt0",
+    "lpt1",
+    "lpt2",
+    "lpt3",
+    "lpt4",
+    "lpt5",
+    "lpt6",
+    "lpt7",
+    "lpt8",
+    "lpt9",
+    "com\u{b9}",
+    "com\u{b2}",
+    "com\u{b3}",
+    "lpt\u{b9}",
+    "lpt\u{b2}",
+    "lpt\u{b3}",
+];
+
+/// The one Windows device-name check: `con`, `prn`, `aux`, `nul`,
+/// `com0`–`com9`, `lpt0`–`lpt9` and the superscript-digit forms (`com¹`,
+/// `lpt²`, …), in any case, ignoring an extension and trailing spaces or
+/// dots, as Windows does. The loader refuses such a module name, and the
+/// build never writes a file with such a stem.
+pub fn is_device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default();
+    let stem = stem.trim_end_matches([' ', '.']).to_lowercase();
+    DEVICE_NAMES.contains(&stem.as_str())
+}
+
+/// A module name as a file stem (ADR-0019): the only way a module name
+/// becomes part of a path. `[a-z][a-z0-9_-]{0,63}`, not a Windows device
+/// name ([`is_device_name`]), and not starting with `b2c` in any case, which
+/// is kept for the files Blocks2Cpp writes itself (`b2c_support.hpp`).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(transparent)]
+pub struct FileStem(Box<str>);
+
+/// Why a name is not a [`FileStem`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum StemError {
+    /// Not 1 to 64 characters from `a`–`z`, `0`–`9`, `_` and `-` starting
+    /// with a letter.
+    #[error("a file name stem has 1 to 64 characters from a-z, 0-9, _ and -, and starts with a letter")]
+    Pattern,
+    /// A name Windows reserves for a device.
+    #[error("Windows reserves this name for a device")]
+    DeviceName,
+    /// A name starting with `b2c`.
+    #[error("names that start with b2c are kept for the files Blocks2Cpp writes")]
+    Reserved,
+}
+
+impl FileStem {
+    /// Checks a module name.
+    ///
+    /// # Errors
+    /// [`StemError::Pattern`] when it breaks the pattern,
+    /// [`StemError::DeviceName`] for a Windows device name and
+    /// [`StemError::Reserved`] when it starts with `b2c`.
+    pub fn new(name: &str) -> Result<FileStem, StemError> {
+        let mut bytes = name.bytes();
+        let pattern = bytes.next().is_some_and(|b| b.is_ascii_lowercase())
+            && name.len() <= 64
+            && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-');
+        if !pattern {
+            return Err(StemError::Pattern);
+        }
+        if is_device_name(name) {
+            return Err(StemError::DeviceName);
+        }
+        if name
+            .get(..3)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("b2c"))
+        {
+            return Err(StemError::Reserved);
+        }
+        Ok(FileStem(name.into()))
+    }
+
+    /// The stem's text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for FileStem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
     }
 }
 
@@ -950,7 +1142,7 @@ mod tests {
         ));
         assert_eq!(p("2147483648", NumType::LongLong).as_deref(), Ok("2147483648"));
         for bad in [
-            "", "-1", "1.5", "0x", "08", "1''0", "'1", "1e5", "abc", "1u", "0x1G",
+            "", "-1", "1.5", "0x", "08", "1''0", "'1", "1e5", "abc", "1x", "0x1G",
         ] {
             assert!(matches!(p(bad, NumType::Int), Err(NumError::Syntax(_))), "{bad}");
         }
@@ -960,7 +1152,7 @@ mod tests {
         assert_eq!(p("3", NumType::Double).as_deref(), Ok("3.0"));
         assert_eq!(p("1e-3", NumType::Double).as_deref(), Ok("0.001"));
         assert_eq!(p("2.5E+2", NumType::Double).as_deref(), Ok("250.0"));
-        for bad in [".", "e5", "1e", "1.2.3", "1e+", "-2.0", "1.0f", "inf", "nan"] {
+        for bad in [".", "e5", "1e", "1.2.3", "1e+", "-2.0", "1.0x", "inf", "nan"] {
             assert!(
                 matches!(p(bad, NumType::Double), Err(NumError::Syntax(_))),
                 "{bad}"
@@ -1099,6 +1291,60 @@ mod tests {
     }
 
     /// Integer and literal-length limits, at and one past each bound.
+    #[test]
+    fn suffixes_are_read_and_refused() {
+        let suffix = |text: &str, ty| match NumLit::parse(text, ty) {
+            Err(NumError::Suffix { plain, ty, .. }) => Some((plain, ty)),
+            _ => None,
+        };
+        let whole = |text: &str| suffix(text, NumType::Int);
+        let s = |plain: &str, ty: &'static str| Some((plain.to_owned(), ty));
+        assert_eq!(whole("5u"), s("5", "unsigned int"));
+        assert_eq!(whole("5U"), s("5", "unsigned int"));
+        assert_eq!(whole("10l"), s("10", "long"));
+        assert_eq!(whole("10LL"), s("10", "long long"));
+        assert_eq!(whole("10ul"), s("10", "unsigned long"));
+        assert_eq!(whole("10Lu"), s("10", "unsigned long"));
+        assert_eq!(whole("10ull"), s("10", "unsigned long long"));
+        assert_eq!(whole("10LLU"), s("10", "unsigned long long"));
+        assert_eq!(whole("10z"), s("10", "the signed type of std::size_t"));
+        assert_eq!(whole("10uz"), s("10", "std::size_t"));
+        assert_eq!(whole("10Zu"), s("10", "std::size_t"));
+        assert_eq!(whole("0xFFu"), s("0xFF", "unsigned int"));
+        assert_eq!(whole("0x1fL"), s("0x1f", "long"));
+        // A hexadecimal `e` or `E` is a digit, not an exponent.
+        assert_eq!(whole("0x1eu"), s("0x1e", "unsigned int"));
+        assert_eq!(whole("0X1Eu"), s("0X1E", "unsigned int"));
+        assert_eq!(whole("0b101ull"), s("0b101", "unsigned long long"));
+        assert_eq!(whole("1'000u"), s("1'000", "unsigned int"));
+        // Too large for an `int`, but a valid `unsigned long`.
+        assert_eq!(whole("4000000000ul"), s("4000000000", "unsigned long"));
+        let decimal = |text: &str| suffix(text, NumType::Double);
+        assert_eq!(decimal("2.5f"), s("2.5", "float"));
+        assert_eq!(decimal("1e5F"), s("1e5", "float"));
+        assert_eq!(decimal(".5L"), s(".5", "long double"));
+        // Not suffixes: mixed `lL`, doubled letters, `f` on a whole number,
+        // a suffix of no number, an octal-looking number.
+        for text in [
+            "5lL", "5uu", "5ulu", "5lul", "5f", "5x", "u", "017u", "2.5u", "2.5ff", "0x",
+        ] {
+            let ty = if text.contains('.') {
+                NumType::Double
+            } else {
+                NumType::Int
+            };
+            assert!(
+                matches!(NumLit::parse(text, ty), Err(NumError::Syntax(_))),
+                "{text}"
+            );
+        }
+        // No suffix: parsed as before.
+        assert_eq!(
+            NumLit::parse("0x1f", NumType::Int).map(|n| n.as_str().to_owned()),
+            Ok("31".to_owned())
+        );
+    }
+
     #[test]
     fn numeric_limits_are_exact() {
         let p = |s: &str, t| NumLit::parse(s, t).map(|n| n.as_str().to_owned());
@@ -1239,5 +1485,115 @@ mod tests {
             prop_assert_eq!(lit.as_str().parse::<f64>().unwrap(), v);
             prop_assert!(lit.as_str().contains('.') || lit.as_str().contains('e'));
         }
+
+        /// Every accepted stem gives `.cpp` and `.hpp` names that are valid
+        /// file names on Windows and Linux and never those of the files
+        /// Blocks2Cpp writes itself.
+        #[test]
+        fn stems_make_valid_file_names(name in "[a-zA-Z0-9_. -]{0,66}") {
+            if let Ok(stem) = FileStem::new(&name) {
+                prop_assert_eq!(stem.as_str(), name.as_str());
+                for file in [format!("{stem}.cpp"), format!("{stem}.hpp")] {
+                    prop_assert!(!is_device_name(&file));
+                    prop_assert!(file.len() <= 68);
+                    prop_assert!(file.bytes().all(|b| b.is_ascii_lowercase()
+                        || b.is_ascii_digit()
+                        || b"_-.".contains(&b)));
+                    prop_assert!(file != "b2c_support.hpp" && file != "b2c_ide_init.cpp");
+                }
+            }
+        }
+    }
+
+    /// The loader's cases (`b2c-model`'s `decode/workspace.rs`), which now
+    /// calls this check.
+    #[test]
+    fn device_names() {
+        for device in [
+            "con",
+            "CON",
+            "prn",
+            "aux",
+            "nul",
+            "com0",
+            "com9",
+            "lpt0",
+            "lpt9",
+            "com\u{b9}",
+            "COM\u{b2}",
+            "lpt\u{b3}",
+            "con.txt",
+            "nul.cpp",
+            "con ",
+            "aux.",
+            "Nul.tar.gz",
+            "prn. .",
+            "lpt5 .x",
+        ] {
+            assert!(is_device_name(device), "{device}");
+        }
+        for name in [
+            "main",
+            "conx",
+            "com10",
+            "lpt",
+            "com",
+            "console",
+            "nul-1",
+            "com\u{b4}",
+            "",
+            ".con",
+            " con",
+            "co.n",
+        ] {
+            assert!(!is_device_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn file_stems() {
+        for good in [
+            "main",
+            "a",
+            "geo-2d",
+            "x_y",
+            "b2",
+            "xb2c",
+            "a1",
+            "connect",
+            &"a".repeat(64),
+        ] {
+            assert_eq!(
+                FileStem::new(good).map(|s| s.as_str().to_owned()),
+                Ok(good.to_owned())
+            );
+        }
+        for bad in [
+            "",
+            "Main",
+            "1x",
+            "_x",
+            "-x",
+            "a.b",
+            "a b",
+            "a/b",
+            "\u{e4}",
+            "aB",
+            &"a".repeat(65),
+            "con.cpp",
+            "CON",
+        ] {
+            assert_eq!(FileStem::new(bad), Err(StemError::Pattern), "{bad}");
+        }
+        for device in ["con", "nul", "com1", "lpt9", "aux", "prn"] {
+            assert_eq!(FileStem::new(device), Err(StemError::DeviceName), "{device}");
+        }
+        for reserved in ["b2c", "b2c_support", "b2cx", "b2c-1"] {
+            assert_eq!(FileStem::new(reserved), Err(StemError::Reserved), "{reserved}");
+        }
+        let stem = FileStem::new("geometry").unwrap();
+        assert_eq!(stem.to_string(), "geometry");
+        assert_eq!(serde_json::to_string(&stem).unwrap(), "\"geometry\"");
+        assert_ne!(StemError::Pattern.to_string(), StemError::Reserved.to_string());
     }
 }

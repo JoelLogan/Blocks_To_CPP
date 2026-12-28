@@ -1,13 +1,16 @@
-//! Type rules for the M1 types (spec §3.5.3, §6.6), as pure functions.
+//! Type rules (spec §3.5.3, §6.6; types.md §1.6), as pure functions.
 //!
 //! The rules approximate C++: an error is reported only when g++ would reject
 //! the code (or the generated code would certainly not mean what the blocks
 //! say); legal but suspicious code gets a warning. [`Type::Error`] is
-//! compatible with everything so that one mistake is reported once.
+//! compatible with everything so that one mistake is reported once. A
+//! library or user type converts only to itself; a class of types (types.md
+//! §1.3) is decided by [`Type::is_in`], and by [`check_accepts`] for a
+//! catalog input's `check`.
 
 use b2c_ir::sast::Expr;
 use b2c_ir::sast::{BinaryOp, ExprKind};
-use b2c_ir::types::Type;
+use b2c_ir::types::{Type, TypeClass, TypeFacts};
 
 /// How a value of one type converts to another when it initialises a
 /// variable, is passed as an argument or is returned (spec §3.5.3).
@@ -39,8 +42,9 @@ pub enum Conversion {
     /// Between `bool` and a number (`int`, `double` or `char`), either way.
     /// Legal, but suspicious, so warned about.
     BoolNumber,
-    /// Not possible: text to or from any other type, and `void` (a missing
-    /// value) to or from any other type.
+    /// Not possible: text to or from any other type, `void` (a missing
+    /// value) to or from any other type, and a library or user type to or
+    /// from any other type.
     Invalid,
 }
 
@@ -83,6 +87,10 @@ impl Conversion {
 /// 5. Anything else (text with any other type, `void` with any other type):
 ///    `Invalid`.
 ///
+/// A library or user type (`std::vector<int>`, `Student`) converts only to
+/// the same type, by rule 1 (types are equal structurally), and is
+/// `Invalid` otherwise, by rule 5: no rule needs an arm of its own for them.
+///
 /// ```
 /// use b2c_ir::Type;
 /// use b2c_lang::{Conversion, conversion};
@@ -108,6 +116,50 @@ pub fn conversion(from: &Type, to: &Type) -> Conversion {
     }
 }
 
+/// [`conversion`] where a value is assigned (a catalog input with
+/// `assign = true`, as in `set`): also `char` to `std::string`, as
+/// [`Conversion::Widening`] (`s = 'a';` compiles, `std::string s = 'a';`
+/// does not).
+///
+/// ```
+/// use b2c_ir::Type;
+/// use b2c_lang::{Conversion, assignment};
+///
+/// assert_eq!(assignment(&Type::Char, &Type::String), Conversion::Widening);
+/// assert_eq!(assignment(&Type::Int, &Type::String), Conversion::Invalid);
+/// ```
+pub fn assignment(from: &Type, to: &Type) -> Conversion {
+    match (from, to) {
+        (Type::Char, Type::String) => Conversion::Widening,
+        _ => conversion(from, to),
+    }
+}
+
+/// Whether an input whose `check` is `class` accepts a value of type `ty`
+/// (types.md §1.3): `bool`, `integer` and `number` by conversion (to `bool`,
+/// `int` and `double`, without [`Conversion::Invalid`]), so a `double` count
+/// stays the warning `B2C-W0518`; `any` every type but `void`; the other
+/// classes by membership ([`Type::is_in`]). `None` when it is not known.
+///
+/// ```
+/// use b2c_ir::Type;
+/// use b2c_ir::types::{NoFacts, TypeClass};
+/// use b2c_lang::check_accepts;
+///
+/// assert_eq!(check_accepts(TypeClass::Integer, &Type::Double, &NoFacts), Some(true));
+/// assert_eq!(check_accepts(TypeClass::Text, &Type::Int, &NoFacts), Some(false));
+/// ```
+pub fn check_accepts(class: TypeClass, ty: &Type, facts: &dyn TypeFacts) -> Option<bool> {
+    let converts = |to: &Type| !conversion(ty, to).is_error();
+    match class {
+        TypeClass::Bool => Some(converts(&Type::Bool)),
+        TypeClass::Integer => Some(converts(&Type::Int)),
+        TypeClass::Number => Some(converts(&Type::Double)),
+        TypeClass::Any => Some(*ty != Type::Void),
+        _ => ty.is_in(class, facts),
+    }
+}
+
 /// Whether a type is an integer type in C++ terms (`bool` included).
 pub(crate) fn is_integral(ty: &Type) -> bool {
     matches!(ty, Type::Int | Type::Char | Type::Bool)
@@ -117,6 +169,18 @@ pub(crate) fn is_integral(ty: &Type) -> bool {
 /// meaningless zero when declared without a value.
 pub(crate) fn is_scalar(ty: &Type) -> bool {
     matches!(ty, Type::Int | Type::Double | Type::Char | Type::Bool)
+}
+
+/// Whether `lhs + rhs` joins text (L16, types.md §11.1): one side is
+/// `std::string` and the other `std::string` or `char`, which C++'s
+/// `operator+` for `std::string` takes in either order. The result is a
+/// `std::string`. Two `char`s are not text: C++ adds their codes as `int`s.
+/// The generator turns the left side into a `std::string` when neither side
+/// is one in C++ (two literals, or a literal and a character), so the C++ is
+/// valid in every case this accepts.
+pub(crate) fn joins_text(lhs: &Type, rhs: &Type) -> bool {
+    let text = |ty: &Type| matches!(ty, Type::String | Type::Char);
+    (*lhs == Type::String || *rhs == Type::String) && text(lhs) && text(rhs)
 }
 
 /// The type of an arithmetic result after the usual promotions.
@@ -146,6 +210,8 @@ pub(crate) enum OpClass {
     Equality,
     /// `&& ||`.
     Logical,
+    /// `& ^ | << >>`, on whole numbers only.
+    Bitwise,
 }
 
 /// The class of a binary operator.
@@ -156,6 +222,9 @@ pub(crate) fn op_class(op: BinaryOp) -> OpClass {
         BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => OpClass::Ordering,
         BinaryOp::Eq | BinaryOp::Ne => OpClass::Equality,
         BinaryOp::And | BinaryOp::Or => OpClass::Logical,
+        BinaryOp::BitAnd | BinaryOp::BitXor | BinaryOp::BitOr | BinaryOp::Shl | BinaryOp::Shr => {
+            OpClass::Bitwise
+        }
     }
 }
 
@@ -169,6 +238,8 @@ pub(crate) fn op_verb(op: BinaryOp) -> &'static str {
         BinaryOp::Mod => "take the remainder of",
         BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge | BinaryOp::Eq | BinaryOp::Ne => "compare",
         BinaryOp::And | BinaryOp::Or => "combine",
+        BinaryOp::BitAnd | BinaryOp::BitXor | BinaryOp::BitOr => "combine the bits of",
+        BinaryOp::Shl | BinaryOp::Shr => "shift the bits of",
     }
 }
 
@@ -188,6 +259,11 @@ pub(crate) fn op_symbol(op: BinaryOp) -> &'static str {
         BinaryOp::Ne => "!=",
         BinaryOp::And => "&&",
         BinaryOp::Or => "||",
+        BinaryOp::BitAnd => "&",
+        BinaryOp::BitXor => "^",
+        BinaryOp::BitOr => "|",
+        BinaryOp::Shl => "<<",
+        BinaryOp::Shr => ">>",
     }
 }
 
@@ -254,6 +330,33 @@ mod tests {
     }
 
     #[test]
+    fn library_and_user_types_convert_only_to_themselves() {
+        use b2c_ir::ids::SymbolId;
+        use b2c_ir::types::LibType;
+        let list = |of: Type| Type::lib(LibType::Vector, vec![of]).expect("type");
+        let named = |id: &str| Type::Named(SymbolId::new(id).expect("id"));
+        let cases = [
+            (list(Type::Int), list(Type::Int), Conversion::Same),
+            (list(Type::Int), list(Type::Double), Conversion::Invalid),
+            (list(Type::Int), Type::Int, Conversion::Invalid),
+            (Type::Int, list(Type::Int), Conversion::Invalid),
+            (named("sym_a"), named("sym_a"), Conversion::Same),
+            (named("sym_a"), named("sym_b"), Conversion::Invalid),
+            (named("sym_a"), Type::Bool, Conversion::Invalid),
+            (list(named("sym_a")), Type::Error, Conversion::Same),
+        ];
+        for (from, to, expected) in cases {
+            assert_eq!(conversion(&from, &to), expected, "{from:?} -> {to:?}");
+            assert_eq!(assignment(&from, &to), expected, "{from:?} = {to:?}");
+        }
+        assert_eq!(
+            conditional_result(&list(Type::Int), &list(Type::Int)),
+            Ok((list(Type::Int), false))
+        );
+        assert_eq!(conditional_result(&list(Type::Int), &list(Type::Char)), Err(()));
+    }
+
+    #[test]
     fn conditionals() {
         assert_eq!(conditional_result(&Type::Int, &Type::Int), Ok((Type::Int, false)));
         assert_eq!(
@@ -292,6 +395,69 @@ mod tests {
         assert!(is_integral(&Type::Bool) && !is_integral(&Type::Double));
         assert!(is_scalar(&Type::Char) && !is_scalar(&Type::String));
         assert_eq!(arithmetic_result(&Type::Char, &Type::Char), Type::Int);
+    }
+
+    #[test]
+    fn plus_joins_text_with_text_or_a_character() {
+        use Type as T;
+        let list = Type::lib(b2c_ir::types::LibType::Vector, vec![T::Char]).expect("type");
+        for (l, r) in [(T::String, T::String), (T::String, T::Char), (T::Char, T::String)] {
+            assert!(joins_text(&l, &r), "{l:?} + {r:?}");
+        }
+        for (l, r) in [
+            (T::Char, T::Char),
+            (T::String, T::Int),
+            (T::Double, T::String),
+            (T::String, T::Bool),
+            (T::String, list.clone()),
+            (list, T::String),
+            (T::Int, T::Int),
+            (T::Error, T::String),
+        ] {
+            assert!(!joins_text(&l, &r), "{l:?} + {r:?}");
+        }
+    }
+
+    #[test]
+    fn assignment_adds_char_to_text() {
+        assert_eq!(assignment(&Type::Char, &Type::String), Conversion::Widening);
+        for from in [Type::Int, Type::Double, Type::Bool, Type::Void] {
+            assert_eq!(assignment(&from, &Type::String), conversion(&from, &Type::String));
+        }
+        assert_eq!(assignment(&Type::String, &Type::Char), Conversion::Invalid);
+        assert_eq!(assignment(&Type::Double, &Type::Int), Conversion::Narrowing);
+    }
+
+    #[test]
+    fn checks_accept_by_conversion_or_membership() {
+        use b2c_ir::types::NoFacts;
+        let gone = Type::Named(b2c_ir::ids::SymbolId::new("sym_gone").expect("id"));
+        let list = Type::lib(b2c_ir::types::LibType::Vector, vec![Type::Int]).expect("type");
+        let cases = [
+            (TypeClass::Integer, Type::Double, Some(true)),
+            (TypeClass::Integer, Type::Bool, Some(true)),
+            (TypeClass::Integer, Type::String, Some(false)),
+            (TypeClass::Number, Type::Char, Some(true)),
+            (TypeClass::Number, list.clone(), Some(false)),
+            (TypeClass::Bool, Type::Int, Some(true)),
+            (TypeClass::Bool, Type::Void, Some(false)),
+            (TypeClass::Any, Type::Void, Some(false)),
+            (TypeClass::Any, gone.clone(), Some(true)),
+            (TypeClass::Text, Type::Char, Some(true)),
+            (TypeClass::Text, Type::Int, Some(false)),
+            (TypeClass::Collection, list, Some(true)),
+            (TypeClass::Collection, gone.clone(), None),
+            (TypeClass::Number, gone, Some(false)),
+            (TypeClass::Text, Type::Error, Some(true)),
+            (TypeClass::Integer, Type::Error, Some(true)),
+        ];
+        for (class, ty, expected) in cases {
+            assert_eq!(
+                check_accepts(class, &ty, &NoFacts),
+                expected,
+                "{ty:?} in {class:?}"
+            );
+        }
     }
 
     #[test]

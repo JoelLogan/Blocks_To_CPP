@@ -5,9 +5,13 @@
  */
 import type { BdmBlock, BdmComment, FieldValue, JsonValue } from '@blocks2cpp/b2c-core-wasm';
 import {
+  type B2cFieldValue,
   type BlockDefJson,
   hasB2cMutator,
   isManuallyDisabled,
+  isSymbolDeclValue,
+  isSymbolRefValue,
+  parseTerm,
   readB2cField,
   setManuallyDisabled,
   writeB2cField,
@@ -15,12 +19,14 @@ import {
 import * as Blockly from 'blockly/core';
 
 import { stableJson } from './bdmTree';
-import { extraDef, extraDefault, fieldDef, fieldDefault } from './catalog';
+import { catalogFieldsOf, extraDef, extraDefault, fieldDef, fieldDefault } from './catalog';
 import { type BlockOrigin, originOf } from './origin';
 
 /**
  * The block's fields as a project stores them. A field without a value (a reference with nothing
- * chosen) is left out, and so is a field the block's file left out while it still has its default.
+ * chosen) is left out, and so is a field the block's file left out while it still has its default,
+ * and a field of a new block that the catalog writes only when it differs from its default
+ * (`omitDefault`) while it has it.
  */
 export function readFields(
   block: Blockly.Block,
@@ -29,23 +35,20 @@ export function readFields(
 ): Record<string, FieldValue> | undefined {
   const fields: Record<string, FieldValue> = {};
   let any = false;
-  for (const definition of def.fields) {
-    const field = block.getField(definition.name);
-    if (field === null) {
-      continue;
-    }
+  // A repeated field's parts are fields of their own (`ERROR0`, w2.md §2.1).
+  for (const { name, def: definition, field } of catalogFieldsOf(block, def)) {
     const value = readB2cField(field);
     if (value === null) {
       continue;
     }
-    if (
-      origin !== null &&
-      !origin.fields.has(definition.name) &&
-      stableJson(value) === stableJson(fieldDefault(definition))
-    ) {
+    // Left out while at its default: a field the block's file left out, and on a new block a field
+    // the catalog writes only when it differs from its default (`omitDefault`: SHARED, W3M-D11),
+    // so a project that shares nothing stays readable by M2.
+    const leftOut = origin === null ? definition.omitDefault === true : !origin.fields.has(name);
+    if (leftOut && stableJson(value) === stableJson(fieldDefault(definition))) {
       continue;
     }
-    fields[definition.name] = value;
+    fields[name] = value;
     any = true;
   }
   return any ? fields : undefined;
@@ -128,7 +131,7 @@ export function writeOwnData(block: Blockly.Block, def: BlockDefJson, node: BdmB
   }
   for (const [name, value] of Object.entries(node.fields ?? {})) {
     const field = fieldDef(def, name) === null ? null : block.getField(name);
-    if (field === null || !writeB2cField(field, value)) {
+    if (field === null || !isB2cFieldValue(value) || !writeB2cField(field, value)) {
       return false;
     }
   }
@@ -155,4 +158,20 @@ export function writeFlagsAndComment(block: Blockly.Block, node: BdmBlock): void
     setManuallyDisabled(block, true);
   }
   writeComment(block, node.comment);
+}
+
+/**
+ * Whether a field value is one a Blockly field holds: a boolean, text, a declaration, a reference,
+ * or a type term (format version 2, docs/plans/m3-contracts/types.md §2.1), which a type field
+ * holds by its key (§3.2).
+ */
+function isB2cFieldValue(value: FieldValue): value is B2cFieldValue {
+  return (
+    typeof value === 'boolean' ||
+    typeof value === 'string' ||
+    isSymbolDeclValue(value) ||
+    isSymbolRefValue(value) ||
+    // A type term: a template or a user type in a type field (types.md §2.1).
+    parseTerm(value) !== null
+  );
 }

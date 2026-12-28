@@ -93,14 +93,14 @@ fn categories_follow_the_spec_order_with_names_and_icons() {
             (
                 Category::Variables,
                 "Variables",
-                "𝑥",
+                "x",
                 "variables",
                 Some(DynamicCategory::Variables)
             ),
             (Category::Math, "Math", "∑", "math", None),
             (Category::Logic, "Logic", "◇", "logic", None),
             (Category::Text, "Text", "“ ”", "text", None),
-            (Category::Control, "Control", "⑂", "control", None),
+            (Category::Control, "Control", "⋔", "control", None),
             (Category::Loops, "Loops", "↻", "loops", None),
             (Category::Io, "Input / Output", "⌨", "io", None),
             (
@@ -110,14 +110,70 @@ fn categories_follow_the_spec_order_with_names_and_icons() {
                 "functions",
                 Some(DynamicCategory::Functions)
             ),
+            // Milestone M3's second wave (w2.md §2.1).
+            (Category::Collections, "Collections", "☰", "collections", None),
+            (Category::Types, "Types", "◆", "types", None),
+            (Category::Files, "Files", "▤", "files", None),
+            (Category::Errors, "Errors", "⚠", "errors", None),
         ]
     );
+}
+
+/// The characters a category icon may use. Each has a glyph in `DejaVu Sans`
+/// 2.37, regular and bold (the default sans font of Ubuntu 24.04, CI's Linux
+/// runner): that was checked against the font files with fontTools' cmap and
+/// glyf tables. On Windows, each falls in a Unicode block that Microsoft
+/// documents as covered by Segoe UI (Latin) or Segoe UI Symbol (arrows,
+/// mathematical operators, miscellaneous technical, geometric shapes,
+/// miscellaneous symbols), which `WebView2` falls back to; that half was not
+/// checked against the font files, and the Windows visual-diff candidates are
+/// what confirm it. A character outside these fonts draws as an empty box
+/// where no other font has it (⑂ and 🗎 did on CI's Linux runner), and the
+/// icon is what keeps colour from being the only cue (spec §3.7), so a new
+/// icon joins this list only once it is checked in `DejaVu Sans` with
+/// fontTools, falls in one of those documented Segoe UI ranges, and is seen
+/// drawn in the Windows visual-diff candidates.
+const COVERED_ICON_CHARS: &[char] = &[
+    ' ', // between the quotes of Text
+    'x', // U+0078 Latin small letter x (Variables)
+    'ƒ', // U+0192 Latin small letter f with hook (Functions)
+    '“', // U+201C left double quotation mark (Text)
+    '”', // U+201D right double quotation mark (Text)
+    '↻', // U+21BB clockwise open circle arrow (Loops)
+    '∑', // U+2211 n-ary summation (Math)
+    '⋔', // U+22D4 pitchfork (Control: a fork in the path)
+    '⌨', // U+2328 keyboard (Input / Output)
+    '▤', // U+25A4 square with horizontal fill (Files: a page of lines)
+    '▶', // U+25B6 black right-pointing triangle (Program)
+    '◆', // U+25C6 black diamond (Types)
+    '◇', // U+25C7 white diamond (Logic)
+    '☰', // U+2630 trigram for heaven (Collections)
+    '⚠', // U+26A0 warning sign (Errors)
+];
+
+#[test]
+fn every_category_icon_is_drawn_by_the_default_fonts_of_linux_and_windows() {
+    for category in &toolbox().categories {
+        assert!(!category.icon.trim().is_empty(), "{:?} has no icon", category.id);
+        for c in category.icon.chars() {
+            assert!(
+                COVERED_ICON_CHARS.contains(&c),
+                "{:?}'s icon uses {c:?} (U+{:04X}), which is not known to be in DejaVu Sans and \
+                 Segoe UI / Segoe UI Symbol",
+                category.id,
+                u32::from(c)
+            );
+        }
+    }
+    // Two categories never share an icon.
+    let icons: BTreeSet<&str> = toolbox().categories.iter().map(|c| c.icon.as_str()).collect();
+    assert_eq!(icons.len(), toolbox().categories.len());
 }
 
 #[test]
 fn every_catalog_block_is_reachable_exactly_as_planned() {
     let catalog_ids: BTreeSet<&str> = core_catalog().blocks.keys().map(String::as_str).collect();
-    assert_eq!(catalog_ids.len(), 31);
+    assert_eq!(catalog_ids.len(), common::block_ids_on_disk().len());
     assert_eq!(toolbox().reachable_blocks(), catalog_ids);
     // Variable and call blocks come only through the dynamic categories.
     let static_ids: BTreeSet<&str> = toolbox()
@@ -126,9 +182,16 @@ fn every_catalog_block_is_reachable_exactly_as_planned() {
         .flat_map(|c| c.entries.iter().map(|e| e.block.as_str()))
         .collect();
     let dynamic: BTreeSet<&str> = catalog_ids.difference(&static_ids).copied().collect();
-    let expected: BTreeSet<&str> = ["var.get", "var.set", "var.change", "func.call", "func.call_stmt"]
-        .into_iter()
-        .collect();
+    let expected: BTreeSet<&str> = [
+        "var.get",
+        "var.set",
+        "var.change",
+        "var.flip",
+        "func.call",
+        "func.call_stmt",
+    ]
+    .into_iter()
+    .collect();
     assert_eq!(dynamic, expected);
     // Every entry sits in its block's own category.
     for category in &toolbox().categories {
@@ -216,11 +279,13 @@ fn a_second_entry_for_a_block_is_rejected() {
                 }),
             });
     };
+    // The second entry comes after every entry Control has.
+    let after_last = category(&mut parsed(), Category::Control).entries.len();
     let problems = problems_after(if_else);
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert_eq!(
         (problems[0].category, problems[0].entry),
-        (Some(Category::Control), Some(1))
+        (Some(Category::Control), Some(after_last))
     );
     assert!(
         problems[0].message.contains("already has an entry"),
@@ -422,8 +487,9 @@ fn bad_entries_and_categories_are_rejected() {
     };
     let cases: Vec<(Change, &str)> = vec![
         (
-            Box::new(added_to(Category::Math, |e| e.block = "math.nope".into())),
-            "category math, entry 6: the catalog has no block \"math.nope\"",
+            // Logic, whose entries no W2 package adds to (w2.md §3.3).
+            Box::new(added_to(Category::Logic, |e| e.block = "logic.nope".into())),
+            "category logic, entry 5: the catalog has no block \"logic.nope\"",
         ),
         (
             Box::new(added_to(Category::Math, |e| e.block = "logic.not".into())),
@@ -482,10 +548,10 @@ fn bad_entries_and_categories_are_rejected() {
         ),
         (
             Box::new(|t: &mut Toolbox| {
-                let copy = category(t, Category::Math).entries[0].clone();
-                category(t, Category::Math).entries.push(copy);
+                let copy = category(t, Category::Logic).entries[0].clone();
+                category(t, Category::Logic).entries.push(copy);
             }),
-            "category math, entry 6: the block math.number already has an entry (category math, \
+            "category logic, entry 5: the block logic.operation already has an entry (category logic, \
              entry 1)",
         ),
     ];
@@ -494,26 +560,28 @@ fn bad_entries_and_categories_are_rejected() {
         assert_eq!(messages.len(), 1, "{expected}: {messages:?}");
         assert!(messages[0].contains(expected), "{expected}: {messages:?}");
     }
-    // A category without entries (and not dynamic) is an error; removing
-    // the entries also leaves their blocks unreachable.
-    let messages = messages_after(|t| category(t, Category::Text).entries.clear());
-    assert_eq!(messages[0], "category text: the category has no entries");
+    // A category without entries is valid (the editor does not show it;
+    // w2.md §2.1), but removing the entries leaves their blocks
+    // unreachable.
+    let messages = messages_after(|t| category(t, Category::Logic).entries.clear());
     assert_eq!(
-        &messages[1..],
+        messages,
         [
-            "the block text.char is not in the toolbox: add an entry for it",
-            "the block text.join is not in the toolbox: add an entry for it",
-            "the block text.literal is not in the toolbox: add an entry for it",
+            "the block logic.boolean is not in the toolbox: add an entry for it",
+            "the block logic.not is not in the toolbox: add an entry for it",
+            "the block logic.operation is not in the toolbox: add an entry for it",
+            "the block logic.ternary is not in the toolbox: add an entry for it",
         ]
     );
     // Without its dynamic kind, the Variables category no longer reaches
     // the variable blocks.
     let messages = messages_after(|t| category(t, Category::Variables).dynamic = None);
-    assert_eq!(messages.len(), 3, "{messages:?}");
+    assert_eq!(messages.len(), 4, "{messages:?}");
     // An empty toolbox.
     let messages = messages_after(|t| t.categories.clear());
     assert_eq!(messages[0], "the toolbox has no categories");
-    assert_eq!(messages.len(), 32);
+    // Then every block of the catalog, which none of them reaches.
+    assert_eq!(messages.len(), 1 + core_catalog().blocks.len());
 }
 
 #[test]
@@ -523,10 +591,7 @@ fn malformed_files_are_rejected_before_checking() {
             "[[category]]\nid = \"program\"\nname = \"P\"\nicon = \"P\"\ncolour = \"program\"\nshade = 1\n",
             "unknown field `shade`",
         ),
-        (
-            "[[category]]\nid = \"collections\"\n",
-            "unknown variant `collections`",
-        ),
+        ("[[category]]\nid = \"graphics\"\n", "unknown variant `graphics`"),
         (
             "[[category]]\nid = \"program\"\nname = \"P\"\nicon = \"P\"\ncolour = \"program\"\ndynamic = \"lists\"\n",
             "unknown variant `lists`",
@@ -559,7 +624,7 @@ fn malformed_files_are_rejected_before_checking() {
     let ToolboxError::Invalid(problems) = &error else {
         panic!("{error:?}");
     };
-    assert_eq!(problems.len(), 32);
+    assert_eq!(problems.len(), 1 + core_catalog().blocks.len());
     assert!(
         error
             .to_string()
@@ -591,8 +656,9 @@ fn entry_block(id: String, block: &str, preset: Option<&Preset>) -> Value {
 }
 
 /// Every toolbox entry, dropped where its shape belongs, resolves with only
-/// the problem the editor fixes when the block is dropped: the parameter
-/// list of a new function. A name or variable nobody has chosen yet (a new
+/// the problems the editor fixes when the block is dropped: the row lists
+/// of a new function, struct or enum (`params`, `fields`, `values`), and the
+/// module of *use header of module*. A name or variable nobody has chosen yet (a new
 /// variable's or function's name, the variable an `ask` stores into) is
 /// absent, which is no catalog problem: the analyser reports it once the
 /// block is part of the program (ADR-0012).
@@ -600,7 +666,7 @@ fn entry_block(id: String, block: &str, preset: Option<&Preset>) -> Value {
 fn every_toolbox_block_resolves_apart_from_what_the_editor_fills_in() {
     let mut body = Vec::new();
     let mut top = Vec::new();
-    let mut values = Map::new();
+    let mut values = Vec::new();
     let mut types = BTreeMap::new();
     for (c, category) in toolbox().categories.iter().enumerate() {
         for (e, entry) in category.entries.iter().enumerate() {
@@ -610,14 +676,11 @@ fn every_toolbox_block_resolves_apart_from_what_the_editor_fills_in() {
             match core_catalog().blocks[&entry.block].shape {
                 Shape::Hat | Shape::Definition => top.push(block),
                 Shape::Statement => body.push(block),
-                Shape::Reporter | Shape::Predicate => {
-                    values.insert(format!("ITEM{}", values.len()), json!({ "block": block }));
-                }
+                Shape::Reporter | Shape::Predicate => values.push(block),
             }
         }
     }
-    let count = values.len();
-    body.push(json!({"id": "b_values", "type": "io.print", "v": 1, "extra": {"itemCount": count}, "inputs": values}));
+    body.extend(common::prints("b_values", values));
     let (_, diagnostics) = common::resolve(&project(Value::Array(body), Value::Array(top)));
     let found: BTreeSet<(String, String, String)> = diagnostics
         .iter()
@@ -630,10 +693,47 @@ fn every_toolbox_block_resolves_apart_from_what_the_editor_fills_in() {
             (types[block].clone(), d.code.0.clone(), part)
         })
         .collect();
-    let expected: BTreeSet<(String, String, String)> = [("func.define", "B2C-E0612", "Whole")]
-        .into_iter()
-        .map(|(a, b, c)| (a.to_owned(), b.to_owned(), c.to_owned()))
-        .collect();
+    let mut expected: BTreeSet<(String, String, String)> = [
+        ("func.define", "B2C-E0612", "Whole"),
+        ("type.enum", "B2C-E0612", "Whole"),
+        ("type.struct", "B2C-E0612", "Whole"),
+        // A module ID belongs to one project: the editor's toolbox names a
+        // module of the project (modules.md §7.3).
+        ("program.use_module", "B2C-E0606", "MODULE"),
+    ]
+    .into_iter()
+    .map(|(a, b, c)| (a.to_owned(), b.to_owned(), c.to_owned()))
+    .collect();
+    // An input typed by another part (`elem(C)`, `index(C)`) has no catalog
+    // default: the editor writes its start value once that part is chosen,
+    // which in the toolbox it is not (types.md §4.3, slots.md §6).
+    for entry in toolbox().categories.iter().flat_map(|category| &category.entries) {
+        let def = &core_catalog().blocks[&entry.block];
+        for input in &def.input {
+            if !input.default.is_empty() || input.optional || input.pattern.is_none() {
+                continue;
+            }
+            let parts = match &input.repeat {
+                None => vec![input.name.clone()],
+                Some(repeat) => {
+                    let count = def
+                        .extra
+                        .iter()
+                        .find(|extra| extra.name == repeat.count)
+                        .and_then(|extra| match &extra.default {
+                            Some(b2c_catalog::FieldDefault::Text(text)) => text.parse().ok(),
+                            _ => None,
+                        })
+                        .unwrap_or(0);
+                    (0..count).map(|i| format!("{}{i}", input.name)).collect()
+                }
+            };
+            for name in parts {
+                let part = format!("{:?}", b2c_ir::Part::Input { name });
+                expected.insert((def.id.clone(), String::from("B2C-E0609"), part));
+            }
+        }
+    }
     assert_eq!(found, expected, "{diagnostics:#?}");
     // The second program.main (from the toolbox) is the analyser's business,
     // not the catalog's.

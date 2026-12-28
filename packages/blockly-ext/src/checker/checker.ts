@@ -3,15 +3,23 @@
  *
  * It keeps all of Blockly's own checks (safety: no self or cross-workspace connections, matching
  * connection kinds, shadows; drag: distance, insertion markers, occupied connections; and the
- * `check` arrays) and adds three kinds of rule:
+ * `check` arrays) and adds four kinds of rule:
  *
- * * **Structure**, always: a hat or definition never goes inside anything; a statement never goes
- *   into a value input; a reporter or predicate never goes into a statement list.
- * * **Types**, while the user drags or moves a block: a value is refused only where the analyser
- *   would report an error (`conversionAllowed` is `invalid`). Unknown and erroneous types always
- *   connect. Connections the program makes (loading a project, undo and redo) never apply the type
- *   rule: Blockly throws when a saved connection is refused, and a project may legitimately hold a
- *   type error that the analyser reports.
+ * * **Structure**, always: a hat or definition never goes inside anything, but for the
+ *   definitions that are namespace members, which go only into a namespace's mouth (w3-modules.md
+ *   §2.12); a mouth takes nothing else; a statement never goes into a value input; a reporter or
+ *   predicate never goes into a statement list.
+ * * **Depth**, while the user drags or moves a block: namespaces nest at most 14 deep.
+ * * **Types**, while the user drags or moves a block: the parent is typed as if the value were in
+ *   the input (typed slots, ADR-0018: `candidateFit`, ./slots.ts), and the value is refused only
+ *   where the analyser would report an error: a conversion or class error between known types
+ *   (`isFitError`, asked through `candidateRefused`, which asks about scopes only to confirm a
+ *   refusal). The input's expected type comes from the parent's signature: `create`'s type,
+ *   `set`'s variable, a call's parameter, a `return`'s function; an input without a pattern checks
+ *   its class as in M2. Unknown and erroneous types always connect. Connections the program makes
+ *   (loading a project, undo and redo, paste) never apply the type rule: Blockly throws when a
+ *   saved connection is refused, and a project may legitimately hold a type error that the
+ *   analyser reports.
  * * **Wrapping**, while the user drags an empty statement C-block with the pointer: dropped on a
  *   statement of a list, it takes the statement's place and wraps it and the statements below it
  *   (./wrap.ts), where Blockly would insert it.
@@ -21,12 +29,19 @@
  */
 import * as Blockly from 'blockly/core';
 
+import {
+  isInMouth,
+  isMouth,
+  isNamespaceMember,
+  MAX_NAMESPACE_DEPTH,
+  namespaceDepthAt,
+  namespaceHeight,
+} from '../blocks/namespace';
 import type { Shape } from '../generated/catalog';
-import { blockDef, inputDef } from './catalog';
-import { conversionAllowed } from './conversion';
+import type { TypeOracle } from '../services';
+import { blockDef } from './catalog';
 import { checkerTypeOracle } from './oracle';
-import { staticOutputType } from './output-type';
-import type { OutputTypeOracle, StaticType } from './types';
+import { candidateRefused, currentSlotCache } from './slots';
 import { wrapPlace } from './wrap';
 
 /** Connection kinds as plain numbers (`Connection.type` is a number). */
@@ -42,11 +57,40 @@ function shapeOf(block: Blockly.Block): Shape | null {
 }
 
 /**
+ * Whether `connection` (a statement input or a next connection) holds definitions: it is a
+ * namespace's mouth, or the next connection of a block in one (w3-modules.md §2.12).
+ */
+function holdsDefinitions(connection: Blockly.Connection): boolean {
+  const block = connection.getSourceBlock();
+  if (block.nextConnection === connection) {
+    return isInMouth(block);
+  }
+  const input = connection.getParentInput();
+  return input !== null && isMouth(block.type, input.name);
+}
+
+/**
  * Whether the structural rules allow `child` (through its output or previous connection) to go
- * into `parent` (a value input, a statement input or a next connection).
+ * into `parent` (a value input, a statement input or a next connection). A namespace's mouth, and
+ * the next connection of a block in one, take only the definitions that are namespace members
+ * (and blocks outside the catalog, such as the placeholder of a statement a file put there); those
+ * definitions go nowhere else, so nothing ever stacks under a top-level definition.
  */
 function structureAllows(parent: Blockly.Connection, child: Blockly.Connection): boolean {
-  const shape = shapeOf(child.getSourceBlock());
+  const childBlock = child.getSourceBlock();
+  const shape = shapeOf(childBlock);
+  if (parent.type === NEXT_STATEMENT) {
+    const definitions = holdsDefinitions(parent);
+    if (shape === 'definition' && isNamespaceMember(childBlock.type)) {
+      return definitions;
+    }
+    const below = parent.getSourceBlock().nextConnection === parent;
+    if (definitions ? shape !== null : below && shapeOf(parent.getSourceBlock()) === 'definition') {
+      // A mouth holds only definitions (and the placeholders of what a file put there), and a
+      // top-level definition takes nothing below it.
+      return false;
+    }
+  }
   if (shape === 'hat' || shape === 'definition') {
     return false;
   }
@@ -59,38 +103,46 @@ function structureAllows(parent: Blockly.Connection, child: Blockly.Connection):
   return true;
 }
 
-/** The static type of the value a block gives, from the catalog or the oracle. */
-function valueType(block: Blockly.Block, oracle: OutputTypeOracle): StaticType | null {
-  const def = blockDef(block.type);
-  if (def !== undefined) {
-    return staticOutputType(block, def, oracle);
+/**
+ * Whether a drag keeps namespaces within {@link MAX_NAMESPACE_DEPTH} levels: the namespaces
+ * around the place and those the dragged blocks bring (w3-modules.md §2.12). Only drags are
+ * refused; a hand-edited file loads as it is and the analyser reports it (`B2C-E0219`).
+ */
+function depthAllows(parent: Blockly.Connection, child: Blockly.Connection): boolean {
+  if (parent.type !== NEXT_STATEMENT) {
+    return true;
   }
-  try {
-    return oracle.outputTypeOf(block);
-  } catch {
-    return null;
-  }
+  const height = namespaceHeight(child.getSourceBlock());
+  return height === 0 || namespaceDepthAt(parent) + height <= MAX_NAMESPACE_DEPTH;
 }
 
 /** Whether the type rule allows the value of `child` in the value input `parent`. */
 function typeAllows(
   parent: Blockly.Connection,
   child: Blockly.Connection,
-  oracle: OutputTypeOracle,
+  oracle: TypeOracle,
 ): boolean {
   if (parent.type !== INPUT_VALUE) {
     return true;
   }
-  const parentDef = blockDef(parent.getSourceBlock().type);
+  const parentBlock = parent.getSourceBlock();
   const inputName = parent.getParentInput()?.name;
-  if (parentDef === undefined || inputName === undefined) {
+  if (blockDef(parentBlock.type) === undefined || inputName === undefined) {
     return true;
   }
-  const input = inputDef(parentDef, inputName);
-  if (input === undefined) {
+  try {
+    return !candidateRefused(
+      parentBlock,
+      inputName,
+      child.getSourceBlock(),
+      oracle,
+      currentSlotCache(),
+    );
+  } catch (error: unknown) {
+    // Typing never throws by design; a failure must never break dragging.
+    console.warn('A connection could not be typed', error);
     return true;
   }
-  return conversionAllowed(valueType(child.getSourceBlock(), oracle), input.check) !== 'invalid';
 }
 
 /**
@@ -135,6 +187,9 @@ export class B2cConnectionChecker extends Blockly.ConnectionChecker {
     }
     const [parent, child] = a.isSuperior() ? [a, b] : [b, a];
     if (!structureAllows(parent, child)) {
+      return Blockly.Connection.REASON_CHECKS_FAILED;
+    }
+    if (isDragging && !depthAllows(parent, child)) {
       return Blockly.Connection.REASON_CHECKS_FAILED;
     }
     if (isDragging && !typeAllows(parent, child, checkerTypeOracle())) {

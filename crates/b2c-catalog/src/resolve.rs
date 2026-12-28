@@ -5,8 +5,14 @@
 //! with an older version of their definition and blocks of a retired type.
 //! A block that could not be upgraded is `B2C-E0603` at its place. In a
 //! document from a newer catalog (`generator.catalog`), a block with a field,
-//! input, `extra` setting or option its definition does not have is
+//! input, `extra` setting or option its definition does not have, or with a
+//! type or header this catalog does not know or does not allow there, is
 //! `B2C-E0602` and is kept as it is (spec §3.11.3, ADR-0015).
+//!
+//! A type field takes its `types` and every type its pattern allows, and a
+//! parameter row its `types` and its `type_class` (ADR-0017 §5,
+//! `docs/plans/m3-contracts/types.md` §4.1); a user type always passes here,
+//! since only the analyser knows what it names.
 //!
 //! Defaults filled in: absent fields with a default, absent `count`/`flag`
 //! extras with a default, and absent value inputs with default tokens (the
@@ -33,6 +39,14 @@
 //! a value input, a reporter or predicate as a step, and blocks stacked below
 //! a block that is not a statement (reported once, on the head).
 //!
+//! A namespace's mouth (a statement list marked `definitions`,
+//! w3-modules.md §2.10 and §2.12) holds only the definitions that are
+//! namespace members: *define*, *struct*, *enum*, *global* and *namespace*.
+//! Anything else there is `B2C-E0604`, and so is a namespace member anywhere
+//! but the top level or a mouth. A definition's connection below it exists
+//! only inside a mouth, so a block stacked below a top-level definition stays
+//! an error, and a single-module project reads as it did before namespaces.
+//!
 //! Messages name a block by its short name ([`block_noun`]), never by its
 //! catalog ID, except for an unknown block type (`B2C-E0601`) and a broken
 //! catalog definition (`B2C-E0620`, a bug report).
@@ -40,13 +54,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use b2c_ir::{BlockId, Location, ModuleId, Part, SymbolId};
+use b2c_ir::CollectBTree;
+use b2c_ir::types::NoFacts;
+use b2c_ir::{BlockId, Location, ModuleId, Part, SymbolId, Type, TypeTerm};
 use b2c_model::{Block, Document, ExprInput, FieldValue, Input};
 use serde_json::Value;
 
 use crate::codes::{self, Diags};
-use crate::definitions::{self, PARAM_MODES, count_default, default_tokens, repeat_index};
+use crate::definitions::{self, PARAM_MODES, count_default, default_tokens, field_def, repeat_index};
 use crate::schema::{BlockDef, ExtraDef, ExtraKind, FieldDef, FieldDefault, FieldKind, Shape};
+use crate::signature::{self, TypeFit};
 use crate::stack;
 use crate::upgrade::{self, BlockUpgrades};
 use crate::{Catalog, ResolveReport};
@@ -61,6 +78,8 @@ enum Position {
     },
     /// In a statement list or a loose stack.
     Statement,
+    /// In a namespace's mouth (a statement list marked `definitions`).
+    Mouth,
     /// In a value input.
     Value,
 }
@@ -70,7 +89,8 @@ enum Position {
 enum Resolved {
     Count(u32),
     Flag(bool),
-    Params,
+    /// A row extra (`params`, `fields`, `values`) with this many rows.
+    Rows(u32),
     /// Missing or invalid (already reported).
     Invalid,
 }
@@ -84,6 +104,12 @@ pub(crate) fn run(document: &Document, catalog: &Catalog) -> ResolveReport {
 fn run_with(document: &Document, catalog: &Catalog, upgrades: &BlockUpgrades<'_>) -> ResolveReport {
     let mut completed = document.clone();
     let mut resolver = Resolver::new(catalog, upgrades, &document.generator.catalog);
+    resolver.standard = document.project.language.standard;
+    resolver.modules = document
+        .modules
+        .iter()
+        .map(|module| module.id.as_str().to_owned())
+        .collect_set();
     let has_blocks = completed.modules.iter().any(|m| !m.workspace.blocks.is_empty());
     if catalog.blocks.is_empty() {
         if has_blocks {
@@ -137,6 +163,12 @@ struct Resolver<'c> {
     /// The blocks kept as they were without being checked against a
     /// definition ([`ResolveReport::unchecked`]).
     unchecked: BTreeSet<BlockId>,
+    /// The project's C++ standard, which a block's `requires` may need more
+    /// of (`B2C-E0703`).
+    standard: b2c_ir::sast::CppStandard,
+    /// The IDs of the document's modules, which a `module` field names
+    /// (modules.md §7.3).
+    modules: BTreeSet<String>,
 }
 
 impl<'c> Resolver<'c> {
@@ -153,6 +185,8 @@ impl<'c> Resolver<'c> {
             module: None,
             diags: Diags::default(),
             unchecked: BTreeSet::new(),
+            standard: b2c_ir::sast::CppStandard::default(),
+            modules: BTreeSet::new(),
         }
     }
 
@@ -238,8 +272,9 @@ impl Resolver<'_> {
             return;
         }
         self.check_place(def, position, &location);
+        self.check_standard(def, &location);
         let extras = self.extras(def, block, &location);
-        self.fields(def, block, &location);
+        self.fields(def, block, &extras, &location);
         self.inputs(def, block, &extras, &location);
         self.statements(def, block, &extras, &location);
     }
@@ -270,6 +305,38 @@ impl Resolver<'_> {
     // Shapes
     // -----------------------------------------------------------------------
 
+    /// Reports a block every form of which needs a newer C++ than the
+    /// project's, the catalog's `requires` without `fallback`
+    /// (`B2C-E0703`; w4-editor-tools.md §6.1). No core block needs it:
+    /// *format … with* has a C++17 form (03 §3.7.4).
+    /// A toolchain capability is the build's to find out: the catalog stage
+    /// does not know the toolchain.
+    fn check_standard(&mut self, def: &BlockDef, location: &Location) {
+        let Some(requires) = &def.requires else {
+            return;
+        };
+        let Some(needed) = requires.standard else {
+            return;
+        };
+        if requires.fallback || needed <= self.standard {
+            return;
+        }
+        let name = |standard: b2c_ir::sast::CppStandard| match standard {
+            b2c_ir::sast::CppStandard::Cpp17 => "C++17",
+            b2c_ir::sast::CppStandard::Cpp20 => "C++20",
+            b2c_ir::sast::CppStandard::Cpp23 => "C++23",
+            b2c_ir::sast::CppStandard::Cpp26 => "C++26",
+        };
+        let message = format!(
+            "The {} needs {} or newer, and this project is for {}. Choose {} or newer in the project settings, or use other blocks.",
+            block_noun(def),
+            name(needed),
+            name(self.standard),
+            name(needed)
+        );
+        self.diags.error(codes::NEWER_STANDARD, location.clone(), message);
+    }
+
     /// Reports a block whose shape does not fit its place (`B2C-E0604`). Only
     /// the placements the editor cannot produce are reported (ADR-0012): a
     /// statement, reporter or predicate directly on the canvas is parked,
@@ -298,6 +365,18 @@ impl Resolver<'_> {
             (Position::TopLevel { .. }, _)
             | (Position::Statement, Shape::Statement)
             | (Position::Value, Shape::Reporter | Shape::Predicate) => return,
+            (Position::Mouth, Shape::Definition) if def.namespace_member => return,
+            (Position::Mouth, Shape::Hat | Shape::Definition) => {
+                format!("A {noun} must sit directly on the canvas, not inside a namespace.")
+            }
+            (Position::Mouth, Shape::Statement | Shape::Reporter | Shape::Predicate) => format!(
+                "A namespace holds only definitions: functions, structs, enums, global variables and other namespaces. Move this {noun} into a function or into when program starts."
+            ),
+            (Position::Statement | Position::Value, Shape::Definition) if def.namespace_member => {
+                format!(
+                    "A {noun} must sit directly on the canvas or inside a namespace, not inside another block."
+                )
+            }
             (Position::Statement | Position::Value, Shape::Hat | Shape::Definition) => {
                 format!("A {noun} must sit directly on the canvas, not inside another block.")
             }
@@ -391,26 +470,29 @@ impl Resolver<'_> {
                     )),
                 ),
             },
-            ExtraKind::Params => match value {
+            ExtraKind::Params | ExtraKind::Fields | ExtraKind::Values => match value {
                 Value::Array(rows) => {
                     let limit = usize::try_from(extra.max).unwrap_or(usize::MAX);
                     if rows.len() > limit {
                         let message = format!(
-                            "This block has {} parameters, but at most {} are allowed.",
+                            "This block has {} {}, but at most {} are allowed.",
                             rows.len(),
+                            row_noun(extra.kind).1,
                             extra.max
                         );
                         self.diags.error(codes::BAD_EXTRA, location.clone(), message);
                     }
                     for (index, row) in rows.iter().enumerate() {
-                        self.param_row(index + 1, row, extra, location);
+                        self.row(index + 1, row, extra, location);
                     }
-                    (Resolved::Params, None)
+                    let count = u32::try_from(rows.len()).unwrap_or(u32::MAX);
+                    (Resolved::Rows(count), None)
                 }
                 _ => (
                     Resolved::Invalid,
                     Some(format!(
-                        "\"extra.{name}\" of this block should be a list of parameters, but it is {}.",
+                        "\"extra.{name}\" of this block should be a list of {}, but it is {}.",
+                        row_noun(extra.kind).1,
                         describe(value)
                     )),
                 ),
@@ -422,11 +504,15 @@ impl Resolver<'_> {
         state
     }
 
-    fn param_row(&mut self, number: usize, row: &Value, extra: &ExtraDef, location: &Location) {
+    /// One row of a row extra: a function's parameter, a struct's field or
+    /// an enum's value (w2.md §2.1).
+    fn row(&mut self, number: usize, row: &Value, extra: &ExtraDef, location: &Location) {
+        let keys = extra.kind.row_keys();
+        let (noun, plural) = row_noun(extra.kind);
         let mut problems = Vec::new();
         if let Value::Object(map) = row {
             for key in map.keys() {
-                if !["sym", "name", "type", "mode"].contains(&key.as_str()) {
+                if !keys.contains(&key.as_str()) {
                     problems.push(format!("has an unknown key {}", quote(key)));
                 }
             }
@@ -437,25 +523,38 @@ impl Resolver<'_> {
             if !matches!(map.get("name"), Some(Value::String(_))) {
                 problems.push(String::from("needs a name in \"name\""));
             }
-            match map.get("type") {
-                Some(Value::String(t)) if extra.types.contains(t) => {}
-                other => problems.push(format!(
-                    "has the type {}, but parameters can only be {}",
-                    describe_choice(other),
+            let row_type = map.get("type");
+            if extra.kind.has_row_types()
+                && row_type.is_none_or(|ty| signature::row_type_fit(extra, ty) != TypeFit::Fits)
+            {
+                let wider = extra
+                    .type_class
+                    .map(|class| format!(", or {}", signature::class_phrase(class)))
+                    .unwrap_or_default();
+                problems.push(format!(
+                    "has the type {}, but {plural} can only be {}{wider}",
+                    describe_row_type(row_type),
                     list(extra.types.iter().map(String::as_str))
-                )),
+                ));
             }
-            match map.get("mode") {
-                Some(Value::String(m)) if PARAM_MODES.contains(&m.as_str()) => {}
-                other => problems.push(format!(
-                    "has the mode {}, but the mode must be {}",
-                    describe_choice(other),
-                    list(PARAM_MODES)
-                )),
+            if extra.kind == ExtraKind::Params {
+                match map.get("mode") {
+                    Some(Value::String(m)) if PARAM_MODES.contains(&m.as_str()) => {}
+                    other => problems.push(format!(
+                        "has the mode {}, but the mode must be {}",
+                        describe_choice(other),
+                        list(PARAM_MODES)
+                    )),
+                }
             }
         } else {
+            let keys: Vec<String> = keys.iter().map(|key| format!("\"{key}\"")).collect();
+            let (last, first) = keys
+                .split_last()
+                .map_or((String::new(), &[][..]), |(last, first)| (last.clone(), first));
             problems.push(format!(
-                "should be an object with \"sym\", \"name\", \"type\" and \"mode\", but it is {}",
+                "should be an object with {} and {last}, but it is {}",
+                first.join(", "),
                 describe(row)
             ));
         }
@@ -463,7 +562,7 @@ impl Resolver<'_> {
             self.diags.error(
                 codes::BAD_PARAM,
                 location.clone(),
-                format!("Parameter {number} of this block {problem}."),
+                format!("{noun} {number} of this block {problem}."),
             );
         }
     }
@@ -472,64 +571,105 @@ impl Resolver<'_> {
     // Fields
     // -----------------------------------------------------------------------
 
-    fn fields(&mut self, def: &BlockDef, block: &mut Block, location: &Location) {
+    fn fields(
+        &mut self,
+        def: &BlockDef,
+        block: &mut Block,
+        extras: &BTreeMap<&str, Resolved>,
+        location: &Location,
+    ) {
         for name in block.fields.keys() {
-            if !def.field.iter().any(|f| &f.name == name) {
-                let message = format!(
+            let message = match field_def(def, name) {
+                None => format!(
                     "This block has no field {}. Remove it or check its spelling.",
                     quote(name)
-                );
-                self.diags
-                    .error(codes::UNKNOWN_FIELD, field_location(location, name), message);
-            }
+                ),
+                Some(field) => match (&field.repeat, repeat_index(name, &field.name)) {
+                    (Some(repeat), Some(index)) => {
+                        match Self::repeat_count(extras, &repeat.count, repeat.plus) {
+                            Some(count) if index >= count => format!(
+                                "This block has no field {}: it has {count} {} field(s), set by \"extra.{}\".",
+                                quote(name),
+                                field.name,
+                                repeat.count
+                            ),
+                            _ => continue,
+                        }
+                    }
+                    _ => continue,
+                },
+            };
+            self.diags
+                .error(codes::UNKNOWN_FIELD, field_location(location, name), message);
         }
         for field in &def.field {
-            if let Some(value) = block.fields.get(&field.name) {
-                self.field(field, value, location);
-                continue;
-            }
-            match &field.default {
-                Some(FieldDefault::Bool(flag)) => {
-                    block.fields.insert(field.name.clone(), FieldValue::Bool(*flag));
+            let names: Vec<String> = match &field.repeat {
+                None => vec![field.name.clone()],
+                Some(repeat) => match Self::repeat_count(extras, &repeat.count, repeat.plus) {
+                    Some(count) => (0..count).map(|i| format!("{}{i}", field.name)).collect(),
+                    None => Vec::new(),
+                },
+            };
+            for name in names {
+                if let Some(value) = block.fields.get(&name) {
+                    self.field(def, field, &name, value, location);
+                    continue;
                 }
-                Some(FieldDefault::Text(text)) => {
-                    block
-                        .fields
-                        .insert(field.name.clone(), FieldValue::Text(text.clone()));
-                }
-                // Nothing chosen yet: the editor saves an unchosen name or
-                // reference as an absent field. That is the analyser's to
-                // report, once the block is part of the program (ADR-0012).
-                None if matches!(field.kind, FieldKind::SymbolDecl | FieldKind::SymbolRef) => {}
-                None => {
-                    let name = &field.name;
-                    let message = format!("This block is missing its field {name}.");
-                    self.diags
-                        .error(codes::MISSING_FIELD, field_location(location, name), message);
+                match &field.default {
+                    Some(FieldDefault::Bool(flag)) => {
+                        block.fields.insert(name, FieldValue::Bool(*flag));
+                    }
+                    Some(FieldDefault::Text(text)) => {
+                        block.fields.insert(name, FieldValue::Text(text.clone()));
+                    }
+                    // Nothing chosen yet: the editor saves an unchosen name or
+                    // reference, or a user type not chosen in a type field
+                    // that lists only the module's types, as an absent field.
+                    // That is the analyser's to report, once the block is part
+                    // of the program (ADR-0012).
+                    None if matches!(field.kind, FieldKind::SymbolDecl | FieldKind::SymbolRef)
+                        || (field.kind == FieldKind::Type && field.types.is_empty()) => {}
+                    None => {
+                        let message = format!("This block is missing its field {name}.");
+                        self.diags
+                            .error(codes::MISSING_FIELD, field_location(location, &name), message);
+                    }
                 }
             }
         }
     }
 
-    fn field(&mut self, field: &FieldDef, value: &FieldValue, location: &Location) {
-        let name = &field.name;
+    /// Checks the value of the field part `name` of `field`'s definition.
+    fn field(
+        &mut self,
+        def: &BlockDef,
+        field: &FieldDef,
+        name: &str,
+        value: &FieldValue,
+        location: &Location,
+    ) {
         let problem = match (field.kind, value) {
             (FieldKind::Dropdown, FieldValue::Text(text))
-                if field.options.iter().any(|[_, option]| option == text) =>
+                if field.options.iter().any(|option| &option.value == text) =>
             {
                 return;
             }
             (FieldKind::Dropdown, _) => format!(
                 "The field {name} is {}, but it must be one of {}.",
                 describe_field(value),
-                list(field.options.iter().map(|[_, option]| option.as_str()))
+                list(field.options.iter().map(|option| option.value.as_str()))
             ),
             (FieldKind::Checkbox, FieldValue::Bool(_))
             | (FieldKind::Text, FieldValue::Text(_))
             | (FieldKind::SymbolDecl, FieldValue::Decl(_))
             | (FieldKind::SymbolRef, FieldValue::Ref(_)) => return,
             (FieldKind::Number, FieldValue::Text(text)) if !text.trim().is_empty() => return,
-            (FieldKind::Type, FieldValue::Text(text)) if field.types.contains(text) => return,
+            (FieldKind::Type, _) if signature::field_type_fit(def, field, value) == TypeFit::Fits => return,
+            (FieldKind::Header, FieldValue::Text(text)) if signature::header_fits(text) => return,
+            (FieldKind::Namespace, FieldValue::Text(text)) if definitions::namespace_value_fits(text) => {
+                return;
+            }
+            (FieldKind::Module, FieldValue::Text(text)) if self.modules.contains(text) => return,
             (FieldKind::Checkbox, _) => format!(
                 "The field {name} should be true or false, but it is {}.",
                 describe_field(value)
@@ -542,10 +682,34 @@ impl Resolver<'_> {
                 "The field {name} should be a number written as text, such as \"42\", but it is {}.",
                 describe_field(value)
             ),
-            (FieldKind::Type, _) => format!(
-                "The field {name} is {}, but it must be one of the types {}.",
-                describe_field(value),
-                list(field.types.iter().map(String::as_str))
+            (FieldKind::Type, _) => {
+                let wider = signature::field_wider(def, field)
+                    .map(|wider| format!(", or {wider}"))
+                    .unwrap_or_default();
+                format!(
+                    "The field {name} is {}, but it must be one of the types {}{wider}.",
+                    describe_type(value),
+                    list(field.types.iter().map(String::as_str))
+                )
+            }
+            (FieldKind::Header, _) => format!(
+                "The field {name} is {}, but it must be a standard header such as \"<vector>\".",
+                describe_field(value)
+            ),
+            (FieldKind::Namespace, _) => format!(
+                "The field {name} is {}, but it must name a namespace: \"::std\", or the symbol ID of a namespace block.",
+                describe_field(value)
+            ),
+            // A module that was deleted, or one of another project (a
+            // paste): a rename keeps the ID, so the field follows it.
+            (FieldKind::Module, FieldValue::Text(_)) => format!(
+                "This {} names a module this project doesn't have (its ID is {}): the module was deleted, or the block was copied from another project. Choose one of the project's modules in the block's menu.",
+                block_noun(def),
+                describe_field(value)
+            ),
+            (FieldKind::Module, _) => format!(
+                "The field {name} is {}, but it must name a module of the project by its ID, such as \"mod_main\".",
+                describe_field(value)
             ),
             (FieldKind::SymbolDecl, _) => format!(
                 "The field {name} should declare a name, like {{\"sym\": \"sym_x\", \"name\": \"score\"}}, but it is {}.",
@@ -567,7 +731,7 @@ impl Resolver<'_> {
     /// The number of parts a repeated input or statement has, if known.
     fn repeat_count(extras: &BTreeMap<&str, Resolved>, count: &str, plus: u32) -> Option<u32> {
         match extras.get(count) {
-            Some(Resolved::Count(n)) => Some(n.saturating_add(plus)),
+            Some(Resolved::Count(n) | Resolved::Rows(n)) => Some(n.saturating_add(plus)),
             _ => None,
         }
     }
@@ -685,11 +849,26 @@ impl Resolver<'_> {
             self.diags
                 .error(codes::UNKNOWN_STATEMENT, input_location(location, name), message);
         }
-        for list in block.statements.values_mut() {
+        for (name, list) in &mut block.statements {
+            // A namespace's mouth holds definitions (w3-modules.md §2.12).
+            let position = if def.statement.iter().any(|s| s.definitions && s.name == *name) {
+                Position::Mouth
+            } else {
+                Position::Statement
+            };
             for child in list {
-                self.block(child, Position::Statement);
+                self.block(child, position);
             }
         }
+    }
+}
+
+/// How messages name one row and the rows of a row extra.
+fn row_noun(kind: ExtraKind) -> (&'static str, &'static str) {
+    match kind {
+        ExtraKind::Fields => ("Field", "fields"),
+        ExtraKind::Values => ("Value", "values"),
+        ExtraKind::Params | ExtraKind::Count | ExtraKind::Flag => ("Parameter", "parameters"),
     }
 }
 
@@ -792,6 +971,40 @@ fn describe_choice(value: Option<&Value>) -> String {
     }
 }
 
+/// Describes the value of a type field for a message: a name as it is
+/// written, a template by its C++ spelling, a reference as a user type.
+pub(crate) fn describe_type(value: &FieldValue) -> String {
+    match value {
+        FieldValue::Type(term) => describe_term(term),
+        FieldValue::Ref(_) => String::from("a struct or enum"),
+        FieldValue::Bool(_) | FieldValue::Text(_) | FieldValue::Decl(_) => describe_field(value),
+    }
+}
+
+/// Describes the `type` of a parameter row for a message, as
+/// [`describe_type`] does.
+pub(crate) fn describe_row_type(value: Option<&Value>) -> String {
+    match value {
+        Some(value @ (Value::Object(_) | Value::Array(_))) => {
+            match serde_json::from_value::<TypeTerm>(value.clone()) {
+                Ok(TypeTerm::Ref(_)) => String::from("a struct or enum"),
+                Ok(term) => describe_term(&term),
+                Err(_) => describe(value),
+            }
+        }
+        other => describe_choice(other),
+    }
+}
+
+/// A type term by its C++ spelling (`"std::vector<int>"`), or by its JSON
+/// when it is no type.
+fn describe_term(term: &TypeTerm) -> String {
+    match Type::from_term(term) {
+        Ok(ty) => quote(&ty.cpp(&NoFacts).to_string()),
+        Err(_) => quote(&term.key()),
+    }
+}
+
 /// Describes a field value for a message.
 fn describe_field(value: &FieldValue) -> String {
     match value {
@@ -799,6 +1012,7 @@ fn describe_field(value: &FieldValue) -> String {
         FieldValue::Text(text) => quote(text),
         FieldValue::Decl(_) => String::from("a name declaration"),
         FieldValue::Ref(_) => String::from("a reference to a variable or function"),
+        FieldValue::Type(_) => String::from("a type"),
     }
 }
 
@@ -851,6 +1065,212 @@ mod tests {
         (report.document, report.diagnostics)
     }
 
+    /// The core catalog with two definitions of the shapes W2 adds
+    /// (w2.md §2.1): `test.record`, with `fields` and `values` rows and an
+    /// input repeated by the rows of `fields`, and `test.attempt`, with a
+    /// repeated type field and a repeated name typed by it.
+    fn catalog_w2() -> Catalog {
+        let text = r#"
+[[block]]
+id = "test.record"
+version = 1
+category = "types"
+shape = "definition"
+label = { friendly = "record %NAME", cpp = "struct %NAME" }
+lowering = "builtin"
+help = "A record."
+
+[[block.field]]
+name = "NAME"
+kind = "symbol_decl"
+
+[[block.extra]]
+name = "fields"
+kind = "fields"
+max = 4
+types = ["int", "std::string"]
+type_class = "value"
+
+[[block.extra]]
+name = "values"
+kind = "values"
+max = 4
+
+[[block.input]]
+name = "DEFAULT"
+check = "any"
+optional = true
+repeat = { count = "fields" }
+
+[[block]]
+id = "test.attempt"
+version = 1
+category = "errors"
+shape = "statement"
+label = { friendly = "try %TRY catch %ERROR as %NAME %CATCH catch …", cpp = "try" }
+lowering = "builtin"
+help = "Tries."
+
+[[block.extra]]
+name = "catchCount"
+kind = "count"
+min = 1
+max = 4
+default = "1"
+
+[[block.field]]
+name = "ERROR"
+kind = "type"
+types = ["std::exception", "std::runtime_error"]
+default = "std::exception"
+repeat = { count = "catchCount" }
+
+[[block.field]]
+name = "NAME"
+kind = "symbol_decl"
+type = "field:ERROR"
+repeat = { count = "catchCount" }
+
+[[block.statement]]
+name = "TRY"
+
+[[block.statement]]
+name = "CATCH"
+repeat = { count = "catchCount" }
+"#;
+        let file: crate::schema::CatalogFile = toml::from_str(text).unwrap();
+        let mut catalog = crate::core_catalog().clone();
+        for def in file.block {
+            assert_eq!(definitions::check_block(&def), Vec::<String>::new(), "{}", def.id);
+            catalog.blocks.insert(def.id.clone(), def);
+        }
+        catalog
+    }
+
+    /// A document with `blocks` on the canvas and `statements` in `main`.
+    fn w2_document(blocks: Vec<Value>, statements: &[Value]) -> Document {
+        let mut top = vec![serde_json::json!({
+            "id": "b_main", "type": "program.main", "v": 1, "statements": {"BODY": statements}
+        })];
+        top.extend(blocks);
+        let value = serde_json::json!({
+            "format": "blocks2cpp/project",
+            "formatVersion": 1,
+            "generator": {"app": "0.1.0", "catalog": "1.3.0"},
+            "project": {"id": "p", "name": "P", "language": {"standard": "c++20"}},
+            "modules": [{"id": "m", "name": "main", "workspace": {"blocks": top}}]
+        });
+        b2c_model::load(&serde_json::to_vec(&value).unwrap()).unwrap()
+    }
+
+    fn messages(diagnostics: &[Diagnostic]) -> Vec<(&str, &str)> {
+        diagnostics
+            .iter()
+            .map(|d| (d.code.0.as_str(), d.message.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn field_and_value_rows_are_checked_like_parameters() {
+        let catalog = catalog_w2();
+        let record = |extra: Value, inputs: Value| {
+            serde_json::json!({"id": "b_rec", "type": "test.record", "v": 1, "x": 0, "y": 0,
+                "fields": {"NAME": {"sym": "s_rec", "name": "Student"}}, "extra": extra, "inputs": inputs})
+        };
+        let good = record(
+            serde_json::json!({
+                "fields": [{"sym": "s_name", "name": "name", "type": "std::string"},
+                           {"sym": "s_list", "name": "marks", "type": {"std::vector": "int"}}],
+                "values": [{"sym": "s_a", "name": "A"}]
+            }),
+            serde_json::json!({"DEFAULT1": {"expr": [{"num": "0"}]}}),
+        );
+        let (_, diagnostics) = parts(run(&w2_document(vec![good], &[]), &catalog));
+        assert_eq!(messages(&diagnostics), []);
+
+        let bad = record(
+            serde_json::json!({
+                "fields": [{"sym": "s_name", "name": "name", "type": "std::string", "mode": "copy"},
+                           {"sym": "s_x", "name": "x", "type": "void"}],
+                "values": [{"sym": "s_a", "name": "A", "type": "int"}, "B"]
+            }),
+            serde_json::json!({"DEFAULT2": {"expr": [{"num": "0"}]}}),
+        );
+        let (_, diagnostics) = parts(run(&w2_document(vec![bad], &[]), &catalog));
+        assert_eq!(
+            messages(&diagnostics),
+            [
+                (
+                    codes::BAD_PARAM,
+                    "Field 1 of this block has an unknown key \"mode\"."
+                ),
+                (
+                    codes::BAD_PARAM,
+                    "Field 2 of this block has the type \"void\", but fields can only be \"int\" or \"std::string\", or another type a variable can hold."
+                ),
+                (
+                    codes::BAD_PARAM,
+                    "Value 1 of this block has an unknown key \"type\"."
+                ),
+                (
+                    codes::BAD_PARAM,
+                    "Value 2 of this block should be an object with \"sym\" and \"name\", but it is the text \"B\"."
+                ),
+                (
+                    codes::UNKNOWN_INPUT,
+                    "This block has no input \"DEFAULT2\": it has 2 DEFAULT input(s), set by \"extra.fields\"."
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn repeated_fields_have_a_part_per_count() {
+        let catalog = catalog_w2();
+        let attempt = |fields: Value| {
+            serde_json::json!({"id": "b_try", "type": "test.attempt", "v": 1,
+                "extra": {"catchCount": 2}, "fields": fields})
+        };
+        let filled = attempt(serde_json::json!({
+            "ERROR0": "std::runtime_error",
+            "NAME0": {"sym": "s_e", "name": "e"}
+        }));
+        let (completed, diagnostics) = parts(run(&w2_document(vec![], &[filled]), &catalog));
+        assert_eq!(messages(&diagnostics), []);
+        let block = &completed.modules[0].workspace.blocks[0].statements["BODY"][0];
+        // The missing part takes the field's default; an unchosen name stays
+        // absent, for the analyser to report.
+        assert_eq!(
+            block.fields["ERROR0"],
+            FieldValue::Text("std::runtime_error".into())
+        );
+        assert_eq!(block.fields["ERROR1"], FieldValue::Text("std::exception".into()));
+        assert!(!block.fields.contains_key("NAME1"));
+        assert!(!block.fields.contains_key("ERROR"));
+
+        let extra = attempt(
+            serde_json::json!({"ERROR2": "std::exception", "ERROR": "std::exception", "ERROR0": "int"}),
+        );
+        let (_, diagnostics) = parts(run(&w2_document(vec![], &[extra]), &catalog));
+        assert_eq!(
+            messages(&diagnostics),
+            [
+                (
+                    codes::UNKNOWN_FIELD,
+                    "This block has no field \"ERROR\". Remove it or check its spelling."
+                ),
+                (
+                    codes::UNKNOWN_FIELD,
+                    "This block has no field \"ERROR2\": it has 2 ERROR field(s), set by \"extra.catchCount\"."
+                ),
+                (
+                    codes::BAD_FIELD,
+                    "The field ERROR0 is \"int\", but it must be one of the types \"std::exception\" or \"std::runtime_error\"."
+                ),
+            ]
+        );
+    }
+
     /// A synthetic `io.print` v1 → v2 step: the separator `space` was
     /// renamed to `spaces`.
     fn rename_separator(block: &mut Block) -> Result<(), String> {
@@ -871,8 +1291,8 @@ mod tests {
         let print = catalog.blocks.get_mut("io.print").unwrap();
         print.version = 2;
         for option in &mut print.field.iter_mut().find(|f| f.name == "SEP").unwrap().options {
-            if option[1] == "space" {
-                option[1] = String::from("spaces");
+            if option.value == "space" {
+                option.value = String::from("spaces");
             }
         }
         catalog
@@ -1029,7 +1449,7 @@ mod tests {
             let document = b2c_model::load(&serde_json::to_vec(&value(catalog)).unwrap()).unwrap();
             parts(run(&document, crate::core_catalog()))
         };
-        let (completed, diagnostics) = resolve("1.3.0");
+        let (completed, diagnostics) = resolve("1.4.0");
         assert_eq!(
             codes_and_blocks(&diagnostics),
             [(codes::NEWER_BLOCK.to_owned(), "b1".to_owned())]
@@ -1138,6 +1558,49 @@ mod tests {
             diagnostics[0].message,
             "This \"leave loop\" block was made with a newer version of Blocks2Cpp: it is version 2, and this version knows only up to version 1. Update Blocks2Cpp to use it."
         );
+    }
+
+    #[test]
+    fn a_block_that_needs_a_newer_standard_than_the_project_s_is_e0703() {
+        // *format … with* has an older form under C++17 (`requires` with
+        // `fallback`, 03 §3.7.4), so the core catalog's is never reported;
+        // the same block without its fallback is.
+        let mut strict = crate::core_catalog().clone();
+        strict
+            .blocks
+            .get_mut("text.format")
+            .and_then(|def| def.requires.as_mut())
+            .expect("text.format requires")
+            .fallback = false;
+        let resolve = |standard: &str, catalog: &crate::Catalog| {
+            let value = serde_json::json!({
+                "format": "blocks2cpp/project",
+                "formatVersion": 1,
+                "generator": {"app": "0.1.0", "catalog": "1.3.0"},
+                "project": {"id": "p", "name": "P", "language": {"standard": standard}},
+                "modules": [{"id": "m", "name": "main", "workspace": {"blocks": [{
+                    "id": "b_main", "type": "program.main", "v": 1,
+                    "statements": {"BODY": [{"id": "b1", "type": "io.print", "v": 1, "inputs": {"ITEM0": {"block": {
+                        "id": "b2", "type": "text.format", "v": 1, "extra": {"itemCount": 1},
+                        "fields": {"FORMAT": "{}"}, "inputs": {"ITEM0": {"expr": [{"num": "1"}]}}
+                    }}}}]}
+                }]}}]
+            });
+            let document = b2c_model::load(&serde_json::to_vec(&value).unwrap()).unwrap();
+            run(&document, catalog).diagnostics
+        };
+        assert_eq!(resolve("c++17", crate::core_catalog()), []);
+        let old = resolve("c++17", &strict);
+        assert_eq!(
+            codes_and_blocks(&old),
+            [(codes::NEWER_STANDARD.to_owned(), "b2".to_owned())]
+        );
+        assert_eq!(
+            old[0].message,
+            "The \"format\" block needs C++20 or newer, and this project is for C++17. Choose C++20 or newer in the project settings, or use other blocks."
+        );
+        assert_eq!(resolve("c++20", &strict), []);
+        assert_eq!(resolve("c++23", &strict), []);
     }
 
     #[test]

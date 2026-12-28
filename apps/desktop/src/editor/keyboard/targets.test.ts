@@ -3,7 +3,7 @@
  * blocks and type-aware connection checker.
  */
 import * as Blockly from 'blockly/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { describeTarget } from './labels';
 import {
@@ -16,6 +16,12 @@ import {
   movingConnection,
 } from './targets';
 import { type KeyboardEditor, keyboardEditor } from './testing';
+import { FLYOUT_TEST_TIMEOUT_MS } from '../toolbox/testing';
+
+// Each test here injects the editor with the continuous toolbox, whose flyout draws every catalog
+// block (toolbox/testing.ts): the slowest test took 2.9 s under coverage with two workers here and
+// 4.0 s in CI after W2's blocks. Package T's flyout reuse is to make this limit unneeded.
+vi.setConfig({ testTimeout: FLYOUT_TEST_TIMEOUT_MS });
 
 let editor: KeyboardEditor | null = null;
 
@@ -156,6 +162,29 @@ describe('the places of a value', () => {
     const place: DropTarget = { kind: 'value', owner: repeat, input: 'TIMES', connection: times };
     expect(isStillValid(number, place)).toBe(true);
     expect(isStillValid(text, place)).toBe(false);
+  });
+
+  it('type the slots of M2’s typed blocks: no text into create int’s value (ADR-0018)', () => {
+    const { block, workspace } = open();
+    const intoDecl = (target: DropTarget) =>
+      target.kind === 'value' && target.owner === block('decl') && target.input === 'VALUE';
+    expect(dropTargets(newBlock(workspace, 'math.number')).some(intoDecl)).toBe(true);
+    expect(dropTargets(newBlock(workspace, 'text.literal')).some(intoDecl)).toBe(false);
+  });
+
+  it('type a value as missing from its own input while its places are listed', () => {
+    const { block, workspace } = open();
+    // A text value already in create int’s value: listing its places types the input without it,
+    // so its own place is refused like any other (it is a type error the analyser reports).
+    const text = newBlock(workspace, 'text.literal');
+    const value = block('decl').getInput('VALUE')?.connection;
+    if (value === null || value === undefined) {
+      throw new Error('no VALUE');
+    }
+    value.connect(text.outputConnection);
+    const places = dropTargets(text);
+    expect(places.some((target) => isCurrentPlace(text, target))).toBe(false);
+    expect(places.at(-1)?.kind).toBe('canvas');
   });
 
   it('are the places a pointer drag can connect to', () => {

@@ -6,11 +6,14 @@ import { useEffect, useId, useImperativeHandle, useRef, useState, type Ref } fro
 import '../panels.css';
 import type { RunMode } from '../types';
 import {
+  CONSOLE_OFFER_BUTTON,
+  CONSOLE_OFFER_TEXT,
   formatElapsed,
   headerStatus,
   NOTICE_DETAIL,
-  NOTICE_TEXT,
+  noticeText,
   skippedMarker,
+  takesTyping,
   type ConsoleHeader,
 } from './header';
 import { LinkDialog } from './LinkDialog';
@@ -97,6 +100,16 @@ export interface ConsolePanelProps {
   onStop: () => void;
   /** ⟲ Run again. */
   onRunAgain: () => void;
+  /**
+   * *End input*: the program's next read gives end-of-file (shown while a program runs). Without
+   * it the button is not shown.
+   */
+  onEndInput?: () => void;
+  /**
+   * _Run in the console_: takes the offer shown after a Run that could not open a terminal
+   * window of its own (`header.consoleOffer`). Without it the offer is not shown.
+   */
+  onRunInConsole?: () => void;
   /** Clear (the terminal is cleared as well). */
   onClear: () => void;
   /**
@@ -109,6 +122,11 @@ export interface ConsolePanelProps {
    * which would otherwise be drawn over the dialog (04 §4.1).
    */
   onBeforeLinkDialog?: () => void;
+  /**
+   * The theme in use (`light` or `dark`, the Appearance setting): when it changes, the terminal
+   * reads its colours again from the console tokens (panels.css, U14d).
+   */
+  theme?: string;
   /** Receives the {@link ConsoleHandle}. */
   ref?: Ref<ConsoleHandle>;
 }
@@ -121,15 +139,30 @@ export function clampScrollback(lines: number): number {
   return Math.min(Math.max(Math.round(lines), MIN_SCROLLBACK_LINES), MAX_SCROLLBACK_LINES);
 }
 
+/** The light theme's console tokens (panels.css), for a page without them. */
 const FALLBACK_THEME = {
-  background: '#161a22',
-  foreground: '#e6e9f0',
-  cursor: '#ffc266',
-  selectionBackground: 'rgba(138, 180, 255, 0.35)',
+  background: '#fbfcfe',
+  foreground: '#1b2130',
+  cursor: '#1a56db',
+  selectionBackground: 'rgba(26, 86, 219, 0.22)',
 } as const;
 
+/**
+ * Gives `term` the colours of the console tokens now in effect on `element`, unless it has them.
+ * WebKitGTK answers stale values for an element inside a hidden subtree (the editor is hidden while
+ * a full-window page such as Settings shows), so this runs again when the terminal is shown.
+ */
+function followTokens(term: Terminal, element: Element): void {
+  const next = terminalTheme(element);
+  const current = term.options.theme ?? {};
+  const keys = Object.keys(next) as (keyof ITheme)[];
+  if (keys.some((key) => current[key] !== next[key])) {
+    term.options.theme = next;
+  }
+}
+
 /** The terminal colours from the panel tokens (panels.css), or their defaults. */
-function terminalTheme(element: Element): ITheme {
+export function terminalTheme(element: Element): ITheme {
   const style = getComputedStyle(element);
   const token = (name: string, fallback: string) => {
     const value = style.getPropertyValue(name).trim();
@@ -228,7 +261,8 @@ export function consoleKeyAction(
 /**
  * The Console tab (docs/spec/04-user-interface.md §4.5): an xterm.js terminal (its DOM renderer,
  * so the text is real DOM text) for the running program, with a header for the state, elapsed
- * time, notices, ■ Stop, ⟲ Run again and Clear.
+ * time, notices, ■ Stop, ⟲ Run again and Clear. After a Run that could not open a terminal window
+ * of its own, an offer under the header runs the program here instead (_Run in the console_).
  *
  * Program output is only ever terminal cells. Clipboard writes by escape sequence (OSC 52) are
  * swallowed, and there is no clipboard add-on. A link (OSC 8) is accepted only for `http` and
@@ -246,8 +280,11 @@ export function consoleKeyAction(
 export function ConsolePanel({
   header,
   scrollbackLines,
+  theme,
   onStop,
   onRunAgain,
+  onEndInput,
+  onRunInConsole,
   onClear,
   mode = 'pty',
   onBeforeLinkDialog,
@@ -256,6 +293,8 @@ export function ConsolePanel({
   const host = useRef<HTMLDivElement>(null);
   const headerBar = useRef<HTMLDivElement>(null);
   const keysNoteId = useId();
+  const offerTextId = useId();
+  const offerButton = useRef<HTMLButtonElement>(null);
   const terminal = useRef<Terminal | null>(null);
   const [scheduler] = useState(() => new OutputScheduler());
   const [dataListeners] = useState(() => new Set<(data: string) => void>());
@@ -283,6 +322,9 @@ export function ConsolePanel({
         "ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', 'DejaVu Sans Mono', 'Liberation Mono', Menlo, Consolas, monospace",
       fontSize: 13,
       theme: terminalTheme(element),
+      // Programs choose their colours for a dark terminal (ASan's bold green, bright yellow): in
+      // the light console xterm.js darkens any text below 4.5:1 on its background (WCAG 1.4.3).
+      minimumContrastRatio: 4.5,
       linkHandler: {
         allowNonHttpProtocols: false,
         activate: (_event, target) => {
@@ -352,6 +394,8 @@ export function ConsolePanel({
         ? null
         : new ResizeObserver(() => {
             refitter.request();
+            // Shown again after a page: the tokens may have changed meanwhile.
+            followTokens(term, element);
           });
     observer?.observe(element);
     const screenReader = new ScreenReaderSupport((on) => {
@@ -428,6 +472,14 @@ export function ConsolePanel({
   }, [scrollbackLines]);
 
   useEffect(() => {
+    const element = host.current;
+    if (terminal.current !== null && element !== null) {
+      // The tokens follow the page's theme, which has changed by now.
+      followTokens(terminal.current, element);
+    }
+  }, [theme]);
+
+  useEffect(() => {
     if (terminal.current !== null) {
       terminal.current.options.convertEol = mode === 'pipes';
     }
@@ -480,6 +532,14 @@ export function ConsolePanel({
     [scheduler, dataListeners, resizeListeners],
   );
 
+  const offering = header.consoleOffer === true && onRunInConsole !== undefined;
+  useEffect(() => {
+    // The offer takes the focus, as the alert it stands for would.
+    if (offering) {
+      offerButton.current?.focus();
+    }
+  }, [offering]);
+
   const status = headerStatus(header);
 
   return (
@@ -505,7 +565,7 @@ export function ConsolePanel({
         {header.notices.map((notice) => (
           // A disclosure rather than a tooltip, so the explanation opens by keyboard too.
           <details key={notice} className="b2c-console-notice" data-testid="console-notice">
-            <summary>{NOTICE_TEXT[notice]}</summary>
+            <summary>{noticeText(header, notice)}</summary>
             <p className="b2c-console-notice-detail">{NOTICE_DETAIL[notice]}</p>
           </details>
         ))}
@@ -513,6 +573,25 @@ export function ConsolePanel({
           <button type="button" disabled={!running} onClick={onStop} data-testid="console-stop">
             <span aria-hidden="true">■ </span>Stop
           </button>{' '}
+          {running && onEndInput !== undefined && takesTyping(header) && (
+            <>
+              {/* aria-disabled, so the button keeps the focus; the status line says it ended. */}
+              <button
+                type="button"
+                aria-disabled={header.inputOpen !== true}
+                onClick={() => {
+                  if (header.inputOpen === true) {
+                    onEndInput();
+                    terminal.current?.focus();
+                  }
+                }}
+                title="Tell the program that nothing more will be typed: its next read ends."
+                data-testid="console-end-input"
+              >
+                {header.inputOpen === true ? 'End input' : 'Input ended'}
+              </button>{' '}
+            </>
+          )}
           <button
             type="button"
             disabled={header.state === 'idle'}
@@ -533,6 +612,20 @@ export function ConsolePanel({
           </button>
         </span>
       </div>
+      {offering && (
+        <div className="b2c-console-offer" data-testid="console-offer">
+          <p id={offerTextId}>{CONSOLE_OFFER_TEXT}</p>
+          <button
+            type="button"
+            ref={offerButton}
+            aria-describedby={offerTextId}
+            onClick={onRunInConsole}
+            data-testid="console-run-in-console"
+          >
+            {CONSOLE_OFFER_BUTTON}
+          </button>
+        </div>
+      )}
       <div className="b2c-console-terminal" ref={host} data-testid="console-terminal" />
       <span id={keysNoteId} className="b2c-panel-visually-hidden">
         {LEAVE_CONSOLE_KEYS} leaves the console.

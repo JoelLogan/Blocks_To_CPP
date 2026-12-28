@@ -3,10 +3,10 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { createCore, type GlueFunctions, MAX_DOCUMENT_BYTES } from '../src/core';
+import { coreMemoryBytes, createCore, type GlueFunctions, MAX_DOCUMENT_BYTES } from '../src/core';
 import { CoreError, CoreTrap } from '../src/errors';
 
-const VERSION = '{"app":"0.1.0","catalog":"1.0.0","formatVersion":1,"sourceMapVersion":1}';
+const VERSION = '{"app":"0.1.0","catalog":"1.0.0","formatVersion":1,"sourceMapVersion":2}';
 
 function fakeGlue(overrides: Partial<GlueFunctions> = {}): GlueFunctions {
   return {
@@ -15,14 +15,29 @@ function fakeGlue(overrides: Partial<GlueFunctions> = {}): GlueFunctions {
     canonical: vi.fn(() => '{"ok":false,"diagnostics":[]}'),
     update: vi.fn(() => '{"stage":"load","diagnostics":[],"files":[]}'),
     symbols_in_scope: vi.fn(() => '[]'),
+    scope_index: vi.fn(() => 'null'),
     conversion_table: vi.fn(() => '[{"from":"int","to":"double","conversion":"widening"}]'),
     clipboard_make: vi.fn(() => '{"ok":true,"payload":"{}","diagnostics":[]}'),
     paste_prepare: vi.fn(() => '{"ok":false,"unresolved":[],"diagnostics":[]}'),
+    slot_parse: vi.fn(() => '{"ok":true,"tree":{"k":"num","start":0,"end":1}}'),
+    quick_line: vi.fn(() => '{"ok":true,"stmt":{"block":"control.break"}}'),
     ...overrides,
   };
 }
 
 describe('createCore', () => {
+  it('reports the size of its memory when it knows it', () => {
+    const memory = new WebAssembly.Memory({ initial: 2 });
+    const handle = createCore(fakeGlue(), memory);
+    expect(handle.memoryBytes()).toBe(131_072);
+    expect(coreMemoryBytes(handle.core)).toBe(131_072);
+    memory.grow(1);
+    expect(coreMemoryBytes(handle.core)).toBe(196_608);
+    const unknown = createCore(fakeGlue());
+    expect(unknown.memoryBytes()).toBeNull();
+    expect(coreMemoryBytes(unknown.core)).toBeNull();
+  });
+
   it('parses results', () => {
     const handle = createCore(fakeGlue());
     const { core } = handle;
@@ -30,7 +45,7 @@ describe('createCore', () => {
       app: '0.1.0',
       catalog: '1.0.0',
       formatVersion: 1,
-      sourceMapVersion: 1,
+      sourceMapVersion: 2,
     });
     expect(core.load(new Uint8Array([1, 2]))).toEqual({ ok: false, diagnostics: [] });
     expect(handle.trapped).toBe(false);
@@ -137,12 +152,41 @@ describe('createCore', () => {
     expect(glue.symbols_in_scope).toHaveBeenNthCalledWith(1, 'b005', null);
     expect(glue.symbols_in_scope).toHaveBeenNthCalledWith(2, 'b010', 'BODY');
     expect(core.conversionTable()).toEqual([{ from: 'int', to: 'double', conversion: 'widening' }]);
-    expect(core.clipboardMake('{"doc":1}', ['b1', 'b2'])).toEqual({
+    expect(core.clipboardMake('{"doc":1}', ['b1', 'b2'], { indentWidth: 2 })).toEqual({
       ok: true,
       payload: '{}',
       diagnostics: [],
     });
-    expect(glue.clipboard_make).toHaveBeenCalledWith('{"doc":1}', '["b1","b2"]');
+    expect(glue.clipboard_make).toHaveBeenLastCalledWith(
+      '{"doc":1}',
+      '["b1","b2"]',
+      '{"indentWidth":2}',
+      null,
+    );
+    // The applied preview crosses with its known keys only (worker.md §5).
+    const sourceMap = { version: 2, modules: [], blocks: [], parts: [], files: [] } as const;
+    const reuse = {
+      contentHash: 'ab'.repeat(32),
+      indentWidth: 4,
+      files: [
+        { path: 'main.cpp', kind: 'source', module: 'mod_main', contents: 'int x;\n', size: 7 },
+        { path: 'b2c_support.hpp', kind: 'header', contents: '' },
+      ],
+      sourceMap,
+      buildable: true,
+    } as const;
+    core.clipboardMake('{"doc":1}', ['b1'], { indentWidth: 4 }, reuse);
+    expect(vi.mocked(glue.clipboard_make).mock.lastCall?.[3]).toBe(
+      JSON.stringify({
+        contentHash: 'ab'.repeat(32),
+        indentWidth: 4,
+        files: [
+          { path: 'main.cpp', kind: 'source', module: 'mod_main', contents: 'int x;\n' },
+          { path: 'b2c_support.hpp', kind: 'header', contents: '' },
+        ],
+        sourceMap,
+      }),
+    );
     // Only the known keys of the target cross, whatever else the object carries.
     const target = {
       module: 'mod_main',
@@ -161,6 +205,68 @@ describe('createCore', () => {
       'doc',
       '{"module":"mod_main","block":null,"input":null}',
       'ab'.repeat(32),
+      null,
+    );
+    // So does the scope index's answer.
+    const symbol = {
+      id: 's_x',
+      name: 'x',
+      kind: 'variable',
+      isConst: false,
+      type: 'int',
+      module: 'mod_main',
+      declBlock: 'b1',
+    } as const;
+    const visible = { contentHash: 'cd'.repeat(32), symbols: [symbol], extra: 1 };
+    core.pastePrepare('payload', 'doc', target, 'ab'.repeat(32), visible);
+    expect(vi.mocked(glue.paste_prepare).mock.lastCall?.[4]).toBe(
+      JSON.stringify({ contentHash: 'cd'.repeat(32), symbols: [symbol] }),
+    );
+  });
+
+  it('passes only the known keys of a slot to parse', () => {
+    const glue = fakeGlue();
+    const { core } = createCore(glue);
+    const request = { tokens: [{ ref: 'sym_a' }, { op: '+' }], names: ['a'], extra: 1 };
+    expect(core.slotParse(request)).toEqual({ ok: true, tree: { k: 'num', start: 0, end: 1 } });
+    expect(glue.slot_parse).toHaveBeenLastCalledWith(
+      '{"tokens":[{"ref":"sym_a"},{"op":"+"}],"names":["a"],"draft":false}',
+    );
+    core.slotParse({ tokens: [], names: [], draft: true });
+    expect(glue.slot_parse).toHaveBeenLastCalledWith('{"tokens":[],"names":[],"draft":true}');
+    const refusing = createCore(
+      fakeGlue({
+        slot_parse: () => '{"error":{"kind":"invalidArguments","message":"the slot should be"}}',
+      }),
+    ).core;
+    expect(() => refusing.slotParse({ tokens: [], names: [] })).toThrow(
+      expect.objectContaining({
+        kind: 'invalidArguments',
+        message: 'slotParse: the slot should be',
+      }) as Error,
+    );
+  });
+
+  it('passes only the known keys of a line to read', () => {
+    const glue = fakeGlue();
+    const { core } = createCore(glue);
+    const request = { tokens: [{ kw: 'break' }], names: [], extra: 1 };
+    expect(core.quickLine(request)).toEqual({ ok: true, stmt: { block: 'control.break' } });
+    expect(glue.quick_line).toHaveBeenLastCalledWith(
+      '{"tokens":[{"kw":"break"}],"names":[],"std":false}',
+    );
+    core.quickLine({ tokens: [], names: [], std: true });
+    expect(glue.quick_line).toHaveBeenLastCalledWith('{"tokens":[],"names":[],"std":true}');
+    const refusing = createCore(
+      fakeGlue({
+        quick_line: () => '{"error":{"kind":"invalidArguments","message":"the line should be"}}',
+      }),
+    ).core;
+    expect(() => refusing.quickLine({ tokens: [], names: [] })).toThrow(
+      expect.objectContaining({
+        kind: 'invalidArguments',
+        message: 'quickLine: the line should be',
+      }) as Error,
     );
   });
 
@@ -182,7 +288,7 @@ describe('createCore', () => {
         message: 'conversionTable: the core returned something other than a list',
       }) as Error,
     );
-    expect(() => core.clipboardMake('{}', [])).toThrow(
+    expect(() => core.clipboardMake('{}', [], { indentWidth: 4 })).toThrow(
       expect.objectContaining({ kind: 'invalidArguments' }) as Error,
     );
     expect(() => core.pastePrepare('', '', { module: 'm', block: null, input: null }, '')).toThrow(
@@ -223,8 +329,36 @@ describe('createCore', () => {
       MAX_DOCUMENT_BYTES + 1,
       MAX_DOCUMENT_BYTES + 1,
     ]);
-    core.clipboardMake(text, []);
+    core.clipboardMake(text, [], { indentWidth: 4 });
     expect(vi.mocked(glue.clipboard_make).mock.calls[0]?.[0].length).toBe(MAX_DOCUMENT_BYTES + 1);
+    // What the editor holds about a document is not passed when it is too long: the core
+    // analyses the document instead.
+    const huge = { path: 'main.cpp', kind: 'source', contents: text } as const;
+    const sourceMap = { version: 2, modules: [], blocks: [], parts: [], files: [] } as const;
+    const hash = 'ab'.repeat(32);
+    core.clipboardMake(
+      '{}',
+      [],
+      { indentWidth: 4 },
+      {
+        contentHash: hash,
+        indentWidth: 4,
+        files: [huge],
+        sourceMap,
+      },
+    );
+    expect(vi.mocked(glue.clipboard_make).mock.lastCall?.[3]).toBeNull();
+    const target = { module: 'm', block: null, input: null };
+    const named = {
+      id: 's_x',
+      name: text,
+      kind: 'loopVariable',
+      type: 'int',
+      module: 'm',
+      declBlock: 'b',
+    } as const;
+    core.pastePrepare('', '{}', target, hash, { contentHash: hash, symbols: [named] });
+    expect(vi.mocked(glue.paste_prepare).mock.lastCall?.[4]).toBeNull();
     core.symbolsInScope(text, text);
     const [block, input] = vi.mocked(glue.symbols_in_scope).mock.calls[0] ?? [];
     expect([block?.length, input?.length]).toEqual([

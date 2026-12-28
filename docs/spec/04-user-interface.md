@@ -111,7 +111,12 @@
   or *Unsaved* while there are unsaved changes or the project has no file
   yet. It names the toolchain a build will use, with the compiler's full
   path in its tooltip and accessible name
-  ([08 §8.5](08-security.md#85-compiler-invocation-safety)).
+  ([08 §8.5](08-security.md#85-compiler-invocation-safety)). It holds the
+  window's status region, one polite live region for the whole app: a
+  feature says there what an action just did (the module edits, below),
+  with at most one button beside the message (*Undo delete*); a new
+  message replaces the last, and a long one is cut off, its tooltip
+  holding all of it.
 * The *Build output* tab shows the last build's progress, toolchain notes and
   the compiler's own text. It follows new output while it is scrolled to the
   end and stays put while the user reads further up; each new build is
@@ -120,6 +125,59 @@
   dragged blocks; opening a dialog (the console's link dialog included) or a
   full-window page such as Settings first closes the block editor's
   drop-downs and field editors.
+
+**In M3** (wave W3):
+
+* The **module strip** above the canvas replaces the module switcher. It is
+  shown from one module on, so that a second module can be added. Its
+  module buttons are one toolbar, *Modules*, with a roving tab index: one
+  Tab stop, `←`/`→`, `Home` and `End` move between modules, and `Enter` or
+  `Space` shows one (the shown module's button is `aria-pressed`). ⊕ *Add
+  module* is a Tab stop of its own, and so is the *Module actions* menu
+  button (⋯) for the shown module; each module's own actions open with
+  `Shift+F10`, the context-menu key or a right click on its button:
+  *Rename…*, *Delete…*, *Move left* and *Move right*. The moves' tooltip
+  says that the first module names the program. A disabled item keeps the
+  focus and gives its reason: ⊕ at 256 modules, *Delete…* on the only
+  module, a move past either end. When the buttons do not fit, the strip
+  scrolls inside itself, keeps the shown module in view and offers *All
+  modules…*, a list with type-ahead. A module whose name cannot be a file
+  name is shown as `module<N>.cpp` with an error mark, its name in the
+  button's accessible name and tooltip.
+* Adding, renaming, deleting, moving and *Undo delete* are edits of the
+  project: they mark it unsaved and are not on the canvas's Undo, which a
+  module switch clears. Each is refused, in a dialog with the banner's
+  text, while the canvas holds a change that could not be checked (§4.4).
+  A new module is shown at once, named `module2`, `module3`, … by default.
+  The add and rename dialogs check a name with the project loader's rules
+  (`B2C-E0117`, `B2C-E0118`, `B2C-E0119`, with their messages), refuse a
+  name starting with `b2c` with `B2C-E0221`'s words, and suggest the
+  lower-case form when capitals are the only problem. Deleting a module
+  that holds blocks asks first, saying how many and whether it holds *when
+  program starts*, with *Cancel* as the default. The deleted module is kept
+  for *Undo delete* (beside its message in the status bar and as ≡ *Undo
+  delete module*) until the next module edit, another project or a reload
+  of this one; undoing puts it back at its place with its IDs, so
+  references to it bind again. The window's status region (above) says
+  each edit's outcome; for the second module it says that the other
+  module's C++ changed (its helpers
+  move to `b2c_support.hpp` and its functions into an anonymous namespace,
+  [06 §6.7](06-compiler-pipeline.md#67-ordering-and-declarations)).
+* The project settings page (≡ → *Project settings…*) starts with a
+  *Project* section whose *Name* field is checked as the top bar's rename
+  is. *Save changes* applies the name with the other settings as one edit;
+  the name is written only when the field was edited, so a rename made in
+  the top bar meanwhile is kept, and *Cancel* discards it. The *Language*
+  section has the *Textbook style* switch (*write `using namespace std;`*),
+  applied with the other settings as one edit, without a preview
+  ([06 §6.14.12](06-compiler-pipeline.md#61412-turning-textbook-style-on-and-off-export)).
+  The note under it says that a struct, enum or namespace named like a part
+  of `std` then shows a problem until it is renamed, and that turning the
+  switch off removes those problems. A *Blocks* section after it has the
+  project's *Show advanced blocks* switch (`options.showAdvanced`, §4.2),
+  applied with the other settings as one edit; its note says that the
+  toolbox then shows the advanced blocks whenever the project is open, on
+  any computer, and also when the Settings page's setting is on.
 
 ## 4.2 Toolbox
 
@@ -138,43 +196,95 @@
 * **Dynamic categories.** *Program* offers *when program starts* only while
   the project has none; otherwise it says where the program starts.
   *Variables* offers *Make a variable* (name and type), the `create` block,
-  one `set`, and, when a number or character variable exists, one `change`,
-  then a getter for each variable of the module, grouped by the function
-  that declares it (at most 50, then a note of how many more there are).
-  It does not depend on the selection. A *set* or *change* block dragged
-  from the toolbox comes with a variable already chosen; if that variable is
-  not visible where the block is dropped, the block takes the first fitting
-  variable visible there, as part of the same drop (one Undo removes it). A getter keeps its variable: if the variable is
-  not visible where it is dropped, the block shows `B2C-E0203` and its menu
-  offers the variables that are. A block still in the toolbox lists every
-  variable of the module in its menu, grouped like the category.
-  *Functions* lists *define* and *return*, then, under *Your functions*, a
-  call block for each function of the module shown, or a short hint when
-  there is none; module headings appear only when the project has more than
-  one module. A call block of a known function has as many arguments as the
-  function has parameters: it shows no ⊖/⊕ while they match, and only the
-  one that brings it back in line when the definition changes. *Libraries*
-  lists installed packs.
+  the *global* block, one `set`, one `change` when a variable of a number,
+  character or text type exists, and one *flip* when a true/false variable
+  that may change exists, then a getter for each variable of the module, the
+  globals first under *Everywhere*, then grouped by the function that
+  declares it (at most 50, then a note of how many more there are). It does
+  not depend on the selection. A *set* or *change* block dragged from the
+  toolbox comes with a variable already chosen; if that variable is not
+  visible where the block is dropped, the block takes the first fitting
+  variable visible there, as part of the same drop (one Undo removes it). A
+  getter keeps its variable: if the variable is not visible where it is
+  dropped, the block shows `B2C-E0203` and its menu offers the variables
+  that are. A block still in the toolbox lists every variable of the module
+  in its menu, grouped like the category. *Functions* lists *define* and
+  *return*, then, under *Your functions*, a call block for each function of
+  the module shown, or a short hint when there is none; module headings
+  appear only when the project has more than one module. Functions that
+  share a name (overloads, [03 §3.7.7](03-block-language.md#377-functions))
+  are each labelled with their parameter types (*area (int, int)*), here, in
+  a call's function menu and on the call block. A call
+  block of a known function has as many arguments as the function has
+  parameters: it shows no ⊖/⊕ while they match, and only the one that brings
+  it back in line when the definition changes. *Libraries* lists installed
+  packs.
 * **Rebuilds.** The flyout is rebuilt only when what the dynamic categories
-  show changes (the module's variables and functions, whether the project
-  has *when program starts*, the modules), never while a block is dragged, a
-  field is edited, a menu is open or a category scroll runs; the selected
-  category stays selected.
+  show changes (the module's variables and functions, the structs and
+  enums with their names and fields, whether the project has *when program starts*,
+  the modules), never while a block is dragged, a field is edited, a menu
+  is open or a category scroll runs; the selected category stays selected.
+  Showing the flyout again keeps every block and label whose item is
+  unchanged and moves it where the new contents put it; it builds only the
+  blocks whose items changed, every block that declares something (an
+  item's declaration, or one the block makes itself, such as *try*'s catch
+  variable: each showing gives them new symbol IDs), every block the user
+  changed in the flyout (told by its serialised state) and a block the
+  canvas's block limits disabled. A flyout shown again while it is
+  displayed is not hidden around the showing, and its showing runs with
+  Blockly's events off. A block taken out of the flyout gets IDs of its
+  own, for itself and every block and shadow in it.
 * **Beginner / Advanced.** Advanced categories and rarely used blocks are
-  hidden until *Show advanced blocks* is enabled (per project, defaulting to
-  the user preference).
+  hidden until *Show advanced blocks* is on: the machine setting on the
+  Settings page (§4.12) or the project's `options.showAdvanced`
+  ([05 §5.3](05-project-format.md#53-top-level-structure)), the project
+  settings page's *Blocks* switch (§4.1), turns it on. The
+  gating service that decides this also hides what the project's C++
+  standard or the selected toolchain cannot compile: a category, block,
+  dropdown option or type whose catalog `requires` names a newer standard,
+  or a capability the toolchain was probed not to have
+  ([06 §6.10](06-compiler-pipeline.md#610-includes-and-support-helpers)).
+  Something with a fallback, which the generator writes in an older form,
+  is never hidden for the standard or the toolchain, and while no toolchain
+  is known nothing is hidden for it. A change of mode, standard or toolchain rebuilds the toolbox once,
+  outside a drag. Its first gated options are *change*'s bitwise forms,
+  which its menu lists only with *Show advanced blocks*. Gating decides only
+  what is offered: a block or option already in a project is kept, shown and
+  generated as it is, and the build reports what the standard or the
+  compiler cannot do (`E0703`).
 * Toolbox search filters the flyout live (the same fuzzy index as Quick
-  Insert).
+  Insert). **In M3** (wave W4) `Ctrl+F` on the canvas, or *Search blocks…*
+  in its menu, opens a search field (*Search blocks*) over the top of the
+  toolbox. Typing shows one category, *Search results*, with the matching
+  blocks best first (or *No block matches.*), taken from the toolbox's own
+  entries with their presets, so a result is dragged out as from its
+  category; Escape gives the categories back, and Down or Enter goes into
+  the results. The index holds every block the mode offers, with its
+  Friendly and C++ labels, its help text's first sentence, its category and
+  synonyms (`cout` finds *print*, `vector` the list blocks), and the
+  module's variables and functions; a whole word scores most, then a word
+  prefix, then the letters in order.
 * The categories, their order, icons, colours and entries come from
   `catalog/toolbox.toml` ([03 §3.11.1](03-block-language.md#3111-catalog-format)).
   Entries can carry **presets** that fill in values (a new `int` starting at
   `0`; *ask* with `"Your answer: "`). A new variable's start value follows
-  its type (`0`, `0.0`, `true`, `'a'`, `""`), and so does the value of *set*
-  when another variable is chosen in it while the value is still a start
-  value, in the toolbox as on the canvas (a *set* taken out after its
-  variable was chosen in the toolbox keeps that variable and its value); a
-  call from *Your functions* comes with a default argument of each
-  parameter's type. A block whose forms differ only by a dropdown or ⊕ part
+  its type (`0`, `0.0`, `true`, `'a'`, `""`; a list, map, struct or enum has
+  none, so its value input stays empty). Start values follow the type each
+  value input expects ([ADR-0018](../adr/0018-slot-typing.md)): when a type
+  or reference field of a block is changed, in the toolbox as on the
+  canvas, each value input whose expected type changed and that still holds
+  the old type's start value gets the new type's, in the same undo step
+  (the value of *set* when another variable is chosen in it, a call's
+  arguments when another function is chosen); a type without one leaves the
+  input empty, and a value the user typed, a block and an unknown type are
+  left alone. A *set* taken out after its variable was chosen in the toolbox
+  keeps that variable and its value. A call from *Your functions* comes
+  with a default argument of each parameter's type. A block that lands from
+  the toolbox with an empty value input gets the start value of the type
+  its place expects, when that is known, in the drop's undo step: a
+  `return` gets `0` under *when program starts* and `0.0` in a function
+  that returns `double`, and nothing in a function that returns nothing or
+  on the canvas. A block whose forms differ only by a dropdown or ⊕ part
   appears once
   ([03 §3.1](03-block-language.md#31-design-philosophy-few-blocks-much-power)).
 
@@ -193,6 +303,53 @@ its last release for Blockly 12: it passes the dependency policy
 in the same scrolling flyout, so M2 needs no fallback to Blockly's category
 toolbox. *Libraries* comes with library packs (M4), *Show advanced blocks* and
 toolbox search in M3.
+
+**In M3** (wave W2) the toolbox also shows Collections, Types, Files and
+Errors after Functions; a category without entries is not shown. Program
+lists *use header* and *check at compile time* after *stop program*;
+Variables gains *global* after `create`, and *flip* with *set* and *change*;
+Math gains the function block (*round of*, *square root of*, and the other
+rounding, root, power-of-e, logarithm and angle functions), *absolute
+value*, *larger/smaller*, the functions of two numbers, *kept between* and
+*random decimal* after *convert*; Text gains *length of*, *letter … of*,
+*lowercase/uppercase*, *split*, *text … as number*, *as text*,
+*contains/starts with/ends with*, *part of*, *trim* and *replace all*;
+Control gains *switch on* (two cases and a default part), *go on into the
+next case* and *wait*; Loops gains *do … then repeat* after *repeat while*,
+and *for each* and *for each key, value* at its end; Input / Output gains
+*show numbers with … decimal places*. Collections lists *add*, *item*, *set
+item*, *length of*, *is empty*, *list of*, *contains*, *remove item at*,
+*remove*, *clear*, *sort*, *next item* and *remove next*; Types lists
+*struct*, *new … with* (with no parts: on the canvas ⊕ is offered until it
+has one part per field of the chosen struct), *… of*, *set … of*, *enum* and
+*enum value*, then a *new Student with …* for each struct of the module, by
+name, with its struct chosen and a part for each field, labelled by the
+field (`name:`) and holding its type's start value; it follows the structs
+and their fields as *Your functions* follows the functions; Files lists *for each line* and *open file*, both with their
+*if it can't be opened* part, *read line*, *write* and *file exists*; Errors
+lists *try … catch*, *throw*, *message of* and *throw the error again*. The
+type menus list the module's structs and enums and lists of them
+([03 §3.5.2](03-block-language.md#352-friendly-and-c-display-modes)). The
+toolbox takes about 45 ms to show its flyout again after a new variable on
+the guessing game (225 ms before blocks were kept) and 52 ms at 1,000 blocks
+(300 ms), and no longer grows with the number of catalog blocks.
+
+**In M3** (wave W3) Program lists *namespace* and *use namespace … in this
+file* after *check at compile time*, and then *use namespace … here* after
+*use namespace … in this file*. In a project with several modules,
+*Your functions* lists the shown module's functions, then each other
+module's shared functions under a heading with its name (*Module: utils*),
+and Types offers a *new … with* for each other module's shared struct in
+the same way. Both list them as the scope query does at a definition of the
+module ([06 §6.5](06-compiler-pipeline.md#65-stage--names-and-scopes)): one
+is left out only when a definition of the module, of any kind, has its name
+in the same namespaces, so an own `count` hides a shared `count` but not a
+shared `geo::count` ([06 §6.14.7](06-compiler-pipeline.md#6147-names-that-must-change)); *define*,
+*struct*, *enum* and *global* show *share with other modules*, and the
+blocks are laid out again when the module count crosses one and two. The Types category follows the
+module count in the same way, and the type menus and the type picker list
+other modules' shared structs and enums as *new … with* does, the picker
+under such headings after the module's own.
 
 ## 4.3 Code panel (live C++)
 
@@ -217,6 +374,12 @@ toolbox search in M3.
   build use the same value, and it is part of the build's configuration hash
   ([07 §7.5.1](07-toolchain-build-run.md#751-build-directory)), so the code
   that is shown is the code that is compiled. *Export project…* comes in M3.
+* **In M3** (wave W3) the panel opens the shown module's `.cpp`, found by
+  its module rather than by its file name. Its file list has the shown
+  module's files first, then each other module's under a heading with its
+  name, then `b2c_support.hpp`. A file picked there is kept per module and falls
+  back to the module's `.cpp` when it goes. Clicking a declaration in a
+  header selects its block, showing its module, and the header stays shown.
 * Invisible and format characters (Unicode category Cf, such as U+200B) in
   block text are shown as visible placeholders (`⟨U+200B⟩`) in block fields,
   tooltips and the code panel. The stored text is unchanged.
@@ -226,8 +389,8 @@ toolbox search in M3.
 | Where | What |
 | ------- | ------ |
 | On the block | A badge (✖ error, ⚠ warning, ℹ info) at the block's top-right corner. The block outline is tinted. Hovering shows the friendly message. |
-| On an expression slot | Squiggly underline under the offending token |
-| Problems panel | A sortable list: severity, message, module, block path ("when program starts › repeat until › if"). Clicking selects the block. |
+| On an expression slot | Squiggly underline under the offending tokens, each diagnostic's messages in the slot's tooltip; while typing, the parser's problem at once ([03 §3.4](03-block-language.md#34-expression-slots)) |
+| Problems panel | A sortable list: severity, message, module, block path ("when program starts › repeat until › if"). Clicking selects the block. A block in a path is named by its friendly label with the current field values filled in; a type field reads as its menu shows it, a list or a struct or enum included ("when program starts › create list of Student variable"), and a type the document does not declare reads *unknown type*. |
 | Code panel | Gutter marker and underline |
 | Toolbar | ▶ Run is disabled with a tooltip ("2 errors – click to see the first") when analyser errors exist (configurable) |
 
@@ -277,16 +440,44 @@ deleted, and all of them are replaced by the next build.
 
 **Block paths** in Problems name each level by a short label: the program
 block's label (*when program starts*; `main()` with C++ labels, M3), the
-function's name for a function definition, and for other blocks the friendly
+function's name for a function definition, *struct Student* or *enum Level*
+for a struct's or an enum's definition, and for other blocks the friendly
 label up to its first placeholder, with the current dropdown text filled in
 (*when program starts › repeat until › if*).
+
+**In M3** (wave W4) five codes have a quick fix, offered as a *Fix: …*
+button in the Problems panel's *Details* cell and in the block's context
+menu, only while its precondition holds (checked when offered and again
+when applied), applied as one undo step that selects the block it made:
+`B2C-E0201` *Create variable “score”* (an `int` *create* at the start of
+the body that holds every reference, when one body does), `B2C-E0410` *Add
+a “return” block at the end* (for a result type with a start value),
+`B2C-W0508` *Add cases for List, Quit* (up to the switch's 64 parts),
+`B2C-E0405` *Add “when program starts”* and `B2C-E0403` *Give back a
+value*. With expression slots (R13), `B2C-E0441` at a name typed in a slot
+that is within two edits (letters inserted, removed, changed or swapped) of
+exactly one symbol in scope offers *Use “score”*, which puts that symbol in
+its place; none is offered when two names are as close. `B2C-E0216` at a
+typed name that several entities share there (R13g,
+[06 §6.14.11](06-compiler-pipeline.md#61411-names-typed-in-slots)) offers
+one fix per candidate, *Use “::max”*, *Use “std::max”*, each putting that
+one in its place; its row's *Details* cell shows each, the first as the
+cell's button and the others as the cell's widgets (F2 reaches them from
+it, the arrow keys move between them, Escape goes back), so the grid keeps
+one Tab stop. No fix deletes blocks. A g++ error labelled as a bug in Blocks2Cpp
+offers *Copy bug report…* in its row (not on a row from an older build),
+which opens a dialog with the report as it will be copied and an unticked
+*Include my blocks and the generated C++*; *Copy* puts it on the clipboard
+and nothing is sent anywhere
+([08 §8.11](08-security.md#811-privacy-and-logging)).
 
 **In M2:** *Learn more* is one button in the Problems panel that opens the
 published diagnostics reference in the web browser (`open_help_link`), and it
 says so: its tooltip and accessible description say that it opens the web
 browser, and `↗` marks it. Links to each code's entry and the bundled offline
-pages come in M5. Quick fixes and squiggles under slot tokens come with
-expression slots in M3, and *Change level…* with lint levels in M5.
+pages come in M5. Quick fixes and squiggles under slot tokens came with
+expression slots in M3 (above), and *Change level…* comes with lint levels
+in M5.
 
 **In M2** a canvas that cannot be read back as a project (a `B2C-E01xx`
 problem, such as blocks nested too deeply) does not go unnoticed: a banner
@@ -303,6 +494,10 @@ Save name the limit and how to get back within it; any other such problem is
 reported as a bug. When the compiler core was restarted after a crash, a
 dismissible banner says so.
 
+**In M3** (wave W3) choosing a problem of another module shows that module
+first, and a problem about a module alone (such as `B2C-E0221`) shows the
+module.
+
 ## 4.5 Console (integrated terminal)
 
 * xterm.js connected to the program's pseudo-terminal: colours, cursor
@@ -316,17 +511,39 @@ dismissible banner says so.
   code 0)*, *Finished with exit code 3*, *Stopped*, *Crashed: the program
   tried to use memory it doesn't own (segmentation fault / access
   violation)*, …), elapsed time,
-  **■ Stop**, **⟲ Run again** and **Clear**. It also says *Running with IDE
+  **■ Stop**, **⟲ Run again** and **Clear**, and while a program runs with
+  its input open **End input**, which then reads *Input ended*: the
+  program's next read of its input gets the end of the input, as from a
+  file that has ended ([07 §7.6.5](07-toolchain-build-run.md#765-run-limits)).
+  In pipe mode, where the terminal cannot turn `Ctrl+D` into the end of the
+  input, `Ctrl+D` typed in the console does the same; in a pseudo-terminal
+  `Ctrl+D` (Linux) and `Ctrl+Z` then Enter (Windows) work as in a real
+  terminal. It also says *Running with IDE
   helpers* for IDE runs, and *process group only* when Linux cannot contain
   the program in a cgroup ([08 §8.14](08-security.md#814-residual-risks-accepted-documented-to-users)).
+* A program that reads an input file shows *Input from “answers.txt”* (the
+  file's name, never its path), and one in a terminal window of its own
+  *In a separate window*; the console then reports how it ended. When no
+  terminal window can be had (`noExternalTerminal`: no terminal program was
+  found, or Linux contains the program by its process group only, so Stop
+  could not reach it in a terminal), no dialog opens: the console says why
+  and offers **Run in the console**, which runs the program in the console
+  and sets *Where programs run* (Settings) to *In the console*.
 * **▶ Run while a program is running** stops it (the header shows
   *Stopped*), builds if needed and runs again, exactly like ⟲ Run again.
-* **Run options** (persisted per project): command-line arguments (an argv
-  list editor, never a shell string), working directory (project folder or
-  sandbox folder), stdin from file, and *Run in external terminal*. **In M2**
-  there is no editor for them (M3): a program gets the arguments and the
-  working directory stored in the project, and a project that has never been
-  saved runs in its sandbox folder.
+* **Run options**: command-line arguments (an argv list editor, never a
+  shell string) and the working directory (the project's folder or a
+  sandbox folder), saved in the project; and, on this computer only, stdin
+  from a file and *Run in external terminal*. **In M3** (wave W3) they are
+  the *Run* section of the project settings page (§4.1): the arguments and
+  the working folder are saved with the project's other settings, and an
+  *On this computer* group, which applies at once and is never saved in the
+  project, shows the input file's name, *Choose an input file…* (a native
+  dialog) and *Type input in the console*, and *Run programs in a separate
+  terminal window* (the machine setting of §4.12). The input file is kept
+  for the project until the app ends, and only its name ever reaches the
+  page. A program with an input file always runs in the console. A project
+  that has never been saved runs in its sandbox folder.
 * Output is batched to at most 60 updates/s. Scrollback is capped (default
   10,000 lines; 1,000–100,000 in Settings). When the program writes faster
   than the console can show, older output is dropped and replaced by a
@@ -420,7 +637,8 @@ dismissible banner says so.
   usual.
 * Default shortcuts: `F5` Run, `Shift+F5` Stop, `Ctrl+B` Build, `Ctrl+S` Save,
   `Ctrl+F` Find, `F12` Go to definition, `Shift+F12` Find references, `F2`
-  Rename. All are remappable.
+  Rename. All are remappable. **In M3** `Ctrl+F` on the canvas opens
+  toolbox search (§4.2) until Find lands in M5.
 
 **In M2:** keyboard navigation is the app's own editor plugin on Blockly 12's
 core focus manager, cursor and shortcut registry (the maintained
@@ -428,8 +646,11 @@ core focus manager, cursor and shortcut registry (the maintained
 drag blocks past the editing session and write HTML with `innerHTML`). The
 arrow keys move between blocks and their fields and inputs, `Enter` edits a
 field, `M` picks a block up so the arrow keys choose where it goes (the
-places a pointer drag could drop it, type rule included; `Enter` puts it
-there, `Escape` cancels; an empty C-block goes between two statements
+places a pointer drag could drop it, type rule included, with the block
+typed as if it were already in each place and counted as absent from the
+input it leaves, so a place it cannot fit is never offered,
+[03 §3.3](03-block-language.md#33-block-shapes); `Enter` puts it there,
+`Escape` cancels; an empty C-block goes between two statements
 where a pointer drag would wrap them, since wrapping
 ([03 §3.3](03-block-language.md#33-block-shapes)) comes to the keyboard
 with the non-drag alternatives in M5), `T` opens the toolbox, whose
@@ -445,7 +666,16 @@ scrolls. The shortcuts `F5`, `Shift+F5`, `Ctrl+B` and `Ctrl+S` work, and
 `Ctrl+Z` and `Ctrl+Y` undo and redo the block editor's changes also while the
 focus is outside the canvas (§4.1); the command palette, remapping, Find, Go
 to definition, Find references and Rename come in M5, and
-Quick Insert in M3. Full screen-reader announcements for the workspace and
+Quick Insert in M3. A checkbox is announced by its words and its state
+(*checkbox “share with other modules”, ticked*) in both label modes.
+**In M3** (R13) `Enter` on an expression slot, or a printable key but `M`
+and `T`, opens its editor; `Enter` or `Tab` ends the edit and `Escape`
+restores the slot ([03 §3.4](03-block-language.md#34-expression-slots)).
+The block menu key `Ctrl+Enter` on a slot opens the menu of the block it is
+in for that slot (with *Expand into blocks*), its first item highlighted; on any
+other block it is the block's own menu, with *Collapse to text* when it
+applies.
+Full screen-reader announcements for the workspace and
 the accessibility audit are M5 work. Copy, cut, paste and duplicate
 (`Ctrl+D`) use the validated clipboard format
 ([05 §5.12](05-project-format.md#512-clipboard-format)). `Ctrl+R`,
@@ -459,7 +689,8 @@ console and selected text.
   reflow.
 * Screen-reader support: ARIA roles and labels for panels. Blocks are
   announced with their full textual form ("if guess less than secret, then, 1
-  statement").
+  statement"); a type field is read as its menu shows it, a list or a
+  struct or enum included ("create Action variable action").
 * Colour is never the only signal. Categories have icons, diagnostics have
   icons and text, and Raw C++ has a pattern and a badge.
 * Themes: Light, Dark, High Contrast (light and dark), and a colour-blind-safe
@@ -483,6 +714,22 @@ console and selected text.
   [the M2 accessibility checklist](../manual-tests/m2-accessibility.md). The
   High Contrast themes, the checked colour-blind-safe palette, UI scaling,
   24 px splitter targets and non-drag alternatives come in M5.
+* **In M3** (R13) a slot's editor is labelled *Expression for A in
+  “add”* (the input's label and the block's friendly name, as the Problems
+  path names it), has `aria-invalid` while the slot has a problem and
+  `aria-describedby` pointing to its first message, and the editor's live
+  region says *Expression has an error: …* once per new message, when
+  typing pauses, not per keystroke. The token colours are at a contrast of
+  4.5:1 or more on the slot in both themes, and a problem is also
+  underlined and named. *Expand into blocks* and *Collapse to text* are
+  announced (*Expanded into 4 blocks*, *Collapsed to text*). Slot text is
+  C++ in both label modes, since it is C++
+  ([03 §3.4](03-block-language.md#34-expression-slots)).
+* **In M3** (wave W4) the *Appearance* setting (§4.12) chooses *Follow the
+  system*, *Light* or *Dark*, and the whole window changes at once: the
+  app, the blocks and the console, which is light in the light theme and
+  keeps every text colour at a contrast of at least 4.5:1 in both. The
+  window's title bar follows the system.
 * **In M2** the app and the blocks follow the system's light or dark setting;
   the console is dark in both. Controls the webview draws itself, such as the
   Debug/Release drop-down, are styled explicitly, so their contrast holds in
@@ -514,9 +761,17 @@ console and selected text.
   request), and it never saves a project opened after it was asked for.
 * **Untrusted project.** The open flow shows the Restricted Mode banner
   ([08 §8.3](08-security.md#83-workspace-trust-and-restricted-mode)).
-* **Export.** *File → Export as C++ project…* writes `src/`,
-  `CMakeLists.txt`, `Makefile` and `README.md` to a chosen folder
-  ([06 §6.11](06-compiler-pipeline.md#611-export)).
+* **Export.** *Export as C++ project…* (in the ≡ menu) writes `src/`,
+  `CMakeLists.txt`, `Makefile`, `README.md` and `.b2c-export.json` into a
+  folder named after the project in a folder chosen in a native dialog
+  ([06 §6.11](06-compiler-pipeline.md#611-export)). When that folder holds
+  an earlier export of this project, a native dialog asks whether to
+  replace it (*Cancel* by default); *Replace* rewrites or removes only the
+  files the earlier export wrote and that are unchanged since, and keeps
+  every other file. A folder that holds anything else, or another
+  project's export, is refused before any question, and so is a define
+  that CMake or make cannot pass. Export writes only code, as the code
+  panel shows it, so it is allowed in Restricted Mode.
 
 **In M2:**
 
@@ -565,7 +820,7 @@ console and selected text.
   Settings page, in a *This project* section that says why the open project
   is trusted (its own record, its folder, or created here); it is offered
   only for a project's own record.
-* *Export* comes in M3.
+* *Export* came in M3 (wave W3).
 
 ## 4.11 Debugger (later phase)
 
@@ -586,8 +841,20 @@ The Settings page edits the machine settings
 once and applies to every project on this computer; nothing on the page is
 stored in a project.
 
+* **Appearance:** the colours, *Follow the system* (light or dark as the
+  computer is set, and changing when it does), *Light* or *Dark* (§4.8).
+* **Blocks:** the *Expert mode* switch, *Block labels* (*Friendly* or *C++*,
+  [03 §3.5.2](03-block-language.md#352-friendly-and-c-display-modes)) and
+  *Show advanced blocks* (§4.2; a project can also ask for the advanced
+  blocks on its project settings page, §4.1). Blocks already in a project
+  stay as they are.
 * **Code style:** the indent width of the generated C++, 2 or 4 spaces (§4.3).
 * **Run on errors:** *Disable Run* or *Show problems* (§4.4).
+* **Where programs run** (M3): *In the console* or *In a separate terminal
+  window*, which opens a terminal window of its own for each run while the
+  Console tab says how it ended (§4.5,
+  [07 §7.6.2](07-toolchain-build-run.md#762-spawning)). A program that reads
+  its input from a file always runs in the console.
 * **Console:** the scrollback, 1,000 to 100,000 lines.
 * **Toolchain:** a link to the toolchain page (§4.6), where the default
   compiler is selected.
@@ -613,7 +880,7 @@ greyed-out menu items, buttons or shortcuts that lead nowhere.
 
 | Milestone | Not in M2 |
 | --- | --- |
-| M3 | Typing in expression slots, *Expand* / *Collapse* and Quick Insert (`Ctrl+Space`); the type picker popover; collection, string, struct, enum, file, error, random and time blocks; multi-module tabs and headers (adding, renaming and deleting modules); *Export* (`project_export_dialog`); the friendly g++ message catalog; globals, constants, math functions, conversions and organisation blocks; Textbook style; the Friendly / C++ label switch and *Show advanced blocks*; toolbox search; the project settings dialog (standard, options, configurations, defines); run options (arguments, working directory, stdin file, external terminal); quick fixes and *Copy bug report*; feature gating in the UI |
+| M3 | Typing in expression slots, *Expand* / *Collapse* and Quick Insert (`Ctrl+Space`); the type picker popover; collection, string, struct, enum, file, error, random and time blocks; multi-module projects and headers (the module strip with adding, renaming, deleting and moving modules, built in wave W3); *Export* (`project_export_dialog`); the friendly g++ message catalog; globals, constants, math functions, conversions and organisation blocks; Textbook style; the Friendly / C++ label switch and *Show advanced blocks*; toolbox search; the project settings dialog (standard, options, configurations, defines); run options (arguments, working directory, stdin file, external terminal); quick fixes and *Copy bug report*; feature gating in the UI |
 | M4 | Classes, lambdas, memory, templates and concurrency blocks; library packs and the *Libraries* category; Raw C++ blocks and the *Contains Raw C++ (n)* indicator; the extra-flags and environment pass-through settings |
 | M5 | Outline, frames, search, rename (`F2`), go to definition (`F12`), find references (`Shift+F12`), snippets, minimap, tidy-up beyond *Clean up blocks*, collapse to signatures, back/forward and bookmarks; the debugger, breakpoints, trace glow and runtime errors on blocks (§4.11); localisation; the command palette and remappable shortcuts; Focus and Presentation modes; swapping and splitting docks; High Contrast themes and the checked colour-blind-safe palette; lint levels (*Change level…*, lint lists); build and run settings (timeouts, cache size, link mode, caps); the example gallery and the full template set; *Export diagnostics bundle* |
 | M6 | The updater and the first-run update question, sandboxed runs, installers |

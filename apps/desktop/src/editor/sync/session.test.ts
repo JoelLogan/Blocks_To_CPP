@@ -9,6 +9,7 @@ import type {
   CoreWasm,
   UpdateResult,
 } from '@blocks2cpp/b2c-core-wasm';
+import { setBlockLabelMode } from '@blocks2cpp/blockly-ext';
 import * as Blockly from 'blockly/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -22,6 +23,8 @@ import {
 } from '../../app/testing/fixtures';
 import { attachHighlightTracking } from '../highlight/tracking';
 import { createCoreHost } from '../preview/coreHost';
+import type { PreviewService } from '../preview/service';
+import { listenToBlockDrags } from './drag';
 import { SyncError } from './errors';
 import { EditorSession, FIRST_VIEW_MARGIN, type SessionHooks } from './session';
 import {
@@ -32,6 +35,12 @@ import {
   setViewSize,
 } from './testing';
 import { viewStateOf } from './viewport';
+
+// The session's block drag listener, captured (the hold's test tells it a drag starts and ends).
+vi.mock('./drag', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./drag')>();
+  return { ...actual, listenToBlockDrags: vi.fn(actual.listenToBlockDrags) };
+});
 
 /** The block whose document the stand-in core's loader refuses, as one nested too deeply. */
 const TOO_DEEP = 'too_deep';
@@ -73,6 +82,8 @@ function stubCore(): CoreWasm {
         : { ...previewFixture(), textHash: json },
     symbolsInScope: () => [],
     conversionTable: unused,
+    slotParse: unused,
+    quickLine: unused,
     clipboardMake: unused,
     pastePrepare: unused,
   };
@@ -619,5 +630,158 @@ describe('the editing session', () => {
     dragging.mockReturnValue(false);
     await vi.advanceTimersByTimeAsync(60);
     expect(useAppStore.getState().project?.dirty).toBe(true);
+  });
+});
+
+describe('the hold (worker.md §6)', () => {
+  it('holds a preview that comes during a block drag until the drag’s end releases it', async () => {
+    const workspace = renderedWorkspace();
+    const core = stubCore();
+    setCore(core);
+    const doc = twoModules();
+    useAppStore
+      .getState()
+      .actions.setProject(projectFixture({ document: doc, activeModuleId: 'mod_main' }));
+    const host = createCoreHost({
+      initCore: () => Promise.resolve(core),
+      resetCore: () => undefined,
+      getCore,
+      setCore,
+    });
+    let answer: (() => void) | null = null;
+    const service: PreviewService = {
+      thread: () => 'worker',
+      update: (json, options) =>
+        new Promise((resolve) => {
+          answer = () => {
+            resolve({
+              result: core.update(json, options),
+              scope: null,
+              timing: { startedAt: 0, updateMs: 0, indexMs: 0 },
+            });
+          };
+        }),
+      recover: () => Promise.resolve(),
+    };
+    const session = new EditorSession({ workspace, store: useAppStore, host, service });
+    sessions.push(session);
+    const drags = vi.mocked(listenToBlockDrags).mock.calls.at(-1)?.[1];
+    expect(drags).toBeDefined();
+    await vi.advanceTimersByTimeAsync(0);
+    const block = workspace.newBlock('control.forever');
+    drags?.onDragStart(block);
+    expect(answer).not.toBeNull();
+    (answer as unknown as () => void)();
+    // Frames pass while the block is dragged: the answer is held, and the pipeline is not idle.
+    await vi.advanceTimersByTimeAsync(100);
+    expect(useAppStore.getState().analysis.preview).toBeNull();
+    drags?.onDragEnd();
+    // The session releases it once Blockly's gesture has finished the drop.
+    expect(useAppStore.getState().analysis.preview).toBeNull();
+    await Promise.resolve();
+    expect(useAppStore.getState().analysis.preview).not.toBeNull();
+  });
+
+  it('applies an answer that comes outside a block drag at once', async () => {
+    const workspace = renderedWorkspace();
+    const core = stubCore();
+    setCore(core);
+    useAppStore
+      .getState()
+      .actions.setProject(projectFixture({ document: twoModules(), activeModuleId: 'mod_main' }));
+    const host = createCoreHost({
+      initCore: () => Promise.resolve(core),
+      resetCore: () => undefined,
+      getCore,
+      setCore,
+    });
+    const session = new EditorSession({ workspace, store: useAppStore, host });
+    sessions.push(session);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useAppStore.getState().analysis.preview).not.toBeNull();
+  });
+});
+
+describe('relabel (w4-editor-tools.md §2.1)', () => {
+  afterEach(() => {
+    setBlockLabelMode('friendly');
+  });
+
+  /** One module with a loose `forever` and a loose `leave loop`. */
+  function listDocument(): BdmDocument {
+    const doc = twoModules();
+    const main = doc.modules[0];
+    if (main === undefined) {
+      throw new Error('no main module');
+    }
+    main.workspace.blocks = [
+      { ...forever('a'), x: 10, y: 10 },
+      { id: 'stop', type: 'control.break', v: 1, x: 10, y: 120 },
+    ];
+    return doc;
+  }
+
+  it('builds the blocks again in the new labels without an edit, keeping undo and selection', async () => {
+    const workspace = renderedWorkspace();
+    const session = start(listDocument(), workspace);
+    await vi.advanceTimersByTimeAsync(0);
+    session.workspace.getBlockById('a')?.setCommentText('kept');
+    await vi.advanceTimersByTimeAsync(200);
+    const undo = workspace.getUndoStack().length;
+    expect(undo).toBeGreaterThan(0);
+    const document = structuredClone(useAppStore.getState().project?.document);
+    const textHash = useAppStore.getState().project?.textHash;
+    const dirty = useAppStore.getState().project?.dirty;
+    const a = workspace.getBlockById('a');
+    if (!(a instanceof Blockly.BlockSvg)) {
+      throw new Error('no block a');
+    }
+    Blockly.common.setSelected(a);
+    const view = viewStateOf(workspace);
+    const first = () => workspace.getBlockById('stop')?.inputList[0]?.fieldRow[0]?.getText();
+    expect(first()).toBe('leave loop');
+
+    setBlockLabelMode('cpp');
+    session.relabel();
+    expect(first()).toBe('break;');
+    expect(workspace.getBlockById('a')?.getCommentText()).toBe('kept');
+    expect(workspace.getUndoStack()).toHaveLength(undo);
+    expect((Blockly.common.getSelected() as Blockly.Block | null)?.id).toBe('a');
+    expect(viewStateOf(workspace)).toEqual(view);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(session.syncPending).toBe(false);
+    expect(useAppStore.getState().project?.document).toEqual(document);
+    expect(useAppStore.getState().project?.textHash).toBe(textHash);
+    expect(useAppStore.getState().project?.dirty).toBe(dirty);
+
+    // Undo still takes the comment back (after Blockly's own moves of the loose blocks).
+    for (let step = 0; step < undo; step += 1) {
+      workspace.undo(false);
+    }
+    expect(workspace.getBlockById('a')?.getCommentText()).toBeNull();
+  });
+
+  it('leaves a clean project clean: a label change has nothing to save', async () => {
+    const workspace = renderedWorkspace();
+    const session = start(listDocument(), workspace);
+    // A rendered canvas settles its loose blocks first; then the project is saved as it is.
+    await vi.advanceTimersByTimeAsync(300);
+    const { actions, project } = useAppStore.getState();
+    actions.updateProject({ savedTextHash: project?.textHash ?? null, dirty: false });
+    for (const mode of ['cpp', 'friendly'] as const) {
+      setBlockLabelMode(mode);
+      session.relabel();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(session.syncPending).toBe(false);
+      expect(useAppStore.getState().project?.dirty, mode).toBe(false);
+    }
+  });
+
+  it('does nothing without a project', () => {
+    const session = start(twoModules());
+    useAppStore.getState().actions.setProject(null);
+    expect(() => {
+      session.relabel();
+    }).not.toThrow();
   });
 });

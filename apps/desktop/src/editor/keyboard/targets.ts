@@ -17,7 +17,10 @@
  * the block is left out, so a move never knocks other blocks loose. The canvas is walked iteratively with a
  * bound, never recursively.
  */
+import { beginSlotGesture, currentSlotCache, setCurrentSlotCache } from '@blocks2cpp/blockly-ext';
 import * as Blockly from 'blockly/core';
+
+import { timed } from '../../lib/timing';
 
 /** The most places offered; a larger canvas offers the first ones in reading order. */
 export const MAX_DROP_TARGETS = 5000;
@@ -177,11 +180,26 @@ type Step =
  * before what is inside it, a statement list's top before its statements, and "after" a block
  * after what is inside it), ending with the canvas. The block's current place is included, so the
  * keyboard can start there.
+ *
+ * The listing is one gesture of typed slots (docs/plans/m3-contracts/slots.md §4.3): it types each
+ * parent once, in a cache that counts the moved block, still connected while the places are
+ * listed, as missing from its current input. The listing is the User Timing span
+ * `b2c:keyboard-targets` (src/lib/timing.ts), which a benchmark reads.
  */
 export function dropTargets(
   block: Blockly.BlockSvg,
   limit: number = MAX_DROP_TARGETS,
 ): DropTarget[] {
+  const outer = currentSlotCache();
+  beginSlotGesture({ absent: block });
+  try {
+    return timed('b2c:keyboard-targets', () => listTargets(block, limit));
+  } finally {
+    setCurrentSlotCache(outer);
+  }
+}
+
+function listTargets(block: Blockly.BlockSvg, limit: number): DropTarget[] {
   const workspace = block.workspace;
   const from = movingConnection(block);
   const targets: DropTarget[] = [];

@@ -200,7 +200,11 @@ describe('M2 exit criterion: the guessing game', () => {
     );
     const intro = required((await mainBody(app))[2], 'the dropped print');
     expect(intro.type).toBe('io.print');
-    await typeIntoField(driver, await fieldOf(app, intro.id, 'VALUE', 'ITEM0'), INTRO);
+    // Clicked and typed as getting-started.md says: the text slot's editor opens with the words
+    // inside the quotes selected, so the typed words stay text (expr-slots §12, R13b).
+    await typeIntoField(driver, await fieldOf(app, intro.id, 'VALUE', 'ITEM0'), INTRO, {
+      asOpened: true,
+    });
 
     // The `repeat while` loop from the toolbox below the print, made `repeat until` in its menu
     // (the toolbox has one loop block, 03 §3.1).

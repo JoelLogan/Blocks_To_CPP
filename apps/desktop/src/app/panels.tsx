@@ -33,9 +33,12 @@ import {
 } from '../editor/diagnostics/inputs';
 import { buildProblemItems } from '../editor/diagnostics/problemItems';
 import { selectBlockFromCode, selectBlockFromProblem } from '../editor/highlight/reveal';
+import { BugReportDialog, type BugReportInput } from '../features/bug-report';
+import { GENERATOR_BUG_LABEL } from '../features/build-run/buildOutput';
 import { consoleBridge } from '../features/build-run/consoleBridge';
 import { consoleHeaderFrom } from '../features/build-run/consoleHeader';
 import { ipc } from '../lib/ipc';
+import { visibleInvisibles } from '../panels/shared/invisibles';
 import {
   BuildOutputPanel,
   CodePanel,
@@ -43,13 +46,18 @@ import {
   ConsolePanel,
   DEFAULT_SCROLLBACK_LINES,
   isHiddenFile,
+  type ProblemFix,
+  type CodeFileGroup,
   type ProblemItem,
   ProblemsPanel,
 } from '../panels';
+import { useResolvedTheme } from './appearance';
 import { triggerCommand } from './commands';
 import { dialogs } from './dialogs/instance';
 import { getEditorHandle } from './editor-types';
+import { quickFixesOf } from './quickFixes';
 import { type AppState, useAppStore } from './store';
+import { selectedToolchain } from './store/selectors';
 import { useAppStoreWhileShown } from './store/whileShown';
 
 /** The content of each dock slot. */
@@ -96,50 +104,101 @@ function useDiagnosticInputs(shown: boolean): DiagnosticInputs {
   );
 }
 
-/** Selects the block that produced the clicked code (or the collapsed block around it). */
+/**
+ * Selects the block that produced the clicked code (or the collapsed block around it), switching
+ * to its module when it is another's: a header's declaration selects its *define* (w3-modules.md
+ * §2.5).
+ */
 function selectFromCode(blockId: string): void {
   selectBlockFromCode(getEditorHandle(), blockId);
 }
 
-/** The position of the shown module in the project's module order, or -1 without a project. */
-function activeModuleIndex(state: AppState): number {
-  const project = state.project;
-  return project === null
-    ? -1
-    : project.document.modules.findIndex((module) => module.id === project.activeModuleId);
+/** A module of the open project, as the C++ tab groups its files. */
+interface ModuleOfFiles {
+  readonly id: string;
+  readonly name: string;
+}
+
+/** The modules of the open project in module order (their IDs and names, as one string). */
+function modulesKey(state: AppState): string {
+  return JSON.stringify(
+    (state.project?.document.modules ?? []).map((module) => [module.id, module.name]),
+  );
 }
 
 /**
- * The path of the generated `.cpp` of the module at `index` in the project's module order, or
- * `null` when there is none: the generator writes one source file per module, in module order,
- * before any header (`b2c_codegen::generate`). The IDE's own units are not counted.
+ * The `.cpp` of module `moduleId` among the generated files: the source whose `module` key is the
+ * module (06 §6.8, w3-modules.md §2.5), or `null` when there is none. The IDE's own units are not
+ * counted.
  */
-export function moduleSourcePath(files: readonly GeneratedFile[], index: number): string | null {
-  if (index < 0) {
+export function moduleSourcePath(
+  files: readonly GeneratedFile[],
+  moduleId: string | null,
+): string | null {
+  if (moduleId === null) {
     return null;
   }
-  const sources = files.filter((file) => file.kind === 'source' && !isHiddenFile(file.path));
-  return sources[index]?.path ?? null;
+  return (
+    files.find(
+      (file) => file.kind === 'source' && file.module === moduleId && !isHiddenFile(file.path),
+    )?.path ?? null
+  );
 }
 
-/** The file picked in the C++ tab's file switcher, and the module shown when it was picked. */
-interface PickedFile {
+/**
+ * The C++ tab's file list (w3-modules.md §1.2, §2.5): the shown module's files first, then each
+ * other module's under its name in module order, then the files of no module
+ * (`b2c_support.hpp`). A file whose module the project does not have goes with those.
+ */
+export function codeFileGroups(
+  files: readonly GeneratedFile[],
+  modules: readonly ModuleOfFiles[],
+  shown: string | null,
+): CodeFileGroup[] {
+  const visible = files.filter((file) => !isHiddenFile(file.path));
+  const known = new Set(modules.map((module) => module.id));
+  const ofModule = (id: string) => visible.filter((file) => file.module === id).map((f) => f.path);
+  const groups: CodeFileGroup[] = [];
+  if (shown !== null && known.has(shown)) {
+    groups.push({ label: null, paths: ofModule(shown) });
+  }
+  for (const module of modules) {
+    if (module.id !== shown) {
+      const paths = ofModule(module.id);
+      if (paths.length > 0) {
+        groups.push({ label: `Module ${visibleInvisibles(module.name)}`, paths });
+      }
+    }
+  }
+  groups.push({
+    label: null,
+    paths: visible
+      .filter((file) => file.module === undefined || !known.has(file.module))
+      .map((file) => file.path),
+  });
+  return groups.filter((group) => group.paths.length > 0);
+}
+
+/** The file picked in the C++ tab's file switcher for each module of the project shown. */
+interface PickedFiles {
   readonly project: string | null;
-  readonly module: string | null;
-  readonly path: string | null;
+  /** The path picked while each module was shown, by module ID. */
+  readonly byModule: Readonly<Record<string, string>>;
 }
 
 /**
  * The C++ tab: the live preview's files and source map, the diagnostics in the gutter, the hovered
  * (or else the selected) block's code highlighted, and a click selecting the block that produced
- * the code. It shows the `.cpp` of the module on the canvas, and follows the module switcher: a
- * file picked in the panel's own switcher stays shown until another module is. Before there is
- * any code it shows a note. While its dock is collapsed it keeps what it showed, and takes the
- * latest once when the dock opens.
+ * the code. It shows the `.cpp` of the module on the canvas (the file whose `module` key is it),
+ * and follows the module strip; a file picked in the panel's own switcher is kept for the module
+ * it was picked in, and a picked file the module no longer has (a header that went) falls back to
+ * the module's `.cpp`. Its file list has the shown module's files first, then the other modules'
+ * under their names, then `b2c_support.hpp`. Before there is any code it shows a note. While its
+ * dock is collapsed it keeps what it showed, and takes the latest once when the dock opens.
  */
 export function ConnectedCodePanel() {
   const shown = useAppStore(codeShown);
-  const { preview, hover, selection, project, module, moduleIndex } = useAppStoreWhileShown(
+  const { preview, hover, selection, project, module, modules } = useAppStoreWhileShown(
     shown,
     (state) => ({
       preview: state.analysis.preview,
@@ -147,26 +206,55 @@ export function ConnectedCodePanel() {
       selection: state.ui.selection,
       project: state.project?.handle ?? null,
       module: state.project?.activeModuleId ?? null,
-      moduleIndex: activeModuleIndex(state),
+      modules: modulesKey(state),
     }),
   );
   const inputs = useDiagnosticInputs(shown);
   const diagnostics = useMemo(() => codePanelDiagnostics(inputs), [inputs]);
-  const [picked, setPicked] = useState<PickedFile>({ project, module, path: null });
-  // Another module (or project) shown: its own `.cpp` again, whatever was picked before. React
-  // renders again at once with the new state, before anything is shown.
-  if (picked.project !== project || picked.module !== module) {
-    setPicked({ project, module, path: null });
+  const [picked, setPicked] = useState<PickedFiles>({ project, byModule: {} });
+  // Another project: nothing picked. React renders again at once with the new state.
+  if (picked.project !== project) {
+    setPicked({ project, byModule: {} });
   }
   const pickFile = useCallback(
     (path: string) => {
-      setPicked({ project, module, path });
+      if (module !== null) {
+        setPicked((before) => ({ project, byModule: { ...before.byModule, [module]: path } }));
+      }
     },
     [project, module],
   );
   const files = preview?.files ?? NO_FILES;
-  const moduleFile = useMemo(() => moduleSourcePath(files, moduleIndex), [files, moduleIndex]);
-  const activePath = picked.path ?? moduleFile;
+  // Code clicked in another module's file selects a block of that module, which shows it: the
+  // file stays shown, as that module's pick.
+  const selectCode = useCallback(
+    (blockId: string, path: string | null) => {
+      const owner = files.find((file) => file.path === path)?.module;
+      if (path !== null && owner !== undefined && owner !== module) {
+        setPicked((before) => ({ project, byModule: { ...before.byModule, [owner]: path } }));
+      }
+      selectFromCode(blockId);
+    },
+    [files, module, project],
+  );
+  const moduleList = useMemo(
+    () =>
+      (JSON.parse(modules) as [string, string][]).map(([id, name]): ModuleOfFiles => ({
+        id,
+        name,
+      })),
+    [modules],
+  );
+  const fileGroups = useMemo(
+    () => codeFileGroups(files, moduleList, module),
+    [files, moduleList, module],
+  );
+  const moduleFile = useMemo(() => moduleSourcePath(files, module), [files, module]);
+  const pickedPath = module === null ? undefined : picked.byModule[module];
+  const activePath =
+    pickedPath !== undefined && files.some((file) => file.path === pickedPath)
+      ? pickedPath
+      : moduleFile;
   const hasCode = useMemo(() => files.some((file) => !isHiddenFile(file.path)), [files]);
 
   if (preview === null || !hasCode) {
@@ -175,13 +263,14 @@ export function ConnectedCodePanel() {
   return (
     <CodePanel
       files={files}
+      fileGroups={fileGroups}
       activePath={activePath}
       onActivePathChange={pickFile}
       sourceMap={preview.sourceMap}
       buildable={preview.buildable}
       diagnostics={diagnostics}
       highlightBlockId={hover ?? selection}
-      onSelectBlock={selectFromCode}
+      onSelectBlock={selectCode}
     />
   );
 }
@@ -193,9 +282,22 @@ function openDiagnosticsReference(): void {
   });
 }
 
-/** Activating a problem selects and centres its block (or the collapsed block around it). */
+/**
+ * Activating a problem shows its module when it is another (w3-modules.md §2.6), then selects and
+ * centres its block (or the collapsed block around it).
+ */
 function activateProblem(item: ProblemItem): void {
-  const block = item.diagnostic.primary.block;
+  const { module, block } = item.diagnostic.primary;
+  const project = useAppStore.getState().project;
+  if (
+    module !== undefined &&
+    project !== null &&
+    project.activeModuleId !== module &&
+    project.document.modules.some((candidate) => candidate.id === module)
+  ) {
+    // The editing session follows `activeModuleId` and shows that module's canvas.
+    useAppStore.getState().actions.updateProject({ activeModuleId: module });
+  }
   if (block !== undefined) {
     selectBlockFromProblem(getEditorHandle(), block);
   }
@@ -203,7 +305,50 @@ function activateProblem(item: ProblemItem): void {
 
 /** Revealing a compiler message changes nothing else: the panel shows the text itself. */
 function showRawMessage(): void {
-  // Nothing to do in M2; quick fixes (M3) may react here.
+  // Nothing to do: the panel shows the text, and a generator bug's row offers its report.
+}
+
+/**
+ * A live row's quick fixes on the canvas shown (w4-editor-tools.md §2.5): one, or one per
+ * candidate of a name that several entities share (`B2C-E0216`), or `null`.
+ */
+function fixOfProblem(item: ProblemItem): readonly ProblemFix[] | null {
+  if (item.origin !== 'live') {
+    return null;
+  }
+  const fixes = quickFixesOf(item.diagnostic);
+  return fixes.length === 0 ? null : fixes;
+}
+
+/**
+ * Whether a row is a generator bug, which offers *Copy bug report…* (07 §7.5.3): not once the
+ * project has changed since its build (a stale row), when the C++ the report would hold is no
+ * longer the C++ g++ compiled.
+ */
+function reportsBug(item: ProblemItem): boolean {
+  return !item.stale && item.diagnostic.message.includes(GENERATOR_BUG_LABEL);
+}
+
+/**
+ * What the bug report of a row is made from: the project now (a row that reports a bug is not
+ * stale, so its generated C++ is the C++ that was built) and, for a build's row, the configuration
+ * it was built in.
+ */
+function bugReportInput(item: ProblemItem): BugReportInput {
+  const state = useAppStore.getState();
+  const project = state.project?.document ?? null;
+  return {
+    appInfo: state.appInfo,
+    toolchain: selectedToolchain(state),
+    standard: project?.project.language.standard ?? null,
+    configuration:
+      item.origin === 'build'
+        ? (state.build.diagnosticsConfig ?? state.build.config)
+        : state.build.config,
+    diagnostic: item.diagnostic,
+    document: project,
+    files: state.analysis.preview?.files ?? [],
+  };
 }
 
 /**
@@ -227,16 +372,33 @@ export function ConnectedProblemsPanel() {
     [document, inputs, catalog],
   );
 
+  const [report, setReport] = useState<BugReportInput | null>(null);
+
   if (document === null) {
     return <EmptyPanel>Problems in your blocks will be listed here.</EmptyPanel>;
   }
   return (
-    <ProblemsPanel
-      items={items}
-      onActivate={activateProblem}
-      onShowRaw={showRawMessage}
-      onLearnMore={openDiagnosticsReference}
-    />
+    <>
+      <ProblemsPanel
+        items={items}
+        onActivate={activateProblem}
+        onShowRaw={showRawMessage}
+        onLearnMore={openDiagnosticsReference}
+        fixOf={fixOfProblem}
+        reportsBug={reportsBug}
+        onCopyBugReport={(item) => {
+          setReport(bugReportInput(item));
+        }}
+      />
+      {report !== null && (
+        <BugReportDialog
+          input={report}
+          onClose={() => {
+            setReport(null);
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -269,6 +431,14 @@ function runAgain(): void {
   triggerCommand('run.again');
 }
 
+function endInput(): void {
+  triggerCommand('run.endInput');
+}
+
+function runInConsole(): void {
+  triggerCommand('run.inConsole');
+}
+
 function consoleCleared(): void {
   consoleBridge.cleared();
 }
@@ -281,7 +451,8 @@ function closeEditorPopups(): void {
 /**
  * The Console tab: the running (or last) program's terminal. The header follows the run slice
  * (state, exit text, elapsed time, the *Running with IDE helpers* and *Process group only*
- * notices); ■ Stop and ⟲ Run again run their commands; the terminal's handle is attached to the
+ * notices, the offer to run in the console); ■ Stop, ⟲ Run again, *End input* and *Run in the
+ * console* run their commands; the terminal's handle is attached to the
  * console bridge, through which the build and run feature writes the output and hears the
  * keystrokes and size changes.
  */
@@ -291,6 +462,7 @@ export function ConnectedConsolePanel() {
     (state) => state.settings.value?.console.scrollbackLines ?? DEFAULT_SCROLLBACK_LINES,
   );
   const mode = useSyncExternalStore(consoleBridge.subscribe, consoleBridge.mode);
+  const theme = useResolvedTheme();
   const now = useNow(run.status === 'running');
   const header = useMemo(() => consoleHeaderFrom(run, now), [run, now]);
   const detach = useRef<(() => void) | null>(null);
@@ -312,8 +484,11 @@ export function ConnectedConsolePanel() {
       scrollbackLines={scrollbackLines}
       onStop={stopRun}
       onRunAgain={runAgain}
+      onEndInput={endInput}
+      onRunInConsole={runInConsole}
       onClear={consoleCleared}
       mode={mode}
+      theme={theme}
       onBeforeLinkDialog={closeEditorPopups}
       ref={attach}
     />

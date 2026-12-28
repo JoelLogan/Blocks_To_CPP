@@ -2,8 +2,17 @@
  * Field value shapes as a project file stores them (docs/spec/05-project-format.md §5.4–5.5), and
  * the rules a field applies to them.
  */
+import { blockLabelMode } from '../blocks/labelMode';
+import type { LabelMode } from '../blocks/labels';
 import { isProjectId } from '../ids';
 import { codePointCount, isCleanFieldText } from '../text';
+import {
+  NO_FACTS,
+  termFromKey,
+  typeFromTerm,
+  typeLabel,
+  type TypeFactsTs,
+} from '../types/static-type';
 
 /** The registry names of the Blocks2Cpp fields, one per catalog field kind. */
 export const FIELD_TYPE = Object.freeze({
@@ -14,6 +23,8 @@ export const FIELD_TYPE = Object.freeze({
   text: 'b2c_text',
   dropdown: 'b2c_dropdown',
   checkbox: 'b2c_checkbox',
+  namespace: 'b2c_namespace',
+  module: 'b2c_module',
 } as const);
 
 /** A Blocks2Cpp field registry name. */
@@ -30,8 +41,15 @@ export interface SymbolRefValue {
   readonly ref: string;
 }
 
+/**
+ * A type as a type field stores it in a project file (docs/plans/m3-contracts/types.md §2.1): a
+ * name, a user type `{"ref": id}`, or a template `{"std::vector": "int"}`.
+ */
+export type TypeTermValue =
+  string | { readonly [name: string]: TypeTermValue | readonly TypeTermValue[] };
+
 /** Any field value of a project file. */
-export type B2cFieldValue = boolean | string | SymbolDeclValue | SymbolRefValue;
+export type B2cFieldValue = boolean | string | SymbolDeclValue | SymbolRefValue | TypeTermValue;
 
 /** The longest name a declaration may have, in code points (05 §5.6, `MAX_IDENT_LEN`). */
 export const MAX_NAME_CHARS = 64;
@@ -78,7 +96,23 @@ export function isSymbolRefValue(value: unknown): value is SymbolRefValue {
   );
 }
 
-/** The labels type dropdowns show (docs/spec/03-block-language.md §3.5.2): `std::string` reads `string`. */
-export function displayTypeName(type: string): string {
-  return type === 'std::string' ? 'string' : type;
+/**
+ * The labels type dropdowns show (docs/spec/03-block-language.md §3.5.2): `std::string` reads
+ * `string`, and a template, stored by its term's key (`{"std::vector":"int"}`), reads as its
+ * friendly label (`list of int`, docs/plans/m3-contracts/types.md §1.1); a user type reads as its
+ * name from `facts` (`list of Student`), or `unknown type` when they do not know it. In the C++
+ * label mode (the blocks' mode by default, ../blocks/labelMode.ts) a type reads as C++ instead:
+ * `std::string`, `std::vector<int>`, `std::vector<Student>`.
+ */
+export function displayTypeName(
+  type: string,
+  facts: TypeFactsTs = NO_FACTS,
+  mode: LabelMode = blockLabelMode(),
+): string {
+  if (type.startsWith('{')) {
+    const term = termFromKey(type);
+    const parsed = term === null ? null : typeFromTerm(term);
+    return parsed === null ? type : typeLabel(parsed, facts, mode);
+  }
+  return type === 'std::string' && mode === 'friendly' ? 'string' : type;
 }

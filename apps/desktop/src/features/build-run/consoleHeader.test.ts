@@ -36,6 +36,7 @@ describe('consoleHeaderFrom', () => {
           startedAt: 1000,
           containment: 'processGroupOnly',
           ideHelpers: true,
+          inputOpen: true,
         }),
         5200,
       ),
@@ -44,9 +45,45 @@ describe('consoleHeaderFrom', () => {
       exit: null,
       elapsedMs: 4200,
       notices: ['ideHelpers', 'processGroupOnly'],
+      inputOpen: true,
     });
     expect(consoleHeaderFrom(run({ status: 'running', startedAt: 9000 }), 5000).elapsedMs).toBe(0);
     expect(consoleHeaderFrom(run({ status: 'running' }), 5000).elapsedMs).toBe(0);
+  });
+
+  it('names the input file of a program that reads one', () => {
+    const reading = run({
+      status: 'running',
+      startedAt: 0,
+      inputFile: true,
+      inputFileName: 'answers.txt',
+    });
+    expect(consoleHeaderFrom(reading, 0)).toMatchObject({
+      notices: ['inputFile'],
+      inputFileName: 'answers.txt',
+    });
+    expect(consoleHeaderFrom({ ...reading, status: 'exited', exit: EXIT }, 0).inputFileName).toBe(
+      'answers.txt',
+    );
+    expect(consoleHeaderFrom(run({ status: 'running', startedAt: 0 }), 0)).not.toHaveProperty(
+      'inputFileName',
+    );
+  });
+
+  it('carries the offer to run in the console, whatever the state', () => {
+    expect(consoleHeaderFrom(run({ consoleOffer: true }), 0)).toEqual({
+      state: 'idle',
+      exit: null,
+      elapsedMs: 0,
+      notices: [],
+      consoleOffer: true,
+    });
+    expect(
+      consoleHeaderFrom(run({ status: 'exited', exit: EXIT, consoleOffer: true }), 0),
+    ).toMatchObject({ state: 'exited', consoleOffer: true });
+    expect(consoleHeaderFrom(run({ status: 'exited', exit: EXIT }), 0)).not.toHaveProperty(
+      'consoleOffer',
+    );
   });
 
   it('shows no containment notice for a cgroup or a Job Object', () => {

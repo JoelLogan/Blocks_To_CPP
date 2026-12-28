@@ -31,7 +31,7 @@ use crate::error::{InvalidReason, IoKind, IpcError};
 use crate::ids::{BuildId, Handle, RecentId, RunId, SnapshotId, ToolchainId};
 use crate::links::LinkId;
 use crate::pipeline::{
-    FileKind, FileMap, MappedRange, PassMode, Position, SourceMap, StaticType, SymbolInfo, SymbolInfoKind,
+    FileKind, FileMap, MappedRange, PassMode, Position, SourceMap, SymbolInfo, SymbolInfoKind, TypeJson,
 };
 use crate::schema::{FieldSchema, ObjectSchema};
 
@@ -158,14 +158,15 @@ pub fn type_decls() -> Vec<TypeDecl> {
         Handle, BuildId, RunId, RecentId, SnapshotId, ToolchainId, LinkId,
         // The pipeline's shared shapes (not carried by any command yet).
         crate::pipeline::GeneratedFile, FileKind, SourceMap, FileMap, MappedRange, Position,
-        StaticType, SymbolInfo, SymbolInfoKind, PassMode,
+        TypeJson, SymbolInfo, SymbolInfoKind, PassMode,
         // App.
         AppEvent, AppInfo, Empty, Platform,
         // Projects.
         Template, ProjectNewRequest, ProjectNewResponse, ProjectOpened, ProjectOpenDialogResponse,
         ProjectOpenRecentRequest, ProjectReloadRequest, ProjectReloadResponse, ProjectSaveRequest,
         ProjectSaveResponse, ProjectSaveAsDialogRequest, ProjectSavedAs, ProjectSaveAsDialogResponse,
-        ProjectCloseRequest, ProjectSetDirtyRequest,
+        ProjectCloseRequest, ProjectSetDirtyRequest, ProjectExportDialogRequest,
+        ProjectExportDialogResponse,
         // Recent projects and recovery.
         RecentEntry, RecentListResponse, RecentRemoveRequest,
         RecoverySaveRequest, SnapshotInfo, RecoveryListResponse, RecoveryRestoreRequest,
@@ -181,14 +182,15 @@ pub fn type_decls() -> Vec<TypeDecl> {
         BuildConfig, BuildStartRequest, BuildStartResponse, BuildCancelRequest,
         BuildCacheClearResponse, BuildStage, BuildOutcome, BuildEvent,
         // Runs.
-        RunOptions, RunStartRequest, RunStartResponse, RunInputRequest, RunResizeRequest,
-        RunStopRequest, RunAckRequest, Containment, RunMode, ExitStatus, Crash, SanitizerTool,
+        RunOptions, RunStartRequest, RunStartResponse, RunInputRequest, RunCloseInputRequest, RunResizeRequest,
+        RunStopRequest, RunAckRequest, RunInputFileAction, RunInputFileRequest, RunInputFileResponse, Containment, RunMode, ExitStatus, Crash, SanitizerTool,
         SanitizerKind, SanitizerReport, RunEvent,
         // Settings and help.
         Settings, CodeStyle, IndentWidth, RunSettings, OnErrors, ConsoleSettings, ToolchainSettings,
         NewProjectSettings, BuildCacheSettings, SettingsNotice, NoticeReason, SettingsGetResponse,
         SettingsUpdateResponse, SettingsPatch, CodeStylePatch, RunSettingsPatch, ConsolePatch,
-        UiSettings, LayoutSettings, UiPatch, LayoutPatch,
+        UiSettings, LayoutSettings, UiPatch, LayoutPatch, AppearanceSettings, Theme, EditorSettings,
+        BlockLabels, AppearancePatch, EditorPatch,
         OpenHelpLinkRequest,
     ];
     decls.sort_by(|a, b| a.name.cmp(&b.name));
@@ -210,6 +212,7 @@ pub fn request_types() -> Vec<(&'static str, String)> {
         entry::<ProjectSaveAsDialogRequest>(&cfg),
         entry::<ProjectCloseRequest>(&cfg),
         entry::<ProjectSetDirtyRequest>(&cfg),
+        entry::<ProjectExportDialogRequest>(&cfg),
         entry::<RecentRemoveRequest>(&cfg),
         entry::<RecoverySaveRequest>(&cfg),
         entry::<RecoveryRestoreRequest>(&cfg),
@@ -222,9 +225,11 @@ pub fn request_types() -> Vec<(&'static str, String)> {
         entry::<BuildCancelRequest>(&cfg),
         entry::<RunStartRequest>(&cfg),
         entry::<RunInputRequest>(&cfg),
+        entry::<RunCloseInputRequest>(&cfg),
         entry::<RunResizeRequest>(&cfg),
         entry::<RunStopRequest>(&cfg),
         entry::<RunAckRequest>(&cfg),
+        entry::<RunInputFileRequest>(&cfg),
         entry::<SettingsPatch>(&cfg),
         entry::<OpenHelpLinkRequest>(&cfg),
     ]

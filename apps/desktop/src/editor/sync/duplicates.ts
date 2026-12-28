@@ -17,6 +17,7 @@ import type { BdmBlock } from '@blocks2cpp/b2c-core-wasm';
 import {
   B2cSymbolDeclField,
   B2cSymbolRefField,
+  B2cTypeField,
   copyTokens,
   type ExprShadowExtra,
   hasB2cMutator,
@@ -24,49 +25,62 @@ import {
   isExprShadowType,
   isProjectId,
   newId,
+  renameTermRefs,
+  termFromKey,
+  termKey,
 } from '@blocks2cpp/blockly-ext';
 import type * as Blockly from 'blockly/core';
 
 import { withoutEvents } from './bdmToWorkspace';
-import { renameInTrees, treeBlockIds, treeDecls } from './bdmTree';
-import { blockDefOf } from './catalog';
+import { ROW_EXTRA_KEYS, renamedTypeJson, renameInTrees, treeBlockIds, treeDecls } from './bdmTree';
+import { blockDefOf, catalogFieldsOf } from './catalog';
 import { MAX_REMAP_MEMO } from './limits';
 import { placeholderNode, replacePlaceholderNode } from './placeholders';
 import { allBlocks, descendantsOf } from './traverse';
 
-/** The `params` rows of a block's `extra`, or `null`. */
-function paramRows(block: Blockly.Block): Record<string, unknown>[] | null {
+/**
+ * The rows of a block's row extras (`params`, `fields`, `values`, docs/plans/m3-contracts/w2.md
+ * §2.1), by key, for the keys the block has.
+ */
+function extraRows(block: Blockly.Block): Map<string, Record<string, unknown>[]> {
+  const found = new Map<string, Record<string, unknown>[]>();
   if (!hasB2cMutator(block)) {
-    return null;
+    return found;
   }
-  const rows: unknown = block.b2cGetExtra()['params'];
-  if (!Array.isArray(rows)) {
-    return null;
+  const extra = block.b2cGetExtra();
+  for (const key of ROW_EXTRA_KEYS) {
+    const rows: unknown = extra[key];
+    if (Array.isArray(rows)) {
+      found.set(
+        key,
+        rows.filter(
+          (row): row is Record<string, unknown> => typeof row === 'object' && row !== null,
+        ),
+      );
+    }
   }
-  return rows.filter(
-    (row): row is Record<string, unknown> => typeof row === 'object' && row !== null,
-  );
+  return found;
 }
 
-/** The catalog declaration fields of a block (not the parameter rows' name fields). */
+/**
+ * The catalog declaration fields of a block, the parts of a repeated one included (not the rows'
+ * name fields).
+ */
 function declFields(block: Blockly.Block): B2cSymbolDeclField[] {
   const def = blockDefOf(block.type);
   if (def === null) {
     return [];
   }
   const fields: B2cSymbolDeclField[] = [];
-  for (const definition of def.fields) {
-    if (definition.kind === 'symbol_decl') {
-      const field = block.getField(definition.name);
-      if (field instanceof B2cSymbolDeclField) {
-        fields.push(field);
-      }
+  for (const { def: definition, field } of catalogFieldsOf(block, def)) {
+    if (definition.kind === 'symbol_decl' && field instanceof B2cSymbolDeclField) {
+      fields.push(field);
     }
   }
   return fields;
 }
 
-/** The symbol IDs a block declares: its declaration fields, its parameters, or a placeholder's. */
+/** The symbol IDs a block declares: its declaration fields, its rows, or a placeholder's. */
 export function declaredSyms(block: Blockly.Block): string[] {
   const kept = placeholderNode(block);
   if (kept !== null) {
@@ -79,10 +93,12 @@ export function declaredSyms(block: Blockly.Block): string[] {
       syms.push(sym);
     }
   }
-  for (const row of paramRows(block) ?? []) {
-    const sym = row['sym'];
-    if (typeof sym === 'string') {
-      syms.push(sym);
+  for (const rows of extraRows(block).values()) {
+    for (const row of rows) {
+      const sym = row['sym'];
+      if (typeof sym === 'string') {
+        syms.push(sym);
+      }
     }
   }
   return syms;
@@ -152,8 +168,13 @@ export class DeclIndex {
   }
 }
 
-/** Renames what one created block declares or refers to. */
-function renameInBlock(
+/**
+ * Renames what one created block declares or refers to: declarations, references, the user types
+ * its type fields and parameter rows name, and the tokens of its expression shadows.
+ *
+ * @internal Exported for tests.
+ */
+export function renameInBlock(
   block: Blockly.Block,
   syms: ReadonlyMap<string, string>,
   nestedIds: (placeholder: Blockly.Block, node: BdmBlock) => ReadonlyMap<string, string>,
@@ -183,19 +204,35 @@ function renameInBlock(
         if (renamed !== undefined) {
           field.setRef({ ref: renamed });
         }
+      } else if (field instanceof B2cTypeField) {
+        // A type field holds a term by its key: the user types it names (types.md §2.4).
+        const key: unknown = field.getValue();
+        const term = typeof key === 'string' ? termFromKey(key) : null;
+        const renamed = term === null ? null : renameTermRefs(term, syms);
+        if (renamed !== null && renamed !== term) {
+          field.setValue(termKey(renamed));
+        }
       }
     }
   }
-  const rows = paramRows(block);
-  if (rows !== null && hasB2cMutator(block) && rows.some((row) => syms.has(String(row['sym'])))) {
-    const params = rows.map((row) => {
-      const renamed = syms.get(String(row['sym']));
-      return renamed === undefined ? row : { ...row, sym: renamed };
-    });
+  const renamedRow = (row: Record<string, unknown>): Record<string, unknown> => {
+    const sym = syms.get(String(row['sym']));
+    const type = renamedTypeJson(row['type'], syms);
+    return sym === undefined && type === null
+      ? row
+      : { ...row, ...(sym === undefined ? {} : { sym }), ...(type === null ? {} : { type }) };
+  };
+  const renamedRows: Record<string, Record<string, unknown>[]> = {};
+  for (const [key, rows] of extraRows(block)) {
+    if (rows.some((row) => renamedRow(row) !== row)) {
+      renamedRows[key] = rows.map(renamedRow);
+    }
+  }
+  if (Object.keys(renamedRows).length > 0 && hasB2cMutator(block)) {
     try {
-      block.b2cSetExtra({ ...block.b2cGetExtra(), params });
+      block.b2cSetExtra({ ...block.b2cGetExtra(), ...renamedRows });
     } catch (error: unknown) {
-      console.error('The parameters of a copied function could not be renamed', error);
+      console.error('The rows of a copied definition could not be renamed', error);
     }
   }
   if (block.isShadow() && isExprShadowType(block.type)) {

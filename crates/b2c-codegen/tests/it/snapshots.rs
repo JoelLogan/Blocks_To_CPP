@@ -3,7 +3,7 @@
 //! (`-Wall -Wextra -Wpedantic -Werror` and more), so a snapshot can never
 //! accept code that does not build.
 
-use b2c_codegen::{CodegenOptions, HelperPlacement};
+use b2c_codegen::CodegenOptions;
 use b2c_ir::ids::ModuleId;
 use b2c_ir::sast::{
     AskMode, BinaryOp, CompoundOp, Module, OutputStream, PassMode, PrintSeparator, Program, RangeDirection,
@@ -932,15 +932,6 @@ fn helpers_compile_under_every_supported_standard() {
 }
 
 #[test]
-fn header_placement() {
-    let options = CodegenOptions {
-        helper_placement: HelperPlacement::Header,
-        ..options("Guessing Game")
-    };
-    check_with("header_placement", &examples::guessing_game(), &options);
-}
-
-#[test]
 fn style_options() {
     let options = CodegenOptions {
         indent_width: 2,
@@ -950,6 +941,8 @@ fn style_options() {
     check_with("style_options", &examples::guessing_game(), &options);
 }
 
+/// From two modules on, the helpers are in `b2c_support.hpp`, and each module's code that is not shared is in
+/// its anonymous namespace (w3-modules.md §1.7).
 #[test]
 fn two_modules_share_the_support_header() {
     let b = Builder::new();
@@ -967,9 +960,5 @@ fn two_modules_share_the_support_header() {
         name: String::from("dice"),
         items: vec![roll_def],
     });
-    let options = CodegenOptions {
-        helper_placement: HelperPlacement::Header,
-        ..options("Dice")
-    };
-    check_with("two_modules_header", &program, &options);
+    check_with("two_modules_header", &program, &options("Dice"));
 }

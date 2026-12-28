@@ -9,6 +9,8 @@ import {
   projectBlock,
   resolveBlockScope,
   resolveConnectionScope,
+  seenShared,
+  sharedDefinitionsSeen,
   symbolsAtBlock,
   symbolsAtConnection,
   takenNamesAtDrop,
@@ -655,5 +657,54 @@ describe('containers', () => {
     expect(isContainer(get(workspace, 'main'))).toBe(true);
     expect(isContainer(get(workspace, 'fn'))).toBe(true);
     expect(isContainer(get(workspace, 'decl'))).toBe(false);
+  });
+});
+
+describe('the other modules’ shared definitions a module sees (06 §6.14.7)', () => {
+  const local = symbolFixture('a_x', 'x', { module: 'mod_a', declBlock: 'a_decl' });
+  const ownBox = symbolFixture('a_Box', 'Box', {
+    kind: 'struct',
+    module: 'mod_a',
+    declBlock: 'a_box',
+  });
+  const ownCount = symbolFixture('a_count', 'count', {
+    kind: 'function',
+    module: 'mod_a',
+    declBlock: 'a_count',
+  });
+  const sharedBox = symbolFixture('b_Box', 'Box', {
+    kind: 'struct',
+    module: 'mod_b',
+    declBlock: 'b_box',
+    shared: true,
+  });
+  const privateBox = symbolFixture('c_Box', 'Box', {
+    kind: 'struct',
+    module: 'mod_c',
+    declBlock: 'c_box',
+  });
+  const all = [local, ownBox, ownCount, sharedBox, privateBox];
+
+  it('are the shared ones the first answer at a definition of the module lists', () => {
+    // No answer at the struct (the analysis has not seen it): the function's answer counts.
+    const source = fakeSymbols({ a_count: [ownBox, ownCount, sharedBox, privateBox] }, all);
+    const seen = sharedDefinitionsSeen(source, 'mod_a');
+    expect(seen === null ? null : [...seen]).toEqual(['b_Box']);
+    expect(seenShared(sharedBox, seen)).toBe(true);
+    expect(seenShared(privateBox, seen)).toBe(false);
+    // An own definition with its name in its namespaces hides it: the answer leaves it out.
+    const hidden = sharedDefinitionsSeen(fakeSymbols({ a_box: [ownBox, ownCount] }, all), 'mod_a');
+    expect(hidden === null ? null : [...hidden]).toEqual([]);
+    expect(seenShared(sharedBox, hidden)).toBe(false);
+  });
+
+  it('are none while no definition has an answer, and every one in a module with none', () => {
+    // A variable of the module is not a definition: its block is not asked.
+    const none = sharedDefinitionsSeen(fakeSymbols({ a_decl: [sharedBox] }, all), 'mod_a');
+    expect(none === null ? null : [...none]).toEqual([]);
+    const any = sharedDefinitionsSeen(fakeSymbols({}, all), 'mod_d');
+    expect(any).toBeNull();
+    expect(seenShared(sharedBox, any)).toBe(true);
+    expect(seenShared(privateBox, any)).toBe(false);
   });
 });

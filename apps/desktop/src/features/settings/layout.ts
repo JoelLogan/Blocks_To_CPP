@@ -9,7 +9,10 @@
  *
  * Writing settled changes at once matters because nothing is written when the window closes: the
  * backend lets a window without unsaved changes close straight away, and a waiting write is lost
- * with the page.
+ * with the page. Settings writes keep their order (the controller's queue), so a settled change
+ * made while the write before it is still on its way waits for that write, one IPC round trip: a
+ * close within that moment loses it. Closing that gap would need the backend to hold every close
+ * until the page has written, which it does not.
  */
 import type { LayoutPatch } from '@blocks2cpp/ipc-types';
 

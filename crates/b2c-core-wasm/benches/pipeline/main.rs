@@ -7,17 +7,29 @@
 //!
 //! * `load`: [`b2c_model::load`] on the canonical file bytes;
 //! * `resolve`: [`b2c_catalog::resolve`] against the core catalog;
-//! * `analyze`: [`b2c_lang::analyze`];
+//! * `analyze`: [`b2c_lang::analyze_with`] with the catalog's signatures;
 //! * `generate`: [`b2c_codegen::generate_with_report`] with the options a
 //!   build uses;
 //! * `preview`: the four together, as the editor's WebAssembly core runs
 //!   them ([`b2c_core_wasm::preview_document`]); this is the one the nightly
-//!   job gates (`tools/bench-compare.py`).
+//!   job gates (`tools/bench-compare.py`);
+//! * `preview-collections`: the same on the document of W2's collection
+//!   blocks (`collections`, docs/plans/m3-contracts/w2.md §1.2), reported
+//!   and not gated until it has its baselines;
+//! * `preview-language`: the same on the document of W2's blocks of every
+//!   kind (collections, text, math, errors, structs and enums, globals,
+//!   control, functions and files; w2.md §5.3), reported and not gated
+//!   until it has its baselines;
+//! * `preview-modules`: the same on the 1,000 plain blocks spread over 8
+//!   modules, `main` calling a shared function of each other one
+//!   (`document::generate_modules`, docs/plans/m3-contracts/modules.md
+//!   §12), reported next to `preview` and not gated until it has its
+//!   baselines.
 //!
 //! Run it with `cargo bench -p b2c-core-wasm --bench pipeline` (add
 //! `-- --quick` for a short run). Criterion writes each benchmark's samples
 //! to `<target>/criterion/pipeline/<name>/new/sample.json`, which
-//! `tools/bench-compare.py criterion` reads. Before measuring, the document
+//! `tools/bench-compare.py criterion` reads. Before measuring, each document
 //! is checked: it must load, have exactly 1,000 blocks and preview without
 //! errors, so a broken generator cannot pass for a fast pipeline.
 
@@ -31,30 +43,48 @@ use std::hint::black_box;
 use std::io::Write as _;
 use std::process::ExitCode;
 
-use b2c_codegen::{CodegenOptions, HelperPlacement};
-use b2c_core_wasm::{APP_VERSION, PreviewOptions, preview_document};
+use b2c_codegen::CodegenOptions;
+use b2c_core_wasm::{APP_VERSION, PreviewOptions, Session, preview_document};
 use criterion::{Criterion, SamplingMode};
 
-use crate::document::{Shape, count_blocks, generate};
+use crate::document::{Shape, Units, count_blocks, generate, generate_modules};
 
 /// The document the editor's preview must handle within N4 (01 §1.4).
 const SHAPE: Shape = Shape {
     blocks: 1_000,
     drag_handle: false,
+    units: Units::Plain,
+};
+
+/// The same size made of the collection blocks.
+const COLLECTIONS: Shape = Shape {
+    units: Units::Collections,
+    ..SHAPE
+};
+
+/// The same size made of W2's blocks of every kind, with definitions.
+const LANGUAGE: Shape = Shape {
+    units: Units::Language,
+    ..SHAPE
 };
 
 /// Samples per benchmark (`tools/bench-compare.py` needs at least 10).
 const SAMPLES: usize = 50;
 
-/// The benchmark document as a saved file has it, checked; or why it cannot
-/// be benchmarked.
-fn prepared_document() -> Result<String, String> {
-    let generated = generate(SHAPE).map_err(|error| error.to_string())?;
-    let blocks = count_blocks(&generated);
-    if blocks != SHAPE.blocks {
+/// The benchmark document of `shape` as a saved file has it, checked; or
+/// why it cannot be benchmarked.
+fn prepared_document(shape: Shape) -> Result<String, String> {
+    let generated = generate(shape).map_err(|error| error.to_string())?;
+    checked(&generated, shape.blocks)
+}
+
+/// A generated document as a saved file has it, once it has `expected`
+/// blocks, loads and previews cleanly; or why it cannot be benchmarked.
+fn checked(generated: &serde_json::Value, expected: usize) -> Result<String, String> {
+    let blocks = count_blocks(generated);
+    if blocks != expected {
         return Err(format!(
-            "the generated document has {blocks} blocks, not {}",
-            SHAPE.blocks
+            "the generated document has {blocks} blocks, not {expected}"
         ));
     }
     let loaded = b2c_model::load(generated.to_string().as_bytes()).map_err(|error| {
@@ -80,17 +110,31 @@ fn codegen_options(project_name: &str) -> CodegenOptions {
         app_version: String::from(APP_VERSION),
         do_not_edit_banner: true,
         indent_width: 4,
-        helper_placement: HelperPlacement::Inline,
     }
 }
 
-/// The `pipeline` group on `text`, which [`prepared_document`] checked.
-fn bench_pipeline(criterion: &mut Criterion, text: &str) -> Result<(), String> {
+/// The documents [`prepared_document`] checked.
+struct Documents {
+    /// The plain shape.
+    plain: String,
+    /// The collection blocks.
+    collections: String,
+    /// W2's blocks of every kind.
+    language: String,
+    /// The plain blocks in 8 modules.
+    modules: String,
+}
+
+/// The `pipeline` group on the plain document, and the previews of the
+/// others.
+fn bench_pipeline(criterion: &mut Criterion, documents: &Documents) -> Result<(), String> {
+    let text = documents.plain.as_str();
     let bytes = text.as_bytes();
     let loaded = b2c_model::load(bytes).map_err(|_| "the document no longer loads")?;
     let catalog = b2c_catalog::core_catalog();
     let (resolved, _) = b2c_catalog::resolve(&loaded, catalog);
-    let analysis = b2c_lang::analyze(&resolved);
+    let sigs = catalog.sigs();
+    let analysis = b2c_lang::analyze_with(&resolved, sigs);
     let options = codegen_options(&resolved.project.name);
     let preview_options = PreviewOptions::default();
 
@@ -103,21 +147,47 @@ fn bench_pipeline(criterion: &mut Criterion, text: &str) -> Result<(), String> {
     group.bench_function("resolve", |b| {
         b.iter(|| b2c_catalog::resolve(black_box(&loaded), catalog));
     });
-    group.bench_function("analyze", |b| b.iter(|| b2c_lang::analyze(black_box(&resolved))));
+    group.bench_function("analyze", |b| {
+        b.iter(|| b2c_lang::analyze_with(black_box(&resolved), sigs));
+    });
     group.bench_function("generate", |b| {
         b.iter(|| b2c_codegen::generate_with_report(black_box(&analysis.program), &options));
     });
     group.bench_function("preview", |b| {
         b.iter(|| preview_document(black_box(text), &preview_options));
     });
+    group.bench_function("preview-modules", |b| {
+        b.iter(|| preview_document(black_box(&documents.modules), &preview_options));
+    });
+    group.bench_function("preview-collections", |b| {
+        b.iter(|| preview_document(black_box(&documents.collections), &preview_options));
+    });
+    group.bench_function("preview-language", |b| {
+        b.iter(|| preview_document(black_box(&documents.language), &preview_options));
+    });
+    // The scope index the preview worker sends with each preview (reported, not gated).
+    let mut session = Session::new();
+    session.update(text, &preview_options);
+    group.bench_function("scope-index", |b| b.iter(|| black_box(&session).scope_index()));
     group.finish();
     Ok(())
 }
 
 fn main() -> ExitCode {
-    let outcome = prepared_document().and_then(|text| {
+    let documents = prepared_document(SHAPE).and_then(|plain| {
+        Ok(Documents {
+            plain,
+            collections: prepared_document(COLLECTIONS)?,
+            language: prepared_document(LANGUAGE)?,
+            modules: checked(
+                &generate_modules(SHAPE.blocks).map_err(|error| error.to_string())?,
+                SHAPE.blocks,
+            )?,
+        })
+    });
+    let outcome = documents.and_then(|documents| {
         let mut criterion = Criterion::default().configure_from_args();
-        bench_pipeline(&mut criterion, &text)?;
+        bench_pipeline(&mut criterion, &documents)?;
         criterion.final_summary();
         Ok(())
     });

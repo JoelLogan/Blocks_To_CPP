@@ -1,0 +1,1 @@
+{"tokens":[{"text":"cout"},{"op":"<<"},{"str":"hi"},{"op":"<<"},{"ref":"sym_x"},{"op":"<<"},{"text":"endl"}],"names":["x"]}

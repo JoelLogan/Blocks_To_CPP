@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   clickMeasurement,
+  pressMeasurement,
   editMeasurement,
   editSummary,
   INTERACTION_TIMEOUT_MS,
@@ -122,6 +123,15 @@ describe('clickMeasurement', () => {
       'No recorder',
     );
     expect(() => clickMeasurement('b9', null)).toThrow('unexpected');
+  });
+
+  it('names a key press as asked (pressMeasurement)', () => {
+    expect(() => pressMeasurement('Ctrl+V on block c0', { kind: 'no-press' })).toThrow(
+      'Ctrl+V on block c0 never reached the page',
+    );
+    expect(() => pressMeasurement('Ctrl+V on block c0', { kind: 'busy' })).toThrow(
+      'still busy 25 s after Ctrl+V on block c0',
+    );
   });
 });
 

@@ -11,9 +11,21 @@ import type { ChoiceOptions, DialogService } from '../../app/dialogs';
 import { useAppStore } from '../../app/store';
 import { type B2cContinuousToolbox, CONTINUOUS_REFRESH_DELAY_MS } from '../toolbox/continuous';
 import { createToolboxPlugin } from '../toolbox/plugin';
-import { guessDocument, symbolFixture } from '../toolbox/testing';
+import {
+  FLYOUT_TEST_TIMEOUT_MS,
+  flyoutInflater,
+  guessDocument,
+  symbolFixture,
+} from '../toolbox/testing';
 import { keepFlyoutFocus } from './keepFocus';
 import { focused, type KeyboardEditor, keyboardEditor, press } from './testing';
+
+// Each test here shows the toolbox's flyout of every catalog block (toolbox/testing.ts), and each
+// takes longer than the one before it. With W2's structs, enums, control and file blocks, the
+// slowest eight took 11.1–19.2 s in the suite under coverage with two workers, with the flyout's
+// blocks kept (package T); before T the last ones took 15.1–22.0 s in runs of this file on a busy
+// machine. So twice the flyout's limit.
+vi.setConfig({ testTimeout: 2 * FLYOUT_TEST_TIMEOUT_MS });
 
 let editor: KeyboardEditor | null = null;
 
@@ -227,7 +239,29 @@ describe('the toolbox’s blocks rebuilt while the keyboard is in them', () => {
     return !dead && element.isConnected && document.activeElement === element;
   }
 
-  it('keep the keyboard on the same item, and ↓ goes on from there', () => {
+  it('keep the keyboard on a kept block, and ↓ goes on from there', () => {
+    const { block, keyboard, workspace } = open();
+    focus(block('print'));
+    press('t');
+    press('ArrowRight');
+    press('ArrowDown');
+    press('ArrowDown');
+    const before = focused();
+    expect(before).toBeInstanceOf(Blockly.BlockSvg);
+    const toolbox = workspace.getToolbox() as B2cContinuousToolbox;
+
+    // Its item is unchanged, so the flyout keeps the block (toolbox/inflater.ts).
+    expect(toolbox.showAllCategories(true)).toBe(true);
+    expect(focused()).toBe(before);
+    expect(onLiveNode()).toBe(true);
+    expect(keyboard.area()).toBe('flyout');
+
+    press('ArrowDown');
+    expect(onLiveNode()).toBe(true);
+    expect(focused()).not.toBe(before);
+  });
+
+  it('keep the keyboard on the same item when its block is built again, and ↓ goes on', () => {
     const { block, keyboard, workspace } = open();
     focus(block('print'));
     press('t');
@@ -238,6 +272,12 @@ describe('the toolbox’s blocks rebuilt while the keyboard is in them', () => {
     expect(before).toBeInstanceOf(Blockly.BlockSvg);
     const type = (before as Blockly.BlockSvg).type;
     const toolbox = workspace.getToolbox() as B2cContinuousToolbox;
+    // Every block built again, as for a block whose item changed.
+    const inflater = flyoutInflater(workspace);
+    if (inflater === null) {
+      throw new Error('no toolbox blocks in the flyout');
+    }
+    inflater.reuse = false;
 
     expect(toolbox.showAllCategories(true)).toBe(true);
     expect((before as Blockly.BlockSvg).isDeadOrDying()).toBe(true);
@@ -251,7 +291,7 @@ describe('the toolbox’s blocks rebuilt while the keyboard is in them', () => {
     expect(focused()).not.toBe(at);
   });
 
-  it('keep the keyboard on a toolbox button that is rebuilt', () => {
+  it('keep the keyboard on a toolbox heading, which is kept', () => {
     const { block, keyboard, workspace } = open();
     focus(block('print'));
     press('t');
@@ -259,8 +299,9 @@ describe('the toolbox’s blocks rebuilt while the keyboard is in them', () => {
     const label = focused();
     expect(nameOf(label)).toBe('button:Program');
 
+    // The flyout keeps an unchanged label (toolbox/inflater.ts).
     (workspace.getToolbox() as B2cContinuousToolbox).showAllCategories(true);
-    expect(focused()).not.toBe(label);
+    expect(focused()).toBe(label);
     expect(nameOf(focused())).toBe('button:Program');
     expect(onLiveNode()).toBe(true);
     expect(keyboard.area()).toBe('flyout');
@@ -305,54 +346,52 @@ describe('the toolbox’s blocks rebuilt while the keyboard is in them', () => {
   });
 
   // The toolbox plugin rebuilds the flyout twice here, which is slow on a busy machine.
-  it(
-    'keep the keyboard when an analysis adds a category’s block',
-    { timeout: 20_000 },
-    async () => {
-      editor = keyboardEditor({ plugins: [createToolboxPlugin()] });
-      const { block, keyboard } = editor;
-      focus(block('print'));
-      press('t');
-      press('ArrowRight');
-      press('ArrowDown');
-      press('ArrowDown');
-      expect(keyboard.area()).toBe('flyout');
-      const before = focused();
+  it('keep the keyboard when an analysis adds a category’s block', async () => {
+    editor = keyboardEditor({ plugins: [createToolboxPlugin()] });
+    const { block, keyboard } = editor;
+    focus(block('print'));
+    press('t');
+    press('ArrowRight');
+    press('ArrowDown');
+    press('ArrowDown');
+    expect(keyboard.area()).toBe('flyout');
+    const before = focused();
 
-      // The preview of an earlier edit lands: Your functions now lists factorial.
-      const factorial = symbolFixture('s_fact', 'factorial', {
-        kind: 'function',
-        params: ['s_n'],
-        returns: 'int',
-        declBlock: 'fn',
-      });
-      const state = useAppStore.getState();
-      useAppStore.setState({
-        analysis: {
-          ...state.analysis,
-          seq: state.analysis.seq + 1,
-          preview: {
-            stage: 'generate',
-            diagnostics: [],
-            files: [],
-            sourceMap: null,
-            buildable: true,
-            placeholders: 0,
-            contentHash: 'a'.repeat(64),
-            blockTypes: {},
-            symbols: [factorial],
-          },
+    // The preview of an earlier edit lands: Your functions now lists factorial.
+    const factorial = symbolFixture('s_fact', 'factorial', {
+      kind: 'function',
+      params: ['s_n'],
+      returns: 'int',
+      declBlock: 'fn',
+    });
+    const state = useAppStore.getState();
+    useAppStore.setState({
+      analysis: {
+        ...state.analysis,
+        seq: state.analysis.seq + 1,
+        preview: {
+          stage: 'generate',
+          diagnostics: [],
+          files: [],
+          sourceMap: null,
+          buildable: true,
+          placeholders: 0,
+          contentHash: 'a'.repeat(64),
+          blockTypes: {},
+          slotTypes: {},
+          symbols: [factorial],
         },
-      });
-      await new Promise((resolve) => setTimeout(resolve, CONTINUOUS_REFRESH_DELAY_MS + 50));
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, CONTINUOUS_REFRESH_DELAY_MS + 50));
 
-      expect((before as Blockly.BlockSvg).isDeadOrDying()).toBe(true);
-      expect(onLiveNode()).toBe(true);
-      expect(keyboard.area()).toBe('flyout');
-      press('ArrowDown');
-      expect(onLiveNode()).toBe(true);
-    },
-  );
+    // The block's item is unchanged, so the flyout kept it (toolbox/inflater.ts).
+    expect(focused()).toBe(before);
+    expect(onLiveNode()).toBe(true);
+    expect(keyboard.area()).toBe('flyout');
+    press('ArrowDown');
+    expect(onLiveNode()).toBe(true);
+  });
 });
 
 describe('the toolbox’s buttons, headings and notes', () => {
@@ -384,6 +423,7 @@ describe('the toolbox’s buttons, headings and notes', () => {
           placeholders: 0,
           contentHash: 'a'.repeat(64),
           blockTypes: {},
+          slotTypes: {},
           symbols: [factorial, guess, n],
         },
       },
@@ -410,17 +450,24 @@ describe('the toolbox’s buttons, headings and notes', () => {
     expect(keyboard.announcer.last).toBe('category “Program”');
   }
 
-  it('are reached with ↓ and ↑ and announced for what they are', { timeout: 20_000 }, async () => {
+  it('are reached with ↓ and ↑ and announced for what they are', async () => {
     const opened = await withToolbox();
     intoToolbox(opened);
     const { keyboard } = opened;
-    expect(walk(keyboard, 'ArrowDown', 12)).toEqual([
+    // *use header* and *check at compile time* are advanced: not shown (w4-editor-tools.md §2.1).
+    // *namespace* and both *use namespace* blocks are basic (w3-modules.md §7.1, 03 §3.7.13); a
+    // block is read by its label up to its first field that is not a dropdown.
+    expect(walk(keyboard, 'ArrowDown', 16)).toEqual([
       // A note of two lines is one stop, read as a whole.
       'note: Your program starts at “when program starts”.',
       'block “stop program with exit code”',
+      'block “namespace myNamespace”',
+      'block “use namespace”',
+      'block “use namespace”',
       'category “Variables”',
       'button “Make a variable”',
       'block “create int variable value”',
+      'block “global variable int value”',
       'block “set”',
       'block “change”',
       // The getters' group headings, and each getter named with its group.
@@ -442,7 +489,7 @@ describe('the toolbox’s buttons, headings and notes', () => {
     expect(keyboard.announcer.last).toBe('Down arrow goes to the next block.');
   });
 
-  it('include Make a variable, which Enter presses', { timeout: 20_000 }, async () => {
+  it('include Make a variable, which Enter presses', async () => {
     const prompt = vi.fn<DialogService['prompt']>(() => Promise.resolve(null));
     const opened = await withToolbox({
       dialogs: {
@@ -454,7 +501,7 @@ describe('the toolbox’s buttons, headings and notes', () => {
       },
     });
     intoToolbox(opened);
-    walk(opened.keyboard, 'ArrowDown', 4);
+    walk(opened.keyboard, 'ArrowDown', 7);
     expect(opened.keyboard.announcer.last).toBe('button “Make a variable”');
     expect(nameOf(focused())).toBe('button:Make a variable');
     press('Enter');

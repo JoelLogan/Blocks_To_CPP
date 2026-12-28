@@ -27,21 +27,21 @@ to the Cargo workspace.
 | `blockly`                                | 12.5.1 (2026-03-20)  | Apache-2.0        | The block editor and its Zelos renderer ([ADR-0002](../adr/0002-block-editor-blockly.md))                                                                                                                                                                                                                                                       |
 | `@blockly/continuous-toolbox`            | 7.0.9 (2026-04-09)   | Apache-2.0        | The Scratch-style continuous toolbox (§4.2): category bubbles and one scrolling flyout; Blockly team, npm provenance, no dependencies or install scripts, peer `blockly` ^12 (7.0.9 is the last release for Blockly 12; 13.x needs Blockly 13)                                                                                                  |
 | `@tauri-apps/api`                        | 2.12.4 (2026-10-14)  | Apache-2.0 OR MIT | `invoke` for IPC; same minor version as the `tauri` crate                                                                                                                                                                                                                                                                                       |
-| `@tauri-apps/cli` (dev)                  | 2.12.3 (2026-10-14)  | Apache-2.0 OR MIT | `tauri dev`, `tauri build`, `tauri icon`                                                                                                                                                                                                                                                                                                        |
+| `@tauri-apps/cli` (dev)                  | 2.12.4 (2026-10-21)  | Apache-2.0 OR MIT | `tauri dev`, `tauri build`, `tauri icon`                                                                                                                                                                                                                                                                                                        |
 | `vite` (dev)                             | 8.3.4 (2026-10-08)   | MIT               | Dev server and bundler                                                                                                                                                                                                                                                                                                                          |
 | `@vitejs/plugin-react` (dev)             | 6.1.2 (2026-10-05)   | MIT               | JSX and React Fast Refresh for Vite                                                                                                                                                                                                                                                                                                             |
 | `typescript` (dev)                       | 5.9.3 (2025-09-30)   | Apache-2.0        | Type checking; TypeScript 5 as in §2.1 (typescript-eslint 8 supports up to 6.0)                                                                                                                                                                                                                                                                 |
 | `@types/react`, `@types/react-dom` (dev) | 19.3.0 (2026-09-09)  | MIT               | Types for React                                                                                                                                                                                                                                                                                                                                 |
 | `eslint` (dev)                           | 10.13.0 (2026-10-16) | MIT               | Linting                                                                                                                                                                                                                                                                                                                                         |
 | `@eslint/js` (dev)                       | 10.0.1 (2026-02-06)  | MIT               | ESLint's recommended rules (no dependencies)                                                                                                                                                                                                                                                                                                    |
-| `typescript-eslint` (dev)                | 8.71.2 (2026-10-12)  | MIT               | `strict-type-checked` and `stylistic-type-checked` rules                                                                                                                                                                                                                                                                                        |
+| `typescript-eslint` (dev)                | 8.72.0 (2026-10-19)  | MIT               | `strict-type-checked` and `stylistic-type-checked` rules                                                                                                                                                                                                                                                                                        |
 | `eslint-plugin-react-hooks` (dev)        | 5.2.0 (2025-02-28)   | MIT               | Rules of Hooks and effect dependencies                                                                                                                                                                                                                                                                                                          |
 | `eslint-plugin-no-unsanitized` (dev)     | 4.1.5 (2026-02-19)   | MPL-2.0           | Flags HTML-injection sinks (§8.8)                                                                                                                                                                                                                                                                                                               |
 | `eslint-plugin-jsx-a11y` (dev)           | 6.10.2 (2024-10-26)  | MIT               | Accessibility rules for JSX, the strict set (§9.1, WCAG 2.2 AA in §4.8)                                                                                                                                                                                                                                                                         |
 | `prettier` (dev)                         | 3.9.10 (2026-10-10)  | MIT               | Formatting                                                                                                                                                                                                                                                                                                                                      |
 | `vitest` (dev)                           | 4.1.12 (2026-10-15)  | MIT               | Unit and component tests (§9.2); uses the app's Vite configuration                                                                                                                                                                                                                                                                              |
 | `@vitest/coverage-v8` (dev)              | 4.1.12 (2026-10-15)  | MIT               | Line coverage and the 75% frontend gate (§9.2)                                                                                                                                                                                                                                                                                                  |
-| `happy-dom` (dev)                        | 20.14.5 (2026-09-12) | MIT               | The DOM the tests run in, headless; Blockly runs in it. The isolation tests parse `index.html` with it. Its advisory GHSA-834v-8h66-3h79 is excepted until 21.0.4 is old enough (see the notes)                                                                                                                                                 |
+| `happy-dom` (dev)                        | 21.0.4 (2026-10-20)  | MIT               | The DOM the tests run in, headless; Blockly runs in it. The isolation tests parse `index.html` with it. 21.0.4 fixes GHSA-834v-8h66-3h79 (see the notes)                                                                                                                                                                                        |
 | `@testing-library/react` (dev)           | 16.3.3 (2026-08-27)  | MIT               | Renders components in tests and finds elements by role and name                                                                                                                                                                                                                                                                                 |
 | `@testing-library/dom` (dev)             | 10.4.2 (2026-09-13)  | MIT               | The DOM queries behind `@testing-library/react` (its peer dependency)                                                                                                                                                                                                                                                                           |
 | `axe-core` (dev)                         | 4.14.0 (2026-10-05)  | MPL-2.0           | Automated accessibility checks in component tests (`src/test/axe.ts`); no dependencies                                                                                                                                                                                                                                                          |
@@ -52,7 +52,7 @@ to the Cargo workspace.
 | `pngjs` (dev)                            | 7.0.0 (2023-02-20)   | MIT               | Reads and writes the visual diff's PNG screenshots and baselines; no dependencies                                                                                                                                                                                                                                                               |
 | `@types/pngjs` (dev)                     | 6.0.5 (2024-05-02)   | MIT               | Types for `pngjs`                                                                                                                                                                                                                                                                                                                               |
 | `@types/node` (dev)                      | 24.19.2 (2026-10-09) | MIT               | Node.js types for the end-to-end harness only (`e2e/tsconfig.json`); the app's own TypeScript configuration loads none. The same version as `b2c-core-wasm` and `catalog-gen`                                                                                                                                                                   |
-| `markdownlint-cli2` (root, dev)          | 0.23.3 (2026-09-20)  | MIT               | The Markdown lint of `ci.yml`'s `lint` job (`.markdownlint-cli2.jsonc`); a devDependency of the repository root, not of the app. 87 development-only packages, none with an install script. `pnpm-workspace.yaml` overrides three of them to fixed releases: `smol-toml` 1.9.0, `katex` 0.18.2 and `markdown-it` 15.0.3 (with `argparse` 3.0.3) |
+| `markdownlint-cli2` (root, dev)          | 0.24.0 (2026-10-21)  | MIT               | The Markdown lint of `ci.yml`'s `lint` job (`.markdownlint-cli2.jsonc`), a root devDependency, not the app's. 93 development-only packages, no install scripts. `pnpm-workspace.yaml` overrides two to fixed releases: `katex` 0.18.2 (the math extension asks for 0.16) and `re2js` 2.8.8 (markdownlint 0.42 pins 2.8.6, GHSA-gg6h-894w-4m9c)  |
 | `zustand`                                | 5.0.15 (2026-08-13)  | MIT               | The app's state store (`src/app/store/`); no dependencies                                                                                                                                                                                                                                                                                       |
 | `@radix-ui/react-dialog`                 | 1.3.1 (2026-10-12)   | MIT               | Accessible, focus-trapped dialogs (§4.8), also for Blockly's prompts                                                                                                                                                                                                                                                                            |
 | `@radix-ui/react-tabs`                   | 1.2.1 (2026-10-12)   | MIT               | The bottom dock's tabs: ARIA tab semantics and arrow-key navigation                                                                                                                                                                                                                                                                             |
@@ -69,10 +69,10 @@ to the Cargo workspace.
 
 | Crate                                        | Version (released)   | Licence           | Why                                                                                                                                                                                                                                                                                                                                                                                 |
 | -------------------------------------------- | -------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tauri`                                      | 2.12.4 (2026-10-14)  | Apache-2.0 OR MIT | The desktop shell ([ADR-0001](../adr/0001-desktop-shell-tauri.md))                                                                                                                                                                                                                                                                                                                  |
-| `tauri-build` (build)                        | 2.7.3 (2026-10-14)   | Apache-2.0 OR MIT | Embeds the configuration, capabilities and Windows resources. 2.7.3 replaced its own module that links the C runtime statically into Windows MSVC builds with the `static_vcruntime` crate 3.0.0 (2025-11-25; MIT OR Apache-2.0 OR Zlib, no dependencies, build time only)                                                                                                          |
-| `tauri-plugin-dialog`                        | 2.8.3 (2026-10-14)   | Apache-2.0 OR MIT | Native open, save and message dialogs, from Rust only (no JavaScript permission). Default features off except `gtk3`: rfd 0.16.0's GTK 3 backend on Linux, no XDG portal and no D-Bus. Brings `tauri-plugin-fs` 2.7.1 (for its `FilePath` type; the fs plugin is not registered)                                                                                                    |
-| `rfd` (Windows only)                         | 0.17.2 (2026-01-12)  | MIT               | The Windows trust dialog with _Stay in Restricted Mode_ as its first and default button (08 §8.3.1). No default features (no XDG portal or Wayland code), `common-controls-v6`. A newer release than the dialog plugin's 0.16.0, so Windows builds compile both (see the notes); its `windows-sys` 0.61.2 is already in the lockfile                                                |
+| `tauri`                                      | 2.12.5 (2026-10-21)  | Apache-2.0 OR MIT | The desktop shell ([ADR-0001](../adr/0001-desktop-shell-tauri.md))                                                                                                                                                                                                                                                                                                                  |
+| `tauri-build` (build)                        | 2.7.4 (2026-10-21)   | Apache-2.0 OR MIT | Embeds the configuration, capabilities and Windows resources. 2.7.3 replaced its own module that links the C runtime statically into Windows MSVC builds with the `static_vcruntime` crate 3.0.0 (2025-11-25; MIT OR Apache-2.0 OR Zlib, no dependencies, build time only)                                                                                                          |
+| `tauri-plugin-dialog`                        | 2.8.3 (2026-10-14)   | Apache-2.0 OR MIT | Native open, save and message dialogs, from Rust only (no JavaScript permission). Default features off except `gtk3`: rfd 0.16.1's GTK 3 backend on Linux, no XDG portal and no D-Bus. Brings `tauri-plugin-fs` 2.7.1 (for its `FilePath` type; the fs plugin is not registered)                                                                                                    |
+| `rfd` (Windows only)                         | 0.17.2 (2026-01-12)  | MIT               | The Windows trust dialog with _Stay in Restricted Mode_ as its first and default button (08 §8.3.1). No default features (no XDG portal or Wayland code), `common-controls-v6`. A newer release than the dialog plugin's 0.16.1, so Windows builds compile both (see the notes); its `windows-sys` 0.61.2 is already in the lockfile                                                |
 | `tracing-subscriber`                         | 0.3.23 (2026-03-13)  | MIT               | The span registry under the app's own JSON-lines log layer. Features `registry` and `std` only: no `fmt`, ANSI, `log` bridge or `EnvFilter`                                                                                                                                                                                                                                         |
 | `notify` (through `b2c-app`)                 | 8.2.0 (2025-08-03)   | CC0-1.0           | The file watcher of open projects (05 §5.10): inotify on Linux, `ReadDirectoryChangesW` on Windows, one non-recursive watch per project folder. No default features (no macOS FSEvents). Its events only wake the backend's own 300 ms debounce and SHA-256 check                                                                                                                   |
 | `tracing` (through `b2c-build`, `b2c-app`)   | 0.1.44 (2025-12-18)  | MIT               | Structured logging with a span per build and run session (09 §9.1, 08 §8.11). No default features (`std` only): no `log` bridge and no attribute macros. Already in the lockfile through Tauri                                                                                                                                                                                      |
@@ -151,19 +151,80 @@ build needs.
 - **Test tooling** (`vitest`, `@vitest/coverage-v8`, `happy-dom`, Testing Library, `axe-core`) adds
   about 70 development-only packages; none of it reaches the app bundle. Vitest 4.1.12 fixes
   GHSA-qxg6-89mg-rqv8 and GHSA-xp26-3454-mjgp in `@vitest/mocker`.
-- **`happy-dom` 20.14.5** has GHSA-834v-8h66-3h79 (high: host code execution through an
-  unsanitised import alias), which no 20.x release fixes. The fix is 21.0.4, a new major
-  (published 2026-10-20 18:05 UTC, so old enough on 2026-10-27); 21.0 no longer loads CSS files
-  and iframe pages by default, which the tests do not appear to rely on. Until then the advisory is
-  a tracked exception in `osv-scanner.toml` and `auditConfig` (review by 2026-11-03): happy-dom is
-  never shipped and runs only our own tests.
+- **`happy-dom` 21.0.4** (published 2026-10-20 18:05 UTC) fixes GHSA-834v-8h66-3h79 (high: host
+  code execution through an unsanitised import alias in its ECMAScript module compiler), which no
+  20.x release fixes. It is a new major: since 21.0.0 CSS files and iframe pages no longer load
+  unless `enableCSSFileLoading` or `enableIframePageLoading` is set, which no test relied on (the
+  tests load no style sheet or iframe page; `accessibility.test.tsx` adds the style sheets itself).
+  The other changes since 20.14.5 are security fixes (cookie scope, the server renderer's proxy
+  and redirects, opaque-origin iframes) and a server-renderer option. The tests pass unchanged, and
+  the tracked exceptions are gone.
+- **`minimatch` and GHSA-g3hv-75wg-m249** (medium, published 2026-10-30): only minimatch 11.0.1
+  and later fix it, and no 3.x, 9.x or 10.x release does. The lockfile's 10.2.6 (ESLint,
+  `@eslint/config-array`, typescript-eslint) and 3.1.5 (`eslint-plugin-jsx-a11y`) are lint tooling
+  only, and the slow preprocessing runs only at `optimizationLevel` 2 or higher, which none of
+  them sets (3.x has no such code). An override onto 11 would go against their ^10 and ^3 ranges,
+  change ESLint's partial matching of the folders it walks and bring a new dependency,
+  `@isaacs/nonrecursive-glob-match` (first published 2026-10-26). So `osv-scanner.toml` and
+  `auditConfig.ignoreGhsas` track it until they move to minimatch 11. The OSV entry expires on
+  2027-02-04, the review date of both; the `pnpm audit` entry has no expiry, so it stays until it
+  is removed.
+- **`minimatch` and GHSA-c859-jr93-m5j4** (medium, in the audit from 2026-12-01): `escape()` can
+  return a pattern that matches more or less than its literal input, in 7.4.0 to 11.0.7, so the
+  lockfile's 10.2.6 but not 3.1.5. ESLint, `@eslint/config-array` and typescript-eslint build
+  `Minimatch` objects from our lint configuration's patterns and never call `escape()` (Prettier
+  bundles its own copy, which the lockfile does not list). Only 11.0.8 fixes it, so it is tracked
+  beside GHSA-g3hv-75wg-m249, with the same review date, and goes with it.
+- **`cross-spawn` and GHSA-ghv9-86vm-4v8m** (critical, in the audit from 2026-12-01): command
+  injection on Windows when spawning batch files, fixed in 7.1.0 (published 2026-11-28). The
+  lockfile's 7.0.6 comes in through ESLint only, which spawns a process only for `--init`,
+  `--inspect-config` and `--env-info`; the lint scripts pass none of them and run on Linux. The
+  7-day release age held 7.1.0 until 2026-12-05, and both scanners tracked it until then. On
+  2026-12-06 the lockfile moved to 7.1.2 (published 2026-11-29, its dependencies unchanged) and
+  both exceptions went.
+  The same audit found `ws` 8.22.0 (GHSA-37g9-w4hg-h9qr, high, memory exhaustion through
+  automatic pong replies) under jsdom, in Blockly's Node.js entry point and the test tooling;
+  `ws` 8.23.0 (2026-11-12), which `happy-dom` already used, now serves jsdom too (by deduplicating
+  the lockfile).
+- **`pin-project-lite` 0.2.17 and its yank** (2026-12-02): 0.2.15 to 0.2.18 were yanked because
+  their `pin_project!` accepts some invalid syntax that 0.2.19 rejects (`project_replace` with
+  `PinnedDrop`, a handwritten `Drop` beside a cfg-disabled `PinnedDrop`, `PinnedDrop` for another
+  type, unknown traits in `#[project(!Unpin)]`). Code valid under both expands the same way, and
+  the whole workspace checks with 0.2.19 (all targets and features), so none of the crates that use
+  it (`tracing`, `tokio`, `futures-util`, `hyper`, `tower`, …) writes that syntax. 0.2.19 was
+  published on 2026-12-02, so the 7-day rule held it until 2026-12-09, and `deny.toml` ignored the
+  yanked 0.2.17 until then. On 2026-12-09 `Cargo.lock` moved to 0.2.19 and the entry went.
+- **`serde_json` 1.0.154, RUSTSEC-2026-0649 and RUSTSEC-2026-0650** (published 2026-12-07): both
+  need serde_json's `raw_value` feature, which Tauri enables in the desktop build. In 0650 a value
+  hidden behind the private `$serde_json::private::RawValue` key escapes the 128-level nesting
+  limit and can overflow the stack. Project files go through `b2c-model`'s own parser, not
+  serde_json, but IPC requests are decoded as `serde_json::Value`, so a hostile project could crash
+  the app (an abort, not memory corruption). In 0649 a `RawValue` deserialized from a `Map` can hold
+  more than one JSON value; our code never uses `RawValue`. The fix, 1.0.157, was published on
+  2026-12-07, so the 7-day rule held it until 2026-12-14, and `deny.toml` and `osv-scanner.toml`
+  tracked both until then. On 2026-12-14 `Cargo.lock` and `fuzz/Cargo.lock` moved to 1.0.157 and
+  the entries went.
+- **`serde_json` 1.0.154 and RUSTSEC-2026-0659** (published 2026-12-08): deserializing JSON text
+  straight into a map with `bool` keys can build an error message that is not valid UTF-8. Our code
+  has no such map. 1.0.156 fixes it; it went with the two advisories above on 2026-12-14.
+- **`serde` 1.0.229 and its yank** (2026-12-08): `serde`, `serde_core` and `serde_derive` 1.0.229
+  were yanked, with no message, when 1.0.230 was published. The whole workspace checks with 1.0.230
+  (all targets and features). The 7-day rule held 1.0.230 until 2026-12-15, and `deny.toml`
+  ignored the three yanks until then. On 2026-12-20 `Cargo.lock` and `fuzz/Cargo.lock` moved to
+  1.0.230 and the entries went.
 - **`pixelmatch` 8.0.0** (Dependabot's pull request #22) measures a pixel's colour difference as an
   OKLab HyAB distance instead of a YIQ one, on the same 0-to-1 scale, so the visual diff's threshold
   of 0.1 (`e2e/visual/compare.ts`) is now a perceptual distance. On all 47 committed baselines (31
   Linux, 16 Windows), 7.2.0 and 8.0.0 both count no pixel for each channel ±3, blue +6 or
   brightness +10, count the same pixels for a 20 × 20 red square, and fail every baseline shifted
   by one pixel (8.0.0 counting 0.4% fewer to 8.3% more pixels), so the threshold stays 0.1;
-  `compare.test.ts` checks the noise on every committed baseline. The API and the `pngjs`
+  `compare.test.ts` checks the noise on every committed baseline. Those checks missed that 8.0.0
+  no longer counts some slight recolourings that 7.2.0 counted: the W2 review's new Types and
+  Files colours (2f747cf) move each pixel 0.060 to 0.084 in OKLab HyAB, and 8.0.0 counted none of
+  them, where 7.2.0 would have failed the Files scenes (a YIQ difference of 719 and 850 against
+  352 for 0.1) but not the Types scenes (229 and 267). So the baselines did not compare as
+  before: `compare.ts` now adds a rule for colour changes too slight for any one pixel (the mean
+  colour of 16×16 tiles; see `e2e/visual/README.md`). The API and the `pngjs`
   dependency are the same, and the new checkerboard blend applies only to semi-transparent pixels,
   which our screenshots do not have. 8.0.0 was published from its author's own npm account, where
   7.1.1 and 7.2.0 came from Mapbox's release accounts; no version has provenance, so
@@ -179,16 +240,17 @@ build needs.
   features and moved to `windows-sys` 0.61. Windows builds compile both copies, Linux builds only
   the plugin's. The plugin converts only its own release's answers, so `src-tauri/src/dialogs.rs`
   converts 0.17's itself (`from_rfd`). The copies become one when the plugin moves to 0.17. The
-  plugin's copy brings `windows-sys` 0.60.2 on Windows, which `notify` uses too.
-- **`rfd` 0.16.0's GTK 3 message dialog** hands its text to
-  `gtk_message_dialog_format_secondary_text` as a printf format, so a `%` in a project's name,
-  folder or library names would be read as a conversion when the trust dialog opens.
-  `src-tauri/src/dialogs.rs` doubles every `%` of a message on Linux (`plugin_message_text`).
-  `rfd` 0.16.1 (2026-10-22 21:30 UTC) passes the text as an argument and fits the plugin's `^0.16`;
-  it is old enough on 2026-10-29. Update it with `cargo update -p rfd@0.16.0 --precise 0.16.1` and
-  remove the doubling then, or every `%` shows twice; a test in `dialogs.rs` fails once the
-  plugin's `rfd` is another release than 0.16.0 or 0.17.2. `rfd` 0.17.2 still hands the text to
-  GTK as the format, so the plugin moving to 0.17 is no reason to remove the doubling.
+  plugin's copy, 0.16.1 since 2026-10-30, brings `windows-sys` 0.60.2 on Windows, which `notify`
+  uses too.
+- **`rfd`'s GTK 3 message dialog and `%`:** 0.16.0 handed a message dialog's text to
+  `gtk_message_dialog_format_secondary_text` as its printf format, so a `%` in a project's name,
+  folder or library names was read as a conversion when the trust dialog opened (TM-M2-9).
+  `rfd` 0.16.1 (2026-10-22 21:30 UTC), the plugin's copy since 2026-10-30, passes the text as an
+  argument after a `"%s"` format, so `src-tauri/src/dialogs.rs` passes the text unchanged (the
+  doubling of every `%` it did with 0.16.0 is gone). A test in `dialogs.rs` fails once the
+  plugin's locked `rfd` is any release other than 0.16.1. `rfd` 0.17.2 still uses the text as the
+  format (the fix is unreleased on the 0.17 line), so the plugin moving to 0.17
+  (`tauri-plugin-dialog` 2.8.4) needs the doubling back, or an `rfd` 0.17 release with the fix.
 - **`lazy_static` 1.5.0** (through `tracing-subscriber`'s `sharded-slab`): 1.5.1 was less than 7
   days old when it was added. It is old enough now (2026-10-01), but it changes no code and, being
   a transitive crate, is in no Dependabot pull request, so it waits for a later Cargo update.
@@ -215,15 +277,16 @@ build needs.
   `windows-sys` 0.60 on Windows.
 - Cargo has no minimum release age, so `Cargo.lock` holds Tauri's own crates and the crates it
   brought in at their newest versions that were at least 7 days old. Keep it that way when
-  updating them, with `cargo update -p <crate> --precise <version>`. On 2026-10-24 that was
-  `tauri` 2.12.4 with `tauri-build`, `tauri-codegen` and `tauri-macros` 2.7.3, `tauri-runtime` and
-  `tauri-runtime-wry` 2.12.2, `tauri-utils` 2.10.2, `tauri-plugin` 2.7.2 (the plugins' build
-  helper, which only moved to that `tauri-utils`) and `tauri-plugin-fs` 2.7.1 (all 2026-10-14):
-  `tauri` 2.12.5 with the 2.7.4 crates and `tauri-runtime-wry` 2.12.3 came out on 2026-10-21, and
-  `wry` 0.57.1 and `tao` 0.37.2 on 2026-10-23, so `wry` 0.57.0 and `tao` 0.37.1 stay. A plain
-  `cargo update -p tauri --precise 2.12.4` also takes `tauri-codegen` and `tauri-macros` 2.7.4 and
-  `tauri-runtime-wry` 2.12.3, which are set back with `--precise` too; `tauri` 2.12.4 needs
-  `swift-rs` 1.0.9 (2026-10-10, macOS only). Other crates are updated the same way: `tokio` is on
+  updating them, with `cargo update -p <crate> --precise <version>`. On 2026-10-30 that was
+  `tauri` 2.12.5 with `tauri-build`, `tauri-codegen` and `tauri-macros` 2.7.4 and
+  `tauri-runtime-wry` 2.12.3 (all 2026-10-21); `tauri-runtime` 2.12.2, `tauri-utils` 2.10.2,
+  `tauri-plugin` 2.7.2 (the plugins' build helper) and `tauri-plugin-fs` 2.7.1 (2026-10-14) are
+  unchanged, as no newer stable release exists. `wry` 0.57.1 and `tao` 0.37.2 (2026-10-23) are
+  taken by hand, since `tauri-runtime-wry` asks only for 0.57 and 0.37. `tauri-codegen` 2.7.4
+  brings `ico` 0.6.0 (2026-10-10, MIT), and the second copies of `png` (0.17) and `base64` (0.22)
+  are gone. `tauri-plugin-dialog` stays 2.8.3: 2.8.4 (2026-10-28) has been old enough since
+  2026-11-04, but it moves to `rfd` 0.17, so it waits for an `rfd` 0.17 release that passes the
+  text after `"%s"` (see the `rfd` note above). Other crates are updated the same way: `tokio` is on
   1.53.3 (2026-10-13), which fixes RUSTSEC-2026-0386, because 1.54.0 was yanked and 1.54.1 came
   out on 2026-10-21. A `--precise` update can also move unrelated crates between the `windows-sys`
   (or `syn`) versions already in the lockfile, so read the `Cargo.lock` diff and keep only the

@@ -67,7 +67,11 @@ decision the user makes explicitly, once, per project.**
   save), and projects or folders the user explicitly trusts.
 * **Restricted Mode (everything else):** the user can open, view, edit and
   inspect the generated C++ (our own hardened generator only). **Build, Run,
-  Debug and Export-and-build are disabled.**
+  Debug and Export-and-build are disabled.** Export alone stays allowed: the
+  exported folder holds only generated text and encoded defines, and whoever
+  runs `make` or `cmake` on it builds outside the app's trust gate (residual
+  R-11 of the M3 threat-model review, to be looked at again once Raw C++ and
+  packs exist).
 * **Why gate building too:** g++ is not hardened against hostile source (see
   §8.1). Raw C++ could also exhaust resources or read local files into the
   binary at compile time (`#include`, `#embed`, `.incbin`).
@@ -168,7 +172,12 @@ decision the user makes explicitly, once, per project.**
   requirements and the file-system blocks (`b2c_model::security_summary`) of
   the latest document the backend received for the project (when it was
   opened, saved, built or snapshotted), and granting trust records that
-  document's security hash.
+  document's security hash. The file-system blocks are every block whose
+  type starts with `file.`; they are listed for the user to see, but they do
+  not enter the security hash, which holds the Raw C++ text, the libraries,
+  the packs and the defines. Since M3's wave W2 an example has one:
+  `word_count`'s *for each line in file* is listed in its summary, and its
+  security hash is still that of a document with nothing to trust.
 * **The dialog itself** is raised from Rust with `tauri-plugin-dialog`'s Rust
   API; the webview has no dialog permission. It is one native message dialog
   with the three choices as its buttons: the pinned plugin (2.8.3) supports
@@ -230,7 +239,13 @@ An identifier is accepted only if **all** of these hold:
    `std`, `b2c`, the `B2C_` prefix, or generator temporaries.
 6. Module names are additionally unique **case-insensitively** and are not
    Windows device names (`CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`,
-   `LPT0`–`LPT9`), because they become file names.
+   `LPT0`–`LPT9`), because they become file names. A module name that starts
+   with `b2c`, in any case, does not build (`B2C-E0221`): the prefix is kept
+   for the files Blocks2Cpp writes itself (`b2c_support.hpp`, the IDE init
+   unit), so a module can never replace one of them. The file stem of every
+   module comes from one function of the layout (`FileStem`), which writes
+   `module<N>` for a name that is refused, taken or kept, so no two
+   generated files share a name.
 
 ### 8.4.2 String and character literals
 
@@ -281,7 +296,14 @@ longer exist, and `-trigraphs` is on the extra-flags denylist.
 
 `NumLit` accepts only the C++ literal grammar (decimal, `0x`, `0b`, octal with
 an explicit dropdown; digit separators `'`; suffixes `u`, `l`, `ll`, `z`, `f`).
-It is range-checked against the target type; overflow is error `E0517`.
+**In M3** the suffixes and their combinations are read and checked, then
+refused (`E0310`, naming the type C++ would give and what to write), until
+the unsigned, `long`, `float` and `std::size_t` types exist (M4); *number*
+has no octal dropdown, so a leading zero is refused with its own message
+([03 §3.4](03-block-language.md#34-expression-slots)).
+It is range-checked against the target type; overflow is error `E0517`, and
+so is a constant calculation or *convert* to `int` whose result does not fit
+([06 §6.6](06-compiler-pipeline.md#66-stage--types-flow-checks-and-lints)).
 `inf`/`nan` are emitted as `std::numeric_limits<T>::infinity()` /
 `quiet_NaN()`. The printed form is normalised; it is not the user's raw text.
 
@@ -290,11 +312,38 @@ It is range-checked against the target type; overflow is error `E0517`.
 * Slot text is tokenised by our lexer and parsed by our grammar
   ([03 §3.4](03-block-language.md#34-expression-slots)). Any token outside the
   grammar is a parse error. Identifiers must resolve to known symbols. The
-  output is re-printed from the AST.
+  output is re-printed from the AST. The lexer runs in the editor and is
+  no trust boundary: the parser and the lowering check every token,
+  whatever made it (a file, the clipboard, the lexer), so a member name is
+  checked against the left operand's struct or the closed library table, a
+  library `kw` outside that table is an error, and a `text` token makes the
+  slot a draft, which is an error and never reaches the C++. Literals reach
+  the C++ only through `StrLit`, `CharLit` and `NumLit`, names through the
+  symbol table's identifiers, and operators and library names through
+  closed tables. A slot is at most 2,000 characters and 512 tokens, a Quick
+  Insert line 200 characters, and the core's `slot_parse` and `quick_line`
+  bound their request to 256 KiB before parsing it and never repeat what
+  they refuse; both have fuzz targets. Quick Insert keeps no typed text as
+  code: a block's fields come from the parsed answer and its slots are
+  tokens ([03 §3.14](03-block-language.md#314-quick-insert-type-to-block)).
 * Library-pack templates are lexed at pack load: no preprocessor, no
   comments, balanced brackets, no `;` in expression templates. Holes receive
   only emitted sub-expressions, parenthesised by precedence
   ([03 §3.11.2](03-block-language.md#3112-template-lowering-library-blocks)).
+* **Type terms** in files and clipboard payloads
+  ([05 §5.4](05-project-format.md#54-block-nodes)) are data, never text: a
+  term is measured first (8 levels, 32 names, `B2C-E0140`), its names follow
+  the name rule (1 to 64 ASCII letters, digits and `_`, joined by `::` or
+  single spaces) and are looked up in closed type tables, and a reference
+  must name a declared struct or enum. The C++ type is composed from the
+  generator's tables and validated identifiers
+  ([06 §6.8.2](06-compiler-pipeline.md#682-typed-text-parse-dont-validate)),
+  so no text of a term reaches the output.
+* **Headers** come only from the closed table of standard headers
+  ([06 §6.10](06-compiler-pipeline.md#610-includes-and-support-helpers)):
+  a block's `headers`, a dropdown option's headers and a `header` field's
+  value are checked against it, so no path or other text can reach an
+  `#include`.
 
 ### 8.4.6 Raw C++ and hidden-text defences
 
@@ -327,6 +376,13 @@ It is range-checked against the target type; overflow is error `E0517`.
   ([02 §2.5](02-architecture.md#25-ipc-surface)).
 * **Generated file names** derive only from validated module names. They are
   never built from free text.
+* **Pruning and deletion** (M3, wave W3): a build deletes only regular files
+  of `gen/` whose names pass the generated-name rule and that it did not
+  generate, and of `obj/` only the cache's own files that the build did not
+  use, found with `symlink_metadata` and never through a link. Every output
+  is deleted by its absolute path, never by the text of a compiler argument.
+  `b2c generate` never deletes in a folder the user chose
+  ([07 §7.5.1](07-toolchain-build-run.md#751-build-directory)).
 * **Containment:** every write target is canonicalised (its parent directory)
   and verified to lie inside the intended root (build dir, export dir, recovery
   dir) before writing.
@@ -337,7 +393,14 @@ It is range-checked against the target type; overflow is error `E0517`.
   alternate data streams (`:`), case-insensitive collisions, and long paths
   (the app manifest declares `longPathAware`).
 * **Atomic writes** for projects and settings ([05 §5.10](05-project-format.md#510-saving-and-recovery)).
-  Exports never overwrite files they did not create (manifest-based).
+  Exports never overwrite files they did not create (manifest-based), nor a
+  file changed since: *Replace* deletes or overwrites a listed file only
+  while its SHA-256 matches the manifest (format 3), and keeps and names any
+  other ([06 §6.11](06-compiler-pipeline.md#611-export)). The manifest is
+  read as a regular file of at most 256 KiB with at most 1,024 entries, and
+  no path may be listed twice, even ignoring case. The export's scripts
+  hold no user text but the folder and program names, which come from
+  validated names.
 * **Project file permissions** (Linux): a new project file gets mode
   `0666 & ~umask`, what any new file of the user gets (decision Q13 of
   [10 §10.3](10-roadmap.md#103-product-decisions)); its temporary file is
@@ -442,6 +505,44 @@ base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'
   the app, and is blocked too. Help links open in the OS browser through
   `open_help_link` with fixed IDs only.
 
+**The preview worker's policy** ([ADR-0016](../adr/0016-preview-in-a-web-worker.md)).
+A dedicated worker runs under its own script's policy, not the page's, and
+Tauri adds its policy to HTML only. The backend therefore adds this
+`Content-Security-Policy` (`WORKER_CSP`) to every response of the app's own
+frontend whose path starts with `/workers/` and whose type is JavaScript
+(`text/javascript` or `application/javascript`), in the
+`on_web_resource_request` handler that adds the Trusted Types trial's
+header. A policy already on the response stays, so the worker runs under
+both, and this one is never added twice; adding it is logged at debug level
+with the path. The report-only Trusted Types header is not added to worker
+scripts.
+
+```text
+default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'none'
+```
+
+* The worker may compile WebAssembly and nothing more: no `eval`, no
+  request of any kind (the IPC endpoint is out of its reach, and it has
+  neither Tauri's invoke key nor the isolation frame) and no nested worker
+  (`worker-src 'none'`, which would otherwise fall back to `script-src`). It
+  is a packaged module script from `'self'`, never a `blob:` or `data:`
+  worker; the page's `worker-src 'self'` does not change.
+* Its entry first freezes `Object.prototype`, as `freezePrototype` does for
+  the page, so its glue and host run frozen. Nothing it loads holds the
+  embedded WebAssembly bytes or `@tauri-apps` code, and outside end-to-end
+  builds no `eval` and no IPC address (a build test).
+* Its replies and the scope index are checked before use (the protocol
+  version, every kind, field and index), and a worker that misbehaves is
+  replaced, never trusted. Its error messages and log entries name no
+  project text.
+* End-to-end builds give it a probe (ADR-0009's seam) that tries `eval` and
+  a request to the IPC endpoint, which the page's policy allows, with the
+  same request from the page as a control. On both webviews `eval` is
+  refused, and the page reaches the endpoint while the worker does not, so
+  the worker runs under its own policy. WebKitGTK raises no
+  `securitypolicyviolation` event in a worker, so there the probe reports
+  the request as failed rather than blocked.
+
 **Help links.** `open_help_link` maps a closed set of IDs to fixed URLs and
 opens them from Rust (§8.7); the webview has no opener permission and cannot
 pass a URL:
@@ -534,8 +635,14 @@ In detail ([02 §2.5](02-architecture.md#25-ipc-surface)):
 * xterm.js: OSC 52 (clipboard) is disabled. OSC 8 links require
   confirmation and only open `http`/`https`. In M2 the confirmation only
   shows the URL with a *Copy link* button; nothing is opened.
-* Trusted Types: evaluated in report-only mode on WebView2, and enforced once
-  Blockly runs cleanly under it.
+* Trusted Types: evaluated in report-only mode, and enforced once Blockly
+  runs cleanly under it. The app has one policy, `b2c-core-worker`, created
+  once and only when the webview has Trusted Types: its `createScriptURL`
+  accepts exactly the preview worker's script URL, made absolute against
+  the document's base URI, and throws for anything else, and the page
+  creates the worker through it. The enforced CSP will list it
+  (`trusted-types b2c-core-worker`). The worker itself uses no sink (a
+  module worker has no `importScripts`; the coding rules above apply to it).
 
 **The Trusted Types trial (M2).** The backend adds the response header
 `Content-Security-Policy-Report-Only: require-trusted-types-for 'script'` to
@@ -546,7 +653,10 @@ write them to their summaries on both systems, with a column that says
 whether the policy was active. WebKitGTK may ignore the header, so the trial
 is meaningful on WebView2. Adding the header is logged at debug level
 (*"added the Trusted Types report-only policy"*, with the path), so a test can
-confirm the main document carries it without a backend command.
+confirm the main document carries it without a backend command. The
+preview worker's security test (§8.13) makes `blob:` and `data:` worker
+attacks on purpose, so its own violations are expected and are not counted
+against the "no Trusted Types violations" criterion.
 
 ## 8.9 Supply chain
 
@@ -592,6 +702,19 @@ confirm the main document carries it without a backend command.
   is `info`; `B2C_LOG=debug` raises it. No level ever records project
   content: no block text, generated C++, compiler output, or program input or
   output. A panic hook logs the panic's location, not its message.
+* *Copy bug report* (M3,
+  [07 §7.5.3](07-toolchain-build-run.md#753-diagnostics-capture-and-mapping)) puts a
+  report on the clipboard after the user has read it; nothing is sent. It
+  always holds the app's and the catalog's versions, the platform, the
+  toolchain's kind, version, target and capabilities (never its path), the
+  project's C++ standard and build configuration, and the diagnostic's code
+  and source, with g++'s message in which every quoted name, path and file
+  name is replaced and the lines that quote source code are left out. Only
+  when the user ticks *Include my blocks and the generated C++* (unticked by
+  default) does it also hold g++'s whole message (paths still replaced), the
+  diagnostic's top block as the project file stores it and the generated
+  C++ of its module (the project's name and paths replaced); never another
+  module, the project's name or a path.
 * *Help → Export diagnostics bundle* collects logs, toolchain info and
   settings (no project content unless ticked) into a file the user can review
   before sharing.
@@ -641,9 +764,15 @@ check it.
 **Malicious-project regression suite:** `tests/security/projects/` holds a
 crafted `.b2c` file for **every** threat above that a file can express:
 injection strings, comment splices, bidi text, deep nesting, duplicate keys,
-oversized numbers, Windows device names, prototype-pollution keys, and
-template abuse in packs. Each has an asserted outcome (rejected, or emitted
-safely), and the suite runs on every PR.
+oversized numbers, Windows device names, prototype-pollution keys, type
+terms that are too deep or too wide or carry injected or bidi text,
+prototype keys or a list where one argument belongs, a damaged declaration
+that must not read as a type, and template abuse in packs. Since M3's wave
+W2 it also holds `deep-struct-nesting.b2c`: 64 structs, each holding the one
+before it by value, the innermost with 64 field rows (the most a row extra
+takes), which loads, resolves and analyses clean and builds. Each has an
+asserted outcome (rejected, or emitted safely), and the suite runs on every
+PR. `tests/security/clipboard/` does the same for clipboard payloads.
 
 ## 8.13 Continuous security process
 
@@ -670,16 +799,23 @@ safely), and the suite runs on every PR.
    literally and runs nothing (a canary global stays unset);
 6. navigation to an external URL and `window.open` are blocked;
 7. a trust-relevant change made outside the app (editing `trust.json`, or a
-   define in the project file) returns the project to Restricted Mode.
+   define in the project file) returns the project to Restricted Mode;
+8. script in the page cannot start a worker from a `blob:` or `data:` URL,
+   while the app's own worker script starts, and the preview worker
+   ([ADR-0016](../adr/0016-preview-in-a-web-worker.md)) runs under its own
+   policy (§8.8): `eval` is refused there, and the IPC endpoint, which the
+   page reaches, is not.
 
 They are the specs in `apps/desktop/e2e/specs/security/`, whose README lists
 every case, and `nightly.yml`'s `e2e-security` job runs them on Ubuntu and
 Windows. They act as script injected into the editor would: through Tauri's
 internal `invoke` and `postMessage` (§8.12), never through the app's IPC
-client or the test hook. Their probes have positive controls (a trusted
-build that the compiler watch must see, a marked element that the injection
-probe must find, a reload that the navigation check must notice), so a
-broken probe cannot pass for a refused attack.
+client or the test hook, except that case 8 asks the test hook to probe the
+editor's worker, which script in the page cannot reach. Their probes have
+positive controls (a trusted build that the compiler watch must see, a
+marked element that the injection probe must find, a reload that the
+navigation check must notice, the app's worker script that must start), so
+a broken probe cannot pass for a refused attack.
 
 **Vulnerability handling.** Reports come in through GitHub private
 vulnerability reporting ([/SECURITY.md](../../SECURITY.md)). Fixes are

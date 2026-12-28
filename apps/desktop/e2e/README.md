@@ -20,15 +20,15 @@ machine's folders are scripted, through the app's `e2e-hooks` feature.
   §9.2 (Restricted Mode and trust, save and reload, crash recovery, Stop, exit decoding, closing
   the app, the output flood, the setup page, external changes, the clipboard, settings, the
   variable menus, the connection checker, code-to-block selection, dragging from every category,
-  build and run with input); their launcher (`specs/flows/lib/launch.ts`) keeps one profile across
+  build and run with input, ending a program's input and reading it from a file); their launcher (`specs/flows/lib/launch.ts`) keeps one profile across
   launches. [`specs/security/`](specs/security/README.md) are the security tests of 08 §8.13,
   which run nightly (`nightly.yml`, `e2e-security`), not in the PR job.
 - **Benchmarks and visual diff:** [`bench/`](bench/README.md) (cold start, the preview and edits
   at 1,000 blocks, selecting blocks at 1,000 blocks, the guessing game's selections and edits,
   dragging in a 5,000-block workspace; nightly, with the 10% gate, and in the A/B job on labelled
   pull requests) and
-  [`visual/`](visual/README.md) (the canvas screenshot and the chrome's scenes, light and, on
-  Linux, dark, against per-system baselines). The PR job runs
+  [`visual/`](visual/README.md) (the canvas screenshot and the chrome's scenes, light and dark,
+  against per-system baselines). The PR job runs
   `pnpm --filter @blocks2cpp/desktop run e2e --exclude 'specs/security/**'` and then the visual
   diff; `support/global.ts` clears the Trusted Types and long-task reports, `visual/global.ts`
   only rewrites their summaries.
@@ -61,7 +61,10 @@ WEBKIT_DISABLE_DMABUF_RENDERER=1 xvfb-run -a pnpm --filter @blocks2cpp/desktop r
 ```
 
 `app-close` (in `specs/flows/`) also needs `python3` and libX11, both on Ubuntu runners, to send
-the window its close request.
+the window its close request. `run-input`'s run in a separate terminal window needs the same, a
+terminal the app finds (CI installs `xterm`) and programs contained by a cgroup scope (a systemd
+user manager); where the app reports _Process group only_ or finds no terminal, that test is
+skipped, saying why, and the test of the console's offer to run in the console runs instead.
 
 Only the harness's own unit tests, and those of the flow helpers (`specs/**/*.test.ts`); no app
 needed:
@@ -168,6 +171,21 @@ state in one call of the hook (`flyoutBlockIds` for several toolbox blocks): the
 as the toolbox's delayed rebuild, can run between two calls. Before an undo, wait for the change's
 delivery (`waitForDelivery`), not only for the change on the live canvas: Blockly puts a change on
 its undo stack only when it delivers the change's events, after the next animation frame.
+
+Write each test so that it also passes in a small window, such as 800 × 560:
+
+- Before clicking anything on the canvas (a field, an inline ⊕ or ⊖), bring it into the visible
+  canvas with `fieldOf`, or `centerOn` and then `bringIntoView`. The toolbox's flyout stays open
+  over the canvas's left part and, at 1024 × 768, covers blocks in `main`; WebDriver's
+  `isDisplayed` does not see that.
+- `flyoutGrabPoint` finds a toolbox block below the flyout's visible part by dragging the flyout's
+  scrollbar down, at most half a view per step, until the block shows or the handle reaches the
+  bottom of its track. With many categories the handle is only a few pixels tall.
+- `panCanvas` starts its drag where the whole pan fits: blocks along the canvas's top or left can
+  leave an empty spot only by its far edge.
+- The console's header can take two lines, which leaves the terminal only a few rows. To read a
+  line that has moved into the scrollback, find its row with the hook's `consoleScreen` and turn
+  the view to it with `scrollConsoleLines` before reading the rows on screen.
 
 ## Test IDs
 

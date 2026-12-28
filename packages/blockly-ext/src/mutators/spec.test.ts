@@ -43,6 +43,10 @@ describe('mutatorLabelRegion', () => {
     for (const block of BLOCK_DEFS) {
       expect(mutatorLabelRegion(block) !== null, block.id).toBe(block.id in TEST_MUTATOR_FOR_BLOCK);
     }
+    // The table names catalog blocks only (docs/plans/m3-contracts/w2.md §2.13, §5.3).
+    expect(new Set(Object.keys(TEST_MUTATOR_FOR_BLOCK))).toEqual(
+      new Set(BLOCK_DEFS.filter((block) => mutatorLabelRegion(block) !== null).map((b) => b.id)),
+    );
   });
 });
 
@@ -100,7 +104,17 @@ describe('variadicSpec', () => {
     expect(() => variadicSpec(noCount)).toThrow(/count/);
     const badCount: BlockDefJson = {
       ...base,
-      extra: [{ name: 'itemCount', kind: 'count', min: null, max: 3, default: 1, types: [] }],
+      extra: [
+        {
+          name: 'itemCount',
+          kind: 'count',
+          min: null,
+          max: 3,
+          default: 1,
+          types: [],
+          typeClass: null,
+        },
+      ],
     };
     expect(() => variadicSpec(badCount)).toThrow(/minimum/);
     const twoFields: BlockDefJson = {
@@ -127,12 +141,35 @@ describe('paramsSpec', () => {
     const spec = paramsSpec(def('func.define'));
     expect(spec).toEqual({
       kind: 'params',
+      rowKind: 'params',
       blockType: 'func.define',
       groupLeading: ['with'],
       name: 'params',
       max: 16,
-      types: ['int', 'double', 'bool', 'char', 'std::string'],
-      anchorArgs: ['RETURNS', 'BODY'],
+      types: [
+        'int',
+        'double',
+        'bool',
+        'char',
+        'std::string',
+        '{"std::vector":"int"}',
+        '{"std::vector":"double"}',
+        '{"std::vector":"std::string"}',
+      ],
+      typeClass: 'value',
+      // A row's default value (w2.md §2.8, package C2), typed by its parameter.
+      rowInputs: [
+        {
+          name: 'DEFAULT',
+          check: 'any',
+          optional: true,
+          repeat: { count: 'params', plus: 0 },
+          default: [],
+          type: { kind: 'param', field: 'NAME' },
+          assign: false,
+        },
+      ],
+      anchorArgs: ['RETURNS', 'SHARED', 'BODY'],
     });
   });
 
@@ -140,7 +177,17 @@ describe('paramsSpec', () => {
     expect(() => paramsSpec(def('io.print'))).toThrow(MutatorConfigError);
     const noTypes: BlockDefJson = {
       ...def('func.define'),
-      extra: [{ name: 'params', kind: 'params', min: null, max: 16, default: null, types: [] }],
+      extra: [
+        {
+          name: 'params',
+          kind: 'params',
+          min: null,
+          max: 16,
+          default: null,
+          types: [],
+          typeClass: null,
+        },
+      ],
     };
     expect(() => paramsSpec(noTypes)).toThrow(/types/);
   });

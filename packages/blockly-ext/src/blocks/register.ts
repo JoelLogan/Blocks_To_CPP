@@ -11,15 +11,20 @@ import * as Blockly from 'blockly/core';
 
 import { createCatalogField, registerB2cFields } from '../fields/register';
 import { BLOCK_DEFS, type BlockDefJson } from '../generated/catalog';
+import { multiModule } from '../services';
 import { registerExpressionShadows } from '../shadows/register';
 import { visibleInvisibles } from '../text';
 import { blockStyleFor } from '../theme/themes';
 import { catalogFieldOptions } from './catalog';
 import { registerB2cCss } from './css';
+import { blockLabelMode } from './labelMode';
+import { blockLabelParts, optionLabel, type LabelMode } from './labels';
 import { blockLayout, type BlockLayout, type LayoutItem } from './layout';
+import { applyMenuMarks } from './marks';
 import { MUTATOR_FOR_BLOCK } from './mutators';
 import { registerPlaceholderBlock } from './placeholder';
 import { applyShape } from './shape';
+import { applyShownWhileTicked } from './ticked';
 
 /** A block could not be built as its definition says (a missing mutator, a bad catalog entry). */
 export class BlockRegistrationError extends Error {
@@ -46,15 +51,35 @@ export function registerB2cBlocks(): void {
   registerPlaceholderBlock();
 }
 
-/** The Blockly definition (`init`) of one catalog block. */
+/**
+ * The Blockly definition (`init`) of one catalog block. A block is laid out in the label mode in
+ * effect when it is built (./labelMode.ts): in the C++ mode from its C++ template when that names
+ * every part, with its menus' C++ option texts (./labels.ts). In a project with several modules
+ * (the services' `multiModule`), a definition shows its *share with other modules* checkbox
+ * (./layout.ts, `SHARED_SHOWN_ON`); otherwise the checkbox is there but hidden. Every layout has the
+ * same fields and inputs, so a block's state depends on neither.
+ */
 export function blockDefinition(def: BlockDefJson): { init: (this: Blockly.Block) => void } {
-  const layout = blockLayout(def);
+  // One layout per label mode and module count (one or several), made when first needed.
+  const layouts = new Map<string, BlockLayout>();
+  const layoutIn = (mode: LabelMode, several: boolean): BlockLayout => {
+    const key = `${mode}:${several ? 'modules' : 'module'}`;
+    let layout = layouts.get(key);
+    if (layout === undefined) {
+      layout = blockLayout(def, blockLabelParts(def, mode), { multiModule: several });
+      layouts.set(key, layout);
+    }
+    return layout;
+  };
   const mutator = MUTATOR_FOR_BLOCK[def.id];
   const tooltip = visibleInvisibles(def.help);
   return {
     init(this: Blockly.Block): void {
-      buildInputs(this, def, layout);
-      applyShape(this, def.shape);
+      const mode = blockLabelMode();
+      buildInputs(this, def, layoutIn(mode, multiModule()), mode);
+      applyShownWhileTicked(this);
+      applyMenuMarks(this, def);
+      applyShape(this, def.shape, def.namespaceMember === true);
       this.setStyle(blockStyleFor(def.category, def.shape));
       this.setTooltip(tooltip);
       this.setInputsInline(true);
@@ -70,7 +95,12 @@ export function blockDefinition(def: BlockDefJson): { init: (this: Blockly.Block
   };
 }
 
-function buildInputs(block: Blockly.Block, def: BlockDefJson, layout: BlockLayout): void {
+function buildInputs(
+  block: Blockly.Block,
+  def: BlockDefJson,
+  layout: BlockLayout,
+  mode: LabelMode,
+): void {
   for (const input of layout.inputs) {
     let created: Blockly.Input;
     switch (input.kind) {
@@ -86,7 +116,7 @@ function buildInputs(block: Blockly.Block, def: BlockDefJson, layout: BlockLayou
         break;
     }
     for (const item of input.items) {
-      appendItem(block, created, def, item);
+      appendItem(block, created, def, item, mode);
     }
   }
 }
@@ -96,17 +126,34 @@ function appendItem(
   input: Blockly.Input,
   def: BlockDefJson,
   item: LayoutItem,
+  mode: LabelMode,
 ): void {
   if (item.kind === 'label') {
-    input.appendField(new Blockly.FieldLabel(item.text));
+    const label = new Blockly.FieldLabel(item.text);
+    input.appendField(label);
+    if (item.hidden === true) {
+      label.setVisible(false);
+    }
     return;
   }
   const fieldDef = def.fields.find((field) => field.name === item.name);
   if (fieldDef === undefined) {
     throw new BlockRegistrationError(`The block ${def.id} has no field ${item.name}.`);
   }
-  input.appendField(
-    createCatalogField(fieldDef, catalogFieldOptions(block.type, fieldDef.name)),
-    fieldDef.name,
-  );
+  const shown =
+    mode === 'cpp' && fieldDef.kind === 'dropdown'
+      ? {
+          ...fieldDef,
+          options: fieldDef.options.map(
+            ([label, value]) =>
+              [optionLabel(def.id, fieldDef.name, value, label, mode), value] as const,
+          ),
+        }
+      : fieldDef;
+  const field = createCatalogField(shown, catalogFieldOptions(block.type, fieldDef.name));
+  input.appendField(field, fieldDef.name);
+  if (item.hidden === true) {
+    // Kept with its value, not shown (the SHARED field of a single-module project, w2.md §2.1).
+    field.setVisible(false);
+  }
 }

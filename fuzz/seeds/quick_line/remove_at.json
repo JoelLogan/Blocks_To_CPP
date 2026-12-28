@@ -1,0 +1,1 @@
+{"tokens":[{"ref":"sym_v"},{"op":"."},{"text":"erase"},{"op":"("},{"ref":"sym_v"},{"op":"."},{"text":"begin"},{"op":"("},{"op":")"},{"op":"+"},{"num":"1"},{"op":")"}],"names":["v","v"]}

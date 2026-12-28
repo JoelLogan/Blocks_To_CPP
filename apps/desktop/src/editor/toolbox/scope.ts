@@ -23,11 +23,12 @@
  * from the workspace, whose block IDs are the project's.
  */
 import type { SymbolInfo } from '@blocks2cpp/b2c-core-wasm';
-import { B2cSymbolDeclField, isPlaceholder } from '@blocks2cpp/blockly-ext';
-import type * as Blockly from 'blockly/core';
+import { B2cSymbolDeclField, catalogBlock, isPlaceholder } from '@blocks2cpp/blockly-ext';
+import * as Blockly from 'blockly/core';
 
+import { catalogFieldsOf } from '../sync/catalog';
 import { descendantsOf } from '../sync/traverse';
-import type { DefaultNameKind } from './names';
+import { DEFAULT_NAME_KINDS, NAME_SCOPES, type DefaultNameKind } from './names';
 
 /** The block that starts the program. */
 export const MAIN_TYPE = 'program.main';
@@ -39,10 +40,6 @@ export const DECLARE_TYPE = 'var.declare';
 export const BODY_INPUT = 'BODY';
 /** The name field of a declaration block. */
 export const NAME_FIELD = 'NAME';
-/** The counted loop, whose counter is a declaration. */
-const COUNTED_LOOP_TYPE = 'control.for_range';
-/** The counter field of a counted loop. */
-const COUNTER_FIELD = 'VAR';
 
 /** The most statements walked along one list (a project holds at most 100,000 blocks, 05 §5.6). */
 const MAX_LIST_LENGTH = 100_000;
@@ -141,6 +138,60 @@ export function bySymbolOrder(a: SymbolInfo, b: SymbolInfo): number {
     return a.name < b.name ? -1 : 1;
   }
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/** The kinds of the definitions a module sees everywhere in it, which the scope query keys. */
+const DEFINITION_KINDS: ReadonlySet<SymbolInfo['kind']> = new Set([
+  'function',
+  'struct',
+  'enum',
+  'global',
+  'namespace',
+]);
+
+/**
+ * The other modules' shared definitions that module `active` sees, as the scope query of
+ * `source` answers at one of its definitions (06 §6.5): there no local name is visible, so the
+ * answer is the module's definitions, then each definition another module shares that no
+ * definition of the module hides. One hides it only with its name in the same namespaces
+ * (w3-modules.md §2.1, 06 §6.14.7): an own `::count` hides a shared `::count`, not a shared
+ * `geo::count`, whatever their kinds (an own global `count` hides a shared function `count`).
+ * The answer is the same at every definition of the module, so the first that has one gives it.
+ * `null` while the module has no definition (nothing of its own hides a shared one, and the query
+ * lists every one); empty while none of its definitions has an answer (nothing says what the
+ * module sees).
+ *
+ * The toolbox's *Your functions* and *new … with* (./contents.ts) and the type fields' menus and
+ * the type picker (the symbol service's `userTypes`, ../services/symbols.ts) list the other
+ * modules' shared definitions by it.
+ */
+export function sharedDefinitionsSeen(
+  source: SymbolSource,
+  active: string | null,
+  all: readonly SymbolInfo[] = source.allSymbols(),
+): ReadonlySet<string> | null {
+  let defined = false;
+  for (const symbol of all) {
+    if (symbol.module !== active || !DEFINITION_KINDS.has(symbol.kind)) {
+      continue;
+    }
+    defined = true;
+    const answer = source.symbolsAt(symbol.declBlock, null);
+    if (answer !== null) {
+      return new Set(
+        answer.flatMap((seen) => (seen.module !== active && seen.shared === true ? [seen.id] : [])),
+      );
+    }
+  }
+  return defined ? new Set() : null;
+}
+
+/**
+ * Whether `symbol` is another module's shared definition that the module sees, by
+ * {@link sharedDefinitionsSeen}'s answer `seen`.
+ */
+export function seenShared(symbol: SymbolInfo, seen: ReadonlySet<string> | null): boolean {
+  return symbol.shared === true && (seen === null || seen.has(symbol.id));
 }
 
 /**
@@ -427,8 +478,34 @@ export function declaredName(block: Blockly.Block): string | null {
 }
 
 /**
- * The names the `var.declare` blocks of a statement list declare, from `first` on, leaving out
- * `except` (a declaration whose own name is being chosen).
+ * The names a block declares into the statement list it is in (visible after it there): its
+ * declaration fields whose default-name kind has the `list` scope (./names.ts): a `create` block's
+ * variable, and an opened file (docs/plans/m3-contracts/w2.md §2.13).
+ */
+function listDeclaredNames(block: Blockly.Block): string[] {
+  const kinds = Object.hasOwn(DEFAULT_NAME_KINDS, block.type)
+    ? DEFAULT_NAME_KINDS[block.type]
+    : undefined;
+  if (kinds === undefined) {
+    return [];
+  }
+  const names: string[] = [];
+  for (const [field, kind] of Object.entries(kinds)) {
+    if (NAME_SCOPES[kind] !== 'list') {
+      continue;
+    }
+    const decl = block.getField(field);
+    const name = decl instanceof B2cSymbolDeclField ? (decl.getDecl()?.name ?? null) : null;
+    if (name !== null) {
+      names.push(name);
+    }
+  }
+  return names;
+}
+
+/**
+ * The names the blocks of a statement list declare into it (`create` blocks, opened files), from
+ * `first` on, leaving out `except` (a declaration whose own name is being chosen).
  */
 function namesDeclaredFrom(
   first: Blockly.Block | null,
@@ -437,9 +514,8 @@ function namesDeclaredFrom(
   const names = new Set<string>();
   let current = first;
   for (let steps = 0; current !== null && steps < MAX_LIST_LENGTH; steps += 1) {
-    if (current.type === DECLARE_TYPE && current !== except) {
-      const name = declaredName(current);
-      if (name !== null) {
+    if (current !== except) {
+      for (const name of listDeclaredNames(current)) {
         names.add(name);
       }
     }
@@ -449,21 +525,88 @@ function namesDeclaredFrom(
 }
 
 /**
+ * The names a block's own declaration fields declare, read from the catalog's `symbol_decl` fields
+ * (the parts of a repeated one included, w2.md §2.13); none for a block outside the catalog.
+ */
+export function blockDeclaredNames(block: Blockly.Block): string[] {
+  const def = catalogBlock(block.type);
+  if (def === undefined) {
+    return [];
+  }
+  const names: string[] = [];
+  for (const { def: definition, field } of catalogFieldsOf(block, def)) {
+    if (definition.kind !== 'symbol_decl' || !(field instanceof B2cSymbolDeclField)) {
+      continue;
+    }
+    const name = field.getDecl()?.name ?? null;
+    if (name !== null) {
+      names.push(name);
+    }
+  }
+  return names;
+}
+
+/**
  * The names the local declarations nested anywhere in a statement list declare, from `first` on:
- * its `create` blocks' variables and its counted loops' counters, in nested lists too.
+ * every declaration field of its blocks (`create` blocks' variables, loops' counters and items,
+ * caught errors), in nested lists too.
  */
 function localNamesInside(first: Blockly.Block | null): Set<string> {
   const names = new Set<string>();
   for (const block of first === null ? [] : descendantsOf(first)) {
-    const field =
-      block.type === DECLARE_TYPE
-        ? block.getField(NAME_FIELD)
-        : block.type === COUNTED_LOOP_TYPE
-          ? block.getField(COUNTER_FIELD)
-          : null;
-    const name = field instanceof B2cSymbolDeclField ? (field.getDecl()?.name ?? null) : null;
-    if (name !== null) {
+    for (const name of blockDeclaredNames(block)) {
       names.add(name);
+    }
+  }
+  return names;
+}
+
+/** The names declared inside every statement list of a block (its bodies, its catch parts). */
+function localNamesInBodies(block: Blockly.Block): Set<string> {
+  const names = new Set<string>();
+  for (const input of block.inputList) {
+    if (input.type !== Blockly.inputs.inputTypes.STATEMENT) {
+      continue;
+    }
+    for (const name of localNamesInside(input.connection?.targetBlock() ?? null)) {
+      names.add(name);
+    }
+  }
+  return names;
+}
+
+/** The module's definitions other than `block`: analysed and on the canvas (w2.md §2.13). */
+function definitionNames(
+  workspace: Blockly.Workspace,
+  block: Blockly.Block,
+  source: SymbolSource,
+): Set<string> {
+  const names = addNames(
+    new Set(),
+    source.allSymbols().filter(
+      (symbol) =>
+        symbol.declBlock !== block.id &&
+        (symbol.kind === 'function' ||
+          symbol.kind === 'struct' ||
+          symbol.kind === 'enum' ||
+          // `global` comes with W2's symbol kinds (w2.md §2.7); the wire type may not have it.
+          (symbol.kind as string) === 'global'),
+    ),
+  );
+  for (const top of workspace.getTopBlocks(false)) {
+    if (top === block) {
+      continue;
+    }
+    const kinds = Object.hasOwn(DEFAULT_NAME_KINDS, top.type)
+      ? DEFAULT_NAME_KINDS[top.type]
+      : undefined;
+    for (const [field, kind] of Object.entries(kinds ?? {})) {
+      const scope = NAME_SCOPES[kind];
+      const decl = top.getField(field);
+      const name = decl instanceof B2cSymbolDeclField ? (decl.getDecl()?.name ?? null) : null;
+      if ((scope === 'module' || scope === 'function') && name !== null) {
+        names.add(name);
+      }
     }
   }
   return names;
@@ -515,8 +658,13 @@ export function takenNamesAtInsertion(point: InsertionPoint, source: SymbolSourc
  *   what follows (03 §3.3), and its body shares the counter's scope (a `create` there with the
  *   counter's name is `B2C-E0210`), while a counter or variable deeper in would hide it
  *   (`B2C-W0501`);
- * - a function: every other function, analysed or on the canvas (function names are unique,
- *   `B2C-E0211`).
+ * - a function: every other function, analysed or on the canvas (overloads are named by hand: a
+ *   new function's name stays unique, so it is never a second `area` a call can't tell apart,
+ *   `B2C-E0211`);
+ * - W2's declarations by the scope of their kind (./names.ts, `NAME_SCOPES`): an opened file as a
+ *   variable; a loop's item, a map's key and value, a file's line and a caught error as a loop
+ *   counter (the names in every statement list of the block); a struct, an enum or a global as a
+ *   definition of the module (every other one, `B2C-E0210`).
  */
 export function takenNamesAtDrop(
   workspace: Blockly.Workspace,
@@ -537,11 +685,17 @@ export function takenNamesAtDrop(
     }
     return names;
   }
+  const scope = NAME_SCOPES[kind];
+  if (scope === 'module' || scope === 'row') {
+    return definitionNames(workspace, block, source);
+  }
   const names = addNames(new Set(), symbolsAtConnection(workspace, block, source));
   const inScope =
-    kind === 'variable'
+    scope === 'list'
       ? namesDeclaredFrom(firstOfList(block), block)
-      : localNamesInside(block.getInputTargetBlock(BODY_INPUT));
+      : kind === 'loop'
+        ? localNamesInside(block.getInputTargetBlock(BODY_INPUT))
+        : localNamesInBodies(block);
   for (const name of inScope) {
     names.add(name);
   }

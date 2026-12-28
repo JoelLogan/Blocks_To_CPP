@@ -20,8 +20,9 @@ import {
   type DialogService,
 } from '../../app/dialogs';
 import { resetAppStore, useAppStore } from '../../app/store';
-import { documentFixture } from '../../app/testing/fixtures';
+import { documentFixture, settingsFixture, toolchainFixture } from '../../app/testing/fixtures';
 import { latestTimings, resetTimings } from '../../lib/timing';
+import { setBlockLabelMode } from '@blocks2cpp/blockly-ext';
 import { createSymbolServices, installEditorServices, servicesSessionHooks } from '../services';
 import { ICON_CLASS, CATEGORY_CLASS } from './category';
 import {
@@ -40,6 +41,7 @@ import { argLabelField } from './inflater';
 import type { MakeVariableResult } from './makeVariable';
 import { analysisSymbolSource, createToolboxPlugin } from './plugin';
 import {
+  FLYOUT_TEST_TIMEOUT_MS,
   disposeTestWorkspaces,
   editorContext,
   fakeCore,
@@ -50,6 +52,9 @@ import {
   storeAnalysis,
   symbolFixture,
 } from './testing';
+
+// Each test here shows the flyout of every catalog block (FLYOUT_TEST_TIMEOUT_MS).
+vi.setConfig({ testTimeout: FLYOUT_TEST_TIMEOUT_MS });
 
 beforeAll(() => {
   setUpToolboxBlocks();
@@ -408,7 +413,7 @@ describe('the toolbox plugin with the continuous toolbox', () => {
     const workspace = attached('continuous');
     await settle();
     // A text variable in main beside guess.
-    const label = symbolFixture('s_label', 'label', { declBlock: 'decl', type: 'string' });
+    const label = symbolFixture('s_label', 'label', { declBlock: 'decl', type: 'std::string' });
     publishPreview([factorial, guess, label, n]);
     await settle();
     const valueOf = (block: Blockly.Block): readonly TokenJson[] | null => {
@@ -774,6 +779,7 @@ describe('names in the flyout after a rename', () => {
       core: () => fakeCore(SCOPES),
       preview: () => useAppStore.getState().analysis.preview,
       workspace,
+      activeModule: () => useAppStore.getState().project?.activeModuleId ?? null,
     });
     detachers.push(
       installEditorServices({
@@ -1051,5 +1057,72 @@ describe('the analysis symbol source', () => {
     };
     expect(analysisSymbolSource(useAppStore, () => trapped).symbolsAt('x', null)).toEqual([]);
     expect(analysisSymbolSource(useAppStore, () => null).symbolsAt('x', null)).toEqual([]);
+  });
+});
+
+describe('the toolbox and the editor mode (w4-editor-tools.md §2.1)', () => {
+  afterEach(() => {
+    setBlockLabelMode('friendly');
+  });
+
+  /** Puts the editor settings in the store. */
+  function setEditorSettings(editor: { blockLabels: 'friendly' | 'cpp'; showAdvanced: boolean }) {
+    useAppStore.setState({ settings: { value: settingsFixture({ editor }), notices: [] } });
+  }
+
+  it('shows the advanced blocks once Show advanced blocks is on, and hides them again', async () => {
+    setEditorSettings({ blockLabels: 'friendly', showAdvanced: false });
+    const workspace = attached('continuous');
+    await settle();
+    const types = () => flyoutBlocks(workspace).map((block) => block.type);
+    expect(types()).not.toContain('control.fallthrough');
+    expect(types()).not.toContain('program.check');
+    setEditorSettings({ blockLabels: 'friendly', showAdvanced: true });
+    await settle();
+    expect(types()).toContain('control.fallthrough');
+    expect(types()).toContain('program.check');
+    setEditorSettings({ blockLabels: 'friendly', showAdvanced: false });
+    await settle();
+    expect(types()).not.toContain('control.fallthrough');
+  });
+
+  it('builds its blocks again in the C++ labels when the label mode changes', async () => {
+    setEditorSettings({ blockLabels: 'friendly', showAdvanced: false });
+    const workspace = attached('continuous');
+    await settle();
+    const firstText = () =>
+      flyoutBlocks(workspace)
+        .find((block) => block.type === 'coll.add')
+        ?.inputList[0]?.fieldRow[0]?.getText();
+    expect(firstText()).toBe('add');
+    const toolbox = workspace.getToolbox();
+    if (!(toolbox instanceof B2cContinuousToolbox)) {
+      throw new Error('no continuous toolbox');
+    }
+    const builds = vi.spyOn(toolbox, 'flyoutContents');
+    // The editor sets the blocks' mode first (gating's installLabelMode), then the store changes.
+    setBlockLabelMode('cpp');
+    setEditorSettings({ blockLabels: 'cpp', showAdvanced: false });
+    await settle();
+    expect(firstText()).not.toBe('add');
+    // Rebuilt once, not once for the new definition and again for the refresh.
+    expect(builds).toHaveBeenCalledTimes(1);
+    builds.mockRestore();
+  });
+
+  it('keeps its blocks when a toolchain is found and nothing it shows changes', async () => {
+    setEditorSettings({ blockLabels: 'friendly', showAdvanced: false });
+    const workspace = attached('continuous');
+    await settle();
+    const ids = () => flyoutBlocks(workspace).map((block) => block.id);
+    const before = ids();
+    useAppStore.setState((state) => ({
+      toolchains: {
+        ...state.toolchains,
+        list: [toolchainFixture({ selected: true, usable: true })],
+      },
+    }));
+    await settle();
+    expect(ids()).toEqual(before);
   });
 });

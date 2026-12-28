@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use b2c_codegen::{CodegenOptions, generate};
 use b2c_ir::diag::Severity;
 use b2c_ir::source_map::FileKind;
-use b2c_lang::{Analysis, analyze};
+use b2c_lang::Analysis;
 use b2c_model::Document;
 use serde_json::Value;
 
@@ -54,7 +54,11 @@ fn catalog_defaults() -> BTreeMap<String, Vec<DefaultInput>> {
     for path in paths {
         let text = std::fs::read_to_string(&path).expect("catalog file");
         let file: toml::Table = toml::from_str(&text).expect("catalog TOML");
-        for block in file["block"].as_array().expect("[[block]]") {
+        // A file of W2's families has no blocks until its package fills it.
+        let blocks = file
+            .get("block")
+            .map(|blocks| blocks.as_array().expect("[[block]]"));
+        for block in blocks.into_iter().flatten() {
             let id = block["id"].as_str().expect("block id").to_owned();
             let extra_default = |key: &str| -> u64 {
                 block
@@ -232,7 +236,7 @@ fn defaults_follow_the_catalog() {
 fn examples_analyse_without_errors_or_warnings() {
     let mut problems = Vec::new();
     for (name, document) in examples() {
-        let analysis = analyze(&document);
+        let analysis = common::analyse(&document);
         if !analysis.diagnostics.is_empty() {
             problems.push(format!("{name}:\n{}", render(&analysis)));
         }
@@ -249,7 +253,7 @@ fn examples_analyse_without_errors_or_warnings() {
         assert_eq!(analysis.program.modules.len(), document.modules.len(), "{name}");
         // Analysing twice gives the same result.
         assert_eq!(
-            analyze(&document),
+            common::analyse(&document),
             analysis,
             "{name}: analysis is not deterministic"
         );
@@ -267,7 +271,7 @@ fn examples_generate_cpp_that_compiles() {
         return;
     }
     for (name, document) in examples() {
-        let analysis = analyze(&document);
+        let analysis = common::analyse(&document);
         let options = CodegenOptions {
             project_name: document.project.name.clone(),
             ..CodegenOptions::default()
@@ -279,6 +283,13 @@ fn examples_generate_cpp_that_compiles() {
             .filter(|file| file.kind == FileKind::Source)
             .collect();
         assert!(!sources.is_empty(), "{name}: no source files");
+        // The generated files side by side, where a `.cpp` of several
+        // modules finds the headers it includes.
+        let folder = std::env::temp_dir().join(format!("b2c-lang-examples-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder for the generated files");
+        for file in &project.files {
+            std::fs::write(folder.join(&file.path), &file.contents).expect("a generated file");
+        }
         for file in sources {
             assert!(
                 !file.contents.contains("/* error */"),
@@ -286,12 +297,13 @@ fn examples_generate_cpp_that_compiles() {
                 file.path,
                 file.contents
             );
-            if let Err(messages) = common::gxx::syntax_check(&file.contents, true) {
+            if let Err(messages) = common::gxx::syntax_check_in(&file.contents, true, &folder) {
                 panic!(
                     "g++ rejected {name} ({}):\n{messages}\n--- source ---\n{}",
                     file.path, file.contents
                 );
             }
         }
+        std::fs::remove_dir_all(&folder).expect("the generated files removed");
     }
 }

@@ -1,11 +1,21 @@
 /** The editor services: names, scope, static types, dialogs and their installation. */
-import type { BdmDocument, CoreWasm, PreviewResult, SymbolInfo } from '@blocks2cpp/b2c-core-wasm';
+import type {
+  BdmDocument,
+  CoreWasm,
+  PreviewResult,
+  ScopeIndex,
+  SymbolInfo,
+} from '@blocks2cpp/b2c-core-wasm';
 import {
+  B2cSymbolDeclField,
   B2cSymbolRefField,
+  BLOCK_DEFS,
+  configureMutators,
   DEFAULT_EDITOR_SERVICES,
   EXPR_SHADOW_TYPE,
   getEditorServices,
   isExprShadowType,
+  prim,
   refreshMutatorLabels,
   resetEditorServices,
 } from '@blocks2cpp/blockly-ext';
@@ -13,7 +23,7 @@ import * as Blockly from 'blockly/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DialogService } from '../../app/dialogs/service';
-import { useAppStore } from '../../app/store';
+import { NO_SCOPE, useAppStore } from '../../app/store';
 import { documentFixture, previewFixture } from '../../app/testing/fixtures';
 import {
   disposeWorkspaces,
@@ -32,8 +42,10 @@ import {
   fieldDialogs,
   installEditorServices,
   MAX_LAST_KNOWN_NAMES,
+  registerEditorBlocks,
   SymbolNames,
 } from './index';
+import { isDeclaringBlock } from './symbols';
 
 const realCore = await testCore();
 
@@ -121,7 +133,7 @@ describe('the symbol provider and the type oracle', () => {
   const preview: PreviewResult = {
     ...previewFixture(),
     blockTypes: JSON.parse(
-      '{"b_get": "double", "__proto__": "bool", "b_bad": "nonsense"}',
+      '{"b_get": "double", "__proto__": "bool", "b_bad": "nonsense", "b_m2": "string"}',
     ) as never,
     symbols: [
       symbol('s_x', 'x', { type: 'char' }),
@@ -142,6 +154,7 @@ describe('the symbol provider and the type oracle', () => {
       core: () => core,
       preview: () => current,
       workspace: headlessWorkspace(),
+      activeModule: () => 'mod_main',
     });
     expect(services.symbols.symbolsAt('b1', null)).toEqual([]);
     core = { symbolsInScope } as unknown as CoreWasm;
@@ -158,6 +171,50 @@ describe('the symbol provider and the type oracle', () => {
     expect(services.symbols.nameOf('s_x')).toBe('renamed');
   });
 
+  it('answers from the store’s scope index first, nothing with NO_SCOPE (w5-performance.md §10.3)', () => {
+    const symbolsInScope = vi.fn(() => [symbol('s_core', 'core')]);
+    const core = { symbolsInScope } as unknown as CoreWasm;
+    const fromIndex = [symbol('s_x', 'x')];
+    const symbolsAt = vi.fn(() => fromIndex);
+    let index: ScopeIndex | typeof NO_SCOPE | null = { symbolsAt } as unknown as ScopeIndex;
+    const services = createSymbolServices({
+      core: () => core,
+      preview: () => preview,
+      scope: () => index,
+      workspace: headlessWorkspace(),
+      activeModule: () => 'mod_main',
+    });
+    expect(services.symbols.symbolsAt('b1', 'BODY')).toEqual(fromIndex);
+    expect(symbolsAt).toHaveBeenCalledWith('b1', 'BODY');
+    expect(symbolsInScope).not.toHaveBeenCalled();
+    // The worker previews, but no index fits: no answer (a canvas block falls back to its place).
+    index = NO_SCOPE;
+    expect(
+      analysisScope({ core: () => core, preview: () => preview, scope: () => index }).symbolsAt(
+        'b1',
+        null,
+      ),
+    ).toBeNull();
+    expect(symbolsInScope).not.toHaveBeenCalled();
+    // A preview made on the main thread: the core answers.
+    index = null;
+    expect(services.symbols.symbolsAt('b1', null)).toEqual([symbol('s_core', 'core')]);
+    // The type oracle's remembered answers follow the index.
+    index = { symbolsAt } as unknown as ScopeIndex;
+    const workspace = headlessWorkspace();
+    const block = workspace.newBlock('var.get', 'b1');
+    const oracle = createSymbolServices({
+      core: () => core,
+      preview: () => preview,
+      scope: () => index,
+      workspace,
+      activeModule: () => 'mod_main',
+    }).types;
+    expect(oracle.visibleAt?.('s_x', block, null)).toBe(true);
+    index = null;
+    expect(oracle.visibleAt?.('s_x', block, null)).toBe(false);
+  });
+
   it('answers nothing from a core that fails (a trap)', () => {
     const trapped = {
       symbolsInScope: () => {
@@ -171,6 +228,7 @@ describe('the symbol provider and the type oracle', () => {
       core: () => trapped,
       preview: () => preview,
       workspace: headlessWorkspace(),
+      activeModule: () => 'mod_main',
     });
     expect(services.symbols.symbolsAt('b1', null)).toEqual([]);
   });
@@ -178,7 +236,12 @@ describe('the symbol provider and the type oracle', () => {
   it('gives the analysed type of a block, or the type of the symbol a reference names', () => {
     let current: PreviewResult | null = null;
     const workspace = headlessWorkspace();
-    const { types } = createSymbolServices({ core: () => null, preview: () => current, workspace });
+    const { types } = createSymbolServices({
+      core: () => null,
+      preview: () => current,
+      workspace,
+      activeModule: () => 'mod_main',
+    });
     const block = (type: string, id: string): Blockly.Block => {
       const created = workspace.newBlock(type, id);
       created.initModel();
@@ -187,18 +250,39 @@ describe('the symbol provider and the type oracle', () => {
     const getter = block('var.get', 'b_get');
     expect(types.outputTypeOf(getter)).toBeNull();
     current = preview;
-    expect(types.outputTypeOf(getter)).toBe('double');
+    expect(types.outputTypeOf(getter)).toEqual(prim('double'));
     // IDs are looked up as own keys only; values that are not static types are ignored.
-    expect(types.outputTypeOf(block('math.number', '__proto__'))).toBe('bool');
+    expect(types.outputTypeOf(block('math.number', '__proto__'))).toEqual(prim('bool'));
     expect(types.outputTypeOf(block('math.number', 'b_bad'))).toBeNull();
+    // M2's `string` is not a type term: the wire says `std::string` (types.md §3.1).
+    expect(types.outputTypeOf(block('math.number', 'b_m2'))).toBeNull();
 
     const fresh = block('var.get', 'b_new');
     (fresh.getField('VAR') as B2cSymbolRefField).setRef({ ref: 's_x' });
-    expect(types.outputTypeOf(fresh)).toBe('char');
+    expect(types.outputTypeOf(fresh)).toEqual(prim('char'));
     const call = block('func.call', 'b_call');
     (call.getField('FUNC') as B2cSymbolRefField).setRef({ ref: 's_fn' });
-    expect(types.outputTypeOf(call)).toBe('double');
+    expect(types.outputTypeOf(call)).toEqual(prim('double'));
     expect(types.outputTypeOf(block('math.number', 'b_other'))).toBeNull();
+  });
+});
+
+describe('the blocks that declare names into lists', () => {
+  /** A block of a type, with every checkbox ticked. */
+  function stub(type: string): Blockly.Block {
+    return { type, getField: () => ({ getValue: () => true }) } as unknown as Blockly.Block;
+  }
+
+  it('are every catalog block with a declaration field but the definitions without a body (w2.md §2.13, §5.3)', () => {
+    for (const def of BLOCK_DEFS) {
+      const declares = def.fields.some((field) => field.kind === 'symbol_decl');
+      // A definition without a body (a struct, an enum, a global) declares its names into the
+      // module only; a function declares its parameters into its body. A namespace's mouth holds
+      // definitions, not a body (w3-modules.md §2.12).
+      const body = def.statements.some((statement) => statement.definitions !== true);
+      const expected = declares && (def.shape !== 'definition' || body);
+      expect(isDeclaringBlock(stub(def.id)), def.id).toBe(expected);
+    }
   });
 });
 
@@ -256,6 +340,7 @@ describe('the scope of a block’s menus', () => {
       core: () => core,
       preview: () => analysed,
       workspace,
+      activeModule: () => 'mod_main',
     });
     return { workspace, loose, services, symbolsInScope };
   }
@@ -388,6 +473,7 @@ describe('the parameters of the function a call names', () => {
       core: () => ({ symbolsInScope }) as unknown as CoreWasm,
       preview: () => current,
       workspace,
+      activeModule: () => 'mod_main',
     });
     expect(symbols.functionParams?.('call', 's_greet')).toBeNull();
     current = { ...previewFixture(), symbols: [greet, elsewhere, symbol('s_x', 'x')] };
@@ -399,6 +485,225 @@ describe('the parameters of the function a call names', () => {
     // A call in the toolbox's flyout is labelled by the toolbox.
     expect(symbols.functionParams?.('flyout_call', 's_greet')).toBeNull();
     expect(symbolsInScope).not.toHaveBeenCalled();
+  });
+});
+
+describe('the structs and enums the type fields list', () => {
+  it('are those of the module shown, not every module of the program', () => {
+    let shown: string | null = 'mod_a';
+    const point = symbol('s_point', 'Point', {
+      kind: 'struct',
+      module: 'mod_a',
+      declBlock: 'st_a',
+    });
+    const level = symbol('s_level', 'Level', { kind: 'enum', module: 'mod_a', declBlock: 'en_a' });
+    const student = symbol('s_student', 'Student', {
+      kind: 'struct',
+      module: 'mod_b',
+      declBlock: 'st_b',
+    });
+    const { symbols } = createSymbolServices({
+      core: () => null,
+      preview: () => ({
+        ...previewFixture(),
+        symbols: [point, student, level, symbol('s_x', 'x', { module: 'mod_a' })],
+      }),
+      workspace: headlessWorkspace(),
+      activeModule: () => shown,
+    });
+    expect(symbols.userTypes?.()).toEqual([point, level]);
+    shown = 'mod_b';
+    expect(symbols.userTypes?.()).toEqual([student]);
+    shown = null;
+    expect(symbols.userTypes?.()).toEqual([]);
+  });
+
+  it('add the other modules’ shared ones the scope query lists (w3-modules.md §2.1)', () => {
+    const own = symbol('s_point_a', 'Point', {
+      kind: 'struct',
+      module: 'mod_a',
+      declBlock: 'st_a',
+    });
+    const sharedPoint = symbol('s_point_b', 'Point', {
+      kind: 'struct',
+      module: 'mod_b',
+      declBlock: 'st_b',
+      shared: true,
+    });
+    const grade = symbol('s_grade', 'Grade', {
+      kind: 'enum',
+      module: 'mod_b',
+      declBlock: 'en_b',
+      shared: true,
+    });
+    const hidden = symbol('s_hidden', 'Hidden', {
+      kind: 'struct',
+      module: 'mod_b',
+      declBlock: 'st_h',
+    });
+    const names: Record<string, string> = { mod_a: 'main', mod_b: 'records' };
+    // The core's answer at own's definition: both at global scope, so own hides the shared Point.
+    const symbolsInScope = vi.fn((blockId: string) => (blockId === 'st_a' ? [grade, own] : null));
+    const { symbols } = createSymbolServices({
+      core: () => ({ symbolsInScope }) as unknown as CoreWasm,
+      preview: () => ({ ...previewFixture(), symbols: [sharedPoint, grade, hidden, own] }),
+      workspace: headlessWorkspace(),
+      activeModule: () => 'mod_a',
+      moduleName: (id) => names[id] ?? null,
+    });
+    expect(symbols.userTypes?.()).toEqual([own, grade]);
+    expect(symbolsInScope).toHaveBeenCalledWith('st_a', null);
+    // The type picker heads another module's types with its name, not the module shown's.
+    expect(symbols.otherModuleName?.('mod_b')).toBe('records');
+    expect(symbols.otherModuleName?.('mod_a')).toBeNull();
+  });
+
+  describe('beside an own type with the name of a shared one (06 §6.14.7)', () => {
+    const ownBox = symbol('m_Box', 'Box', { kind: 'struct', module: 'mod_a', declBlock: 'm_box' });
+    const sharedBox = symbol('u_Box', 'Box', {
+      kind: 'struct',
+      module: 'mod_b',
+      declBlock: 'u_box',
+      shared: true,
+    });
+    const sharedLevel = symbol('u_Level', 'Level', {
+      kind: 'enum',
+      module: 'mod_b',
+      declBlock: 'u_level',
+      shared: true,
+    });
+    const namespace = symbol('m_ns', 'geo', {
+      kind: 'namespace',
+      module: 'mod_a',
+      declBlock: 'm_ns',
+    });
+
+    /** Symbol services over a fake core that answers `answer()` at module mod_a's definitions. */
+    function services(
+      preview: () => PreviewResult | null,
+      answer: () => readonly SymbolInfo[] | null,
+      shown: () => string | null = () => 'mod_a',
+    ) {
+      const symbolsInScope = vi.fn((blockId: string, input: string | null) =>
+        input === null && (blockId === 'm_box' || blockId === 'm_ns') ? answer() : null,
+      );
+      const { symbols } = createSymbolServices({
+        core: () => ({ symbolsInScope }) as unknown as CoreWasm,
+        preview,
+        workspace: headlessWorkspace(),
+        activeModule: shown,
+      });
+      return { symbols, symbolsInScope };
+    }
+
+    it('lists a shared geo::Box beside an own ::Box, as the scope query does', () => {
+      const preview = { ...previewFixture(), symbols: [ownBox, sharedBox, sharedLevel] };
+      const { symbols } = services(
+        () => preview,
+        () => [ownBox, sharedBox, sharedLevel],
+      );
+      expect(symbols.userTypes?.()).toEqual([ownBox, sharedBox, sharedLevel]);
+    });
+
+    it('lists only the own geo::Box beside a shared geo::Box', () => {
+      const preview = {
+        ...previewFixture(),
+        symbols: [namespace, ownBox, sharedBox, sharedLevel],
+      };
+      const { symbols } = services(
+        () => preview,
+        () => [ownBox, sharedLevel, namespace],
+      );
+      expect(symbols.userTypes?.()).toEqual([ownBox, sharedLevel]);
+    });
+
+    it('follow a definition moved into or out of a namespace (no symbol record changes)', () => {
+      // Own Box first at global scope, then moved into geo (where the shared Box is), then back.
+      let current: PreviewResult = { ...previewFixture(), symbols: [ownBox, sharedBox] };
+      let seen: readonly SymbolInfo[] = [ownBox, sharedBox];
+      const { symbols } = services(
+        () => current,
+        () => seen,
+      );
+      expect(symbols.userTypes?.()).toEqual([ownBox, sharedBox]);
+      current = { ...previewFixture(), symbols: [namespace, ownBox, sharedBox] };
+      seen = [ownBox, namespace];
+      expect(symbols.userTypes?.()).toEqual([ownBox]);
+      current = { ...previewFixture(), symbols: [ownBox, sharedBox] };
+      seen = [ownBox, sharedBox];
+      expect(symbols.userTypes?.()).toEqual([ownBox, sharedBox]);
+    });
+
+    it('list nothing without a preview, every shared one in a module with no definition', () => {
+      let current: PreviewResult | null = null;
+      let shown: string | null = 'mod_a';
+      const { symbols, symbolsInScope } = services(
+        () => current,
+        () => [ownBox],
+        () => shown,
+      );
+      expect(symbols.userTypes?.()).toEqual([]);
+      // Module mod_c has no definition: nothing of its own hides a shared one.
+      current = { ...previewFixture(), symbols: [ownBox, sharedBox, sharedLevel] };
+      shown = 'mod_c';
+      expect(symbols.userTypes?.()).toEqual([sharedBox, sharedLevel]);
+      // No module shown: the same.
+      shown = null;
+      expect(symbols.userTypes?.()).toEqual([sharedBox, sharedLevel]);
+      // Neither asks the scope query.
+      expect(symbolsInScope).not.toHaveBeenCalled();
+    });
+
+    it('list no shared one while no definition of the module shown has an answer', () => {
+      const preview = { ...previewFixture(), symbols: [ownBox, sharedBox, sharedLevel] };
+      const { symbols, symbolsInScope } = services(
+        () => preview,
+        () => null,
+      );
+      expect(symbols.userTypes?.()).toEqual([ownBox]);
+      expect(symbolsInScope).toHaveBeenCalledWith('m_box', null);
+    });
+
+    it('ask nothing of the scope query when no other module shares a type', () => {
+      const preview = { ...previewFixture(), symbols: [ownBox] };
+      const { symbols, symbolsInScope } = services(
+        () => preview,
+        () => [ownBox],
+      );
+      expect(symbols.userTypes?.()).toEqual([ownBox]);
+      expect(symbolsInScope).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('whether a function has overloads', () => {
+  it('is whether another function of its module has its name', () => {
+    const fn = (id: string, name: string, module: string): SymbolInfo =>
+      symbol(id, name, { kind: 'function', params: [], returns: 'int', module, declBlock: id });
+    let current: PreviewResult | null = null;
+    const { symbols } = createSymbolServices({
+      core: () => null,
+      preview: () => current,
+      workspace: headlessWorkspace(),
+      activeModule: () => 'mod_main',
+    });
+    expect(symbols.sharesName?.('s_a1')).toBe(false);
+    current = {
+      ...previewFixture(),
+      symbols: [
+        fn('s_a1', 'area', 'mod_main'),
+        fn('s_a2', 'area', 'mod_main'),
+        fn('s_a3', 'area', 'mod_other'),
+        fn('s_sq', 'square', 'mod_main'),
+        fn('s_sq2', 'square', 'mod_other'),
+        symbol('s_x', 'area'),
+      ],
+    };
+    expect(symbols.sharesName?.('s_a1')).toBe(true);
+    expect(symbols.sharesName?.('s_a3')).toBe(false);
+    expect(symbols.sharesName?.('s_sq')).toBe(false);
+    expect(symbols.sharesName?.('s_x')).toBe(false);
+    expect(symbols.sharesName?.('s_missing')).toBe(false);
   });
 });
 
@@ -434,6 +739,7 @@ describe('installing the services', () => {
       core: () => null,
       preview: () => null,
       workspace: headlessWorkspace(),
+      activeModule: () => 'mod_main',
     });
     const alert = vi.fn(() => Promise.resolve());
     const confirm = vi.fn(() => Promise.resolve(true));
@@ -466,6 +772,8 @@ describe('installing the services', () => {
         optional: false,
         repeat: { count: 'itemCount', plus: 0 },
         default: [{ str: 'Hello, world!' }],
+        type: null,
+        assign: false,
       },
       'ITEM1',
     );
@@ -475,9 +783,35 @@ describe('installing the services', () => {
     expect(
       defaultInputShadow(
         block,
-        { name: 'ARG', check: 'any', optional: false, repeat: null, default: [] },
+        {
+          name: 'ARG',
+          check: 'any',
+          optional: false,
+          repeat: null,
+          default: [],
+          type: null,
+          assign: false,
+        },
         'ARG0',
       ),
     ).toBeNull();
+  });
+
+  // The toolbox's flyout builds its blocks while Blockly.inject runs, before the services are
+  // installed, and keeps them (../toolbox/inflater.ts): *try*'s catch row was kept as `name`.
+  it('names a block’s new parts the editor’s way from registration on, before any services', () => {
+    // As after an editor closed: the mutators' hooks back to blockly-ext's defaults.
+    configureMutators({ symbols: null, inputShadow: null, newSymbolId: null, declName: null });
+    registerEditorBlocks();
+    const workspace = headlessWorkspace();
+    const block = Blockly.serialization.blocks.append(
+      { type: 'error.try', extraState: { catchCount: 2 } },
+      workspace,
+    );
+    const names = ['NAME0', 'NAME1'].map((name) => {
+      const field = block.getField(name);
+      return field instanceof B2cSymbolDeclField ? field.getDecl()?.name : null;
+    });
+    expect(names).toEqual(['e', 'e']);
   });
 });

@@ -22,6 +22,8 @@
 export type {
   CanonicalResult,
   ClipboardMakeResult,
+  ClipboardReuse,
+  CompactSourceMap,
   ConversionRow,
   CoreVersion,
   CoreWasm,
@@ -31,9 +33,16 @@ export type {
   PreviewOptions,
   PreviewResult,
   PreviewStage,
+  QuickLine,
+  QuickLineRequest,
+  QuickLineStmt,
+  SlotNode,
+  SlotParse,
+  SlotParseRequest,
   StaticConversion,
   UnresolvedRef,
   UpdateResult,
+  VisibleSymbols,
 } from './api';
 export type {
   BdmBlock,
@@ -66,12 +75,15 @@ export type {
   SymbolId,
   SymbolRef,
   TokenJson,
+  TypeJson,
 } from './bdm';
-export { CURRENT_FORMAT_VERSION, FORMAT_TAG } from './bdm';
-export { MAX_DOCUMENT_BYTES } from './core';
+export { FORMAT_TAG, MAX_FORMAT_VERSION } from './bdm';
+export { coreMemoryBytes, MAX_DOCUMENT_BYTES } from './core';
 export { CoreError, type CoreErrorKind, CoreTrap } from './errors';
-export { initCore, initCoreFromBytes, resetCore } from './loader';
+export { coreModule, initCore, initCoreFromBytes, resetCore } from './loader';
 export { randomSeedHex, type RandomSource, SEED_BYTES } from './seed';
+export { SCOPE_INDEX_VERSION, ScopeIndex, type ScopeIndexData } from './scopeIndex';
+export { COMPACT_RANGE_STRIDE, compactSourceMap, expandSourceMap } from './sourceMap';
 /**
  * The pipeline's shared shapes, generated from the Rust types into `@blocks2cpp/ipc-types` (the
  * same JSON as `b2c check --format json`). Re-exported so that users of the core need only this
@@ -91,7 +103,6 @@ export type {
   Related,
   Severity,
   SourceMap,
-  StaticType,
   SymbolInfo,
   SymbolInfoKind,
 } from '@blocks2cpp/ipc-types';

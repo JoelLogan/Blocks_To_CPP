@@ -10,7 +10,7 @@ import { act, render, screen } from '@testing-library/react';
 import * as Blockly from 'blockly/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { guessDocument } from '../../editor/toolbox/testing';
+import { FLYOUT_TEST_TIMEOUT_MS, guessDocument } from '../../editor/toolbox/testing';
 import { expectNoAxeViolations } from '../../test/axe';
 import { App } from '../App';
 import { setCore } from '../core';
@@ -18,6 +18,12 @@ import { resetAppStore, useAppStore } from '../store';
 import { projectFixture, settingsFixture, toolchainFixture } from '../testing/fixtures';
 import { HintProvider } from '../ui/Hint';
 import { pressTab } from './sequentialFocus';
+
+// Each test here injects the editor with the continuous toolbox, whose flyout draws every catalog
+// block (toolbox/testing.ts): the first test took 3.4 s under coverage with two workers here and
+// 5.6 s in CI after W2's blocks, past the default 5 s (the second sets its own limit). Package T's
+// flyout reuse is to make this limit unneeded.
+vi.setConfig({ testTimeout: FLYOUT_TEST_TIMEOUT_MS });
 
 /** A ResizeObserver that never calls back (happy-dom lays nothing out). */
 class StillResizeObserver {
@@ -115,16 +121,18 @@ function where(): string {
 }
 
 describe('the Tab order with the block editor', () => {
-  it('goes from the toolbar to the toolbox, its blocks and the canvas, then the docks', () => {
+  it('goes from the toolbar to the module strip, the toolbox, its blocks and the canvas, then the docks', () => {
     renderApp();
     screen.getByRole('button', { name: /^Build/ }).focus();
 
     const reached: string[] = [];
-    for (let step = 0; step < 6; step++) {
+    for (let step = 0; step < 7; step++) {
       tab();
       reached.push(where());
     }
     expect(reached).toEqual([
+      // The module strip above the canvas: one stop for the module buttons (w3-modules.md §2.11).
+      'button: main.cpp',
       'toolbox',
       'toolbox blocks',
       'canvas',
@@ -145,12 +153,16 @@ describe('the Tab order with the block editor', () => {
     expect(where()).toBe('toolbox blocks');
     tab(true);
     expect(where()).toBe('toolbox');
+    tab(true);
+    expect(where()).toBe('button: main.cpp');
   });
 
   it('turns on the keyboard look and names what it lands on in the canvas', async () => {
     const { container } = renderApp();
     const status = container.querySelector('.b2c-keyboard-a11y [role="status"]');
     screen.getByRole('button', { name: /^Build/ }).focus();
+    // The module strip, the toolbox, its blocks, the canvas.
+    tab();
     tab();
     tab();
     tab();

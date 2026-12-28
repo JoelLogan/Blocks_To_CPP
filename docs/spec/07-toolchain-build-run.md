@@ -245,7 +245,8 @@ settings**, never in projects:
 ├── gen/                     generated sources (rewritten only when content changes)
 │   ├── main.cpp  main.hpp  player.cpp  player.hpp  b2c_support.hpp
 ├── ide/                     IDE-only init unit and trace header (never exported)
-├── obj/<tu>-<keyHash12>.o   content-addressed objects (M3)
+├── obj/<tu>-<keyHash12>.o   content-addressed objects, with <tu>-<keyHash12>.messages.json beside each (M3)
+├── tmp/                     private temporary folder (the compiler's TMP/TMPDIR); a unit's object and messages while it compiles
 ├── diag/<tu>.sarif          per-TU diagnostics
 ├── out/<slug>[.exe]         final executable (mode 0700 on Linux)
 ├── sourcemap.json
@@ -303,6 +304,32 @@ settings**, never in projects:
   The object cache matters only for multi-module projects and arrives with
   them in M3; until then a project's translation units are compiled straight
   into `out/`.
+* **In M3** (wave W3) `gen/` holds exactly the generated files: after
+  writing, the build deletes every regular file of `gen/` (found with
+  `symlink_metadata`, never through a link) whose name passes the
+  generated-name rule and is not among this build's generated files, so a
+  renamed or deleted module leaves no stale file; a deletion counts as a
+  change, and a `gen/` file that cannot be deleted fails the build. `b2c
+  generate`, which writes into a folder the user chose, never deletes.
+* **The object cache** (M3, wave W3) applies to builds of several units.
+  The key above uses the build manifest's toolchain fingerprint (path, size,
+  modification time, SHA-256, version, target), the compile argv without its
+  source and output paths, the unit's text and every generated header in
+  path order with `b2c_support.hpp`. A unit is compiled to `tmp/<stem>.o`,
+  its parsed messages written to `tmp/<stem>.messages.json`, and both are
+  renamed into `obj/<stem>-<key12>.o` and `obj/<stem>-<key12>.messages.json`
+  once it has compiled. The temporaries keep the source's stem because GCC
+  13 and 14 name a unit's SARIF file after the output's stem. A unit whose
+  two files exist is not compiled again: its messages file
+  (`{"format": 1, "output": …}`, at most 4 MiB, a regular file, read with
+  unknown fields refused) is replayed and mapped with the current source
+  map, so a reused unit's warnings are still reported; anything wrong with
+  it is a miss. A failed or cancelled build removes only its temporaries
+  and the executable, so after fixing an error in one unit only that unit
+  compiles. After a successful link, `obj/` keeps only that build's files;
+  this pruning is best effort (a file that cannot be deleted is logged and
+  left, since its key is in its name and it is never reused by mistake).
+  Progress counts reused units as compiled at once.
 * LRU eviction when the cache exceeds 2 GiB (`buildCache.maxBytes`, an
   option of the Settings page from M5). Entries untouched for 30 days are
   pruned at startup and after each build. *Clear build cache* is on the
@@ -329,7 +356,15 @@ settings**, never in projects:
   canonical cache root before it is deleted, and project folders left empty
   are removed. Only `builds/` is touched: `sandbox/` and `toolchains.json`
   are never evicted. (M3) Sandbox folders unused for 30 days are removed at
-  startup unless a program runs in them.
+  startup unless a program runs in them. A run in a sandbox marks it used:
+  its lock file beside it, `<cache>/sandbox/<projectFolder>.lock`
+  (owner-only, outside the folder the program sees), gets its modification
+  time set, and a shared lock on it is held for as long as the program
+  runs. The removal keeps the rules above (no link followed, every level a
+  real folder inside the canonical `sandbox/` folder; a link there is
+  removed itself), holds the lock exclusively while it deletes the folder,
+  and removes the lock file last. A sandbox without a lock file (made
+  before M3) is given one and so counts from then. Only the app prunes.
 * Only the app evicts. The CLI never deletes cache entries.
 * *Clear build cache* (on the Settings page, [04 §4.12](04-user-interface.md#412-settings-page);
   `build_cache_clear`) deletes everything in `builds/` except entries in use
@@ -354,6 +389,14 @@ settings**, never in projects:
 * **Parallelism:** TUs compile concurrently, up to `min(cores, 8)`. Linking
   starts when all TUs have succeeded. A single-TU project is compiled and
   linked in one invocation.
+* **Object paths** (M3, wave W3). In the compiler's argv the objects are
+  relative to its working directory: `../obj/<stem>-<key12>.o` for a cached
+  unit, `../tmp/<stem>.o` while it compiles, and `../out/<stem>.o` without
+  the cache; the executable and the sources stay absolute. So 257 objects
+  with 64-character stems keep the link argv under 26,000 characters, below
+  Windows' 32,767 with room for what collect2 and ld add (the nightly
+  256-module Windows build checks it). Everything that opens or deletes an
+  output uses the step's absolute path, never the argv's text.
 * **Limits:**
   * Timeout per TU: 120 s (a setting from M5).
   * Memory: 4 GiB per invocation. On Windows, a Job Object
@@ -433,15 +476,46 @@ settings**, never in projects:
    chains (`In file included from…`) and template-instantiation notes become
    `related` locations.
 3. Apply the **friendly message catalog**: rules keyed by GCC option and/or
-   anchored message patterns, with tests against recorded fixtures from GCC
-   11, 13 and 15. For example:
+   anchored message patterns, with tests against fixtures recorded from each
+   supported GCC. For example:
    * `no match for 'operator<<'` → *"Can't print a value of type `Point`.
      Tick **printable** on the struct, or print its fields."*
    * `undefined reference to 'foo(int)'` (linker) → *"`foo` is declared but
      has no body. Check its **define** block or library setup."*
    * Errors inside Raw C++ → shown on the raw block, with the line underlined
      in its editor.
-4. **Generator bug detection.** Code generated from non-raw blocks should
+
+   **In M3** (wave W4) the rules run in the frontend, on the diagnostics the
+   build reports, so the backend's messages and the IPC are unchanged. A rule
+   matches the diagnostic's option (`-Werror=` read as `-W`) or an anchored
+   pattern of the first line of g++'s message in `raw`, and puts in the
+   names g++ quotes. Its text replaces the message's g++ part (a warning
+   reads *g++ warns:* and the text; a generator-bug error keeps its label
+   and gains the text after it); `raw` is kept, so *Show C++ compiler
+   message* shows g++'s own words, and a message no rule matches is left as
+   it is. The rules cover a missing header and a program file that cannot
+   be written (neither labelled a generator bug), an undefined reference,
+   printing a value that cannot be printed, a compiler without
+   `std::format`, and the warnings of `-Wconversion`, `-Wfloat-conversion`,
+   `-Wsign-conversion`, `-Wsign-compare`, `-Wshadow`, `-Wunused-variable`,
+   `-Wunused-but-set-variable`, `-Wmaybe-uninitialized`, `-Wuninitialized`,
+   `-Wdiv-by-zero`, `-Woverflow`, `-Wdouble-promotion`,
+   `-Wimplicit-fallthrough` and `-Wnull-dereference` (which g++ names
+   `-Wimplicit-fallthrough=`, as an option with a level). Their fixtures
+   are recorded from each GCC as a build reports the messages (b2c-build's
+   `friendly_fixtures` test: one program per rule, built with the *strict*
+   warnings in the compiler's environment), one file per GCC major version
+   and system; CI records them again with every GCC it has (11 to 15 on
+   Linux, MSYS2's on Windows) and fails when they differ from the committed
+   file.
+4. **Several units** (M3, wave W3). Every unit that includes a header
+   reports that header's messages: a message several units report at one
+   place, with the same code, severity and text, is kept once, with the
+   later copies' related places and raw text merged into it. An unmapped
+   place goes to its file's module, and one in `b2c_support.hpp` to the
+   project. A reused unit's messages are replayed from the object cache
+   (§7.5.1). The build output keeps every unit's raw text.
+5. **Generator bug detection.** Code generated from non-raw blocks should
    never fail to compile when the analyser reported no errors. If it does,
    the diagnostic is labelled *"This looks like a bug in Blocks2Cpp"* and
    offers *Copy bug report* (a sanitised report with the minimal block
@@ -495,6 +569,12 @@ atomic rename after a successful compile, so the cache cannot be corrupted.
   Lint levels are not part of the project hash, so this is checked even when
   a matching build exists. It applies to ⟲ Run again too.
 
+`run_start` reuses the build's own analysis (M3): a build records what its
+analysis depended on (the generator options) and how many analyser errors
+it found, and `run_start` runs the front end again only when the latest
+document's hash or those inputs differ from the build's, which in practice
+means after a settings change.
+
 The backend checks these itself and never relies on the UI:
 
 * `build_start` validates the document and keeps it as the project's latest
@@ -536,6 +616,44 @@ The backend checks these itself and never relies on the UI:
   that was built (`run.args`, `run.workingDirectory`); `run_start` takes only
   the terminal size. A project that has never been saved has no folder, so it
   always runs in its sandbox folder, `<cache>/sandbox/<projectFolder>/`.
+* **Input from a file** (M3). `run_input_file` (`get`, `choose` with a
+  native open dialog the backend raises, or `clear`) answers only the
+  chosen file's name; the path stays in the backend, keyed by the project,
+  until the app ends. `run_start` opens the file read-only and refuses
+  anything but a regular file (`io`; on Linux it is opened non-blocking and
+  checked with `fstat` first). The program then runs with pipes: its
+  standard input is the file itself, its output goes to the console, and
+  its console input is closed from the start (`inputClosed`). An input file
+  wins over the external terminal.
+* **External terminal** (M3, `run.externalTerminal`). On Linux the terminal
+  is the first found, only in `/usr/bin` and `/bin`, of
+  `x-terminal-emulator -e` (only when it leads to `xterm`, `uxterm`,
+  `lxterm`, `kitty`, `alacritty`, `foot` or `urxvt`), `konsole --nofork -e`,
+  `xfce4-terminal --disable-server -x`, `kitty`, `alacritty -e`, `foot`
+  and `xterm -e`. `gnome-terminal` is not used: it hands its window to
+  `gnome-terminal-server`, so the program would run outside the run's
+  scope, limits and environment (decision W3-D9). The terminal runs
+  `/bin/sh -c <fixed script> b2c-run <status file> <program> <args…>`: the
+  program and its arguments are positional parameters, never part of the
+  script, so no shell parses them. The script runs the program, writes its
+  exit status into a status file in a new owner-only folder and waits for
+  Enter; the terminal is in the run's cgroup scope, so Stop ends it and the
+  program. The exit event reports the status from the file, or, without one
+  (the window was closed first), that how the program ended is not known,
+  as `stopped`. With process-group containment only, Stop could not reach
+  the program, so no terminal is used. On Windows the program is created
+  with `CREATE_NEW_CONSOLE`, suspended, put in its Job Object and resumed,
+  and the IDE init unit waits for a key before its window closes (§7.6.3).
+  When no terminal can be used, `run_start` gives `noExternalTerminal` and
+  the console offers to run there instead.
+* **Files the program touches** (decision M3-D3). A program reads and
+  writes only the files its blocks name, as the user who runs it: a path
+  that is not a full path is relative to the working directory. *for each
+  line in file*, *open file* for reading and *file exists* read; *open file*
+  for writing or adding to the end writes the path its block holds (since
+  M3's wave W2). No block deletes, lists or creates folders: those blocks
+  wait for M4's filesystem pack and its threat review
+  ([03 §3.7.10](03-block-language.md#3710-files)).
 * **Environment:** the user's own environment (programs legitimately need it)
   minus IDE-internal variables, plus:
   * `TERM=xterm-256color` (Linux)
@@ -582,14 +700,21 @@ the console header says *"Running with IDE helpers"*. Its static initialiser:
 * Opens the event channel if `B2C_EVENTS` is set and is otherwise a no-op.
 
 Keeping this in a separate TU keeps `<windows.h>` and IDE plumbing out of the
-user's code.
+user's code. Its stem cannot clash with a module's: a module name that
+starts with `b2c` does not build (`B2C-E0221`,
+[05 §5.6](05-project-format.md#56-validation-limits)).
 
 **In M2** the unit does only the first item. It is written to
 `<build>/ide/b2c_ide_init.cpp` for IDE builds, compiled in the same g++
 invocation as `main.cpp` and linked on both systems; on Windows its static
 initialiser sets the console code pages to UTF-8, and elsewhere it does
 nothing. It never reads `B2C_EVENTS`. The terminate handler and the event
-channel arrive in M5. Because the IDE flag is part of the build folder's
+channel arrive in M5. **In M3**, when the app runs the program in a window
+of its own on Windows, it sets `B2C_EXTERNAL_TERMINAL=1`; the unit removes
+the variable first, so the program's own children never see it, and waits
+for a key (`_getch`) before the window closes. A program that crashes
+closes its window at once, and the console says how it ended. Because the
+IDE flag is part of the build folder's
 options hash (§7.5.1), builds with and without the unit never share an
 executable, and the CLI's builds never contain it. A compiler diagnostic
 located in `ide/` is reported as *"This looks like a bug in Blocks2Cpp"*
@@ -670,6 +795,14 @@ How the flood protection works ([02 §2.5](02-architecture.md#25-ipc-surface)):
   handles are released when it ends.
 * The `exit` event always follows the last output batch: its `afterSeq` names
   the number of batches before it.
+* **Ending the input** (M3, `run_close_input`, the console's *End input*)
+  tells the program that nothing more will be typed, behind the input
+  already queued: with pipes the program's input pipe is closed; in a Linux
+  pseudo-terminal the terminal's end-of-file character is written once, or
+  twice when a partly typed line may be waiting (the first hands that line
+  over); in a Windows pseudoconsole `Ctrl+Z` and Enter are written, after an
+  Enter of its own when a partly typed line may be waiting. A second close
+  succeeds, and `run_input` afterwards gives `inputClosed`.
 * **Input** (`run_input`) is at most 64 KiB per call and is rate-limited to
   200 calls and 1 MiB per second per program. At most 64 calls wait for a
   program that is not reading its input; more give `rateLimited`.
@@ -718,7 +851,7 @@ sequences, and mixing with user output is fragile.
 
 ```text
 b2c check     <project.b2c> [--format text|json] [--no-machine-lints]
-b2c generate  <project.b2c> --out <dir> [--export] [--no-machine-lints]
+b2c generate  <project.b2c> --out <dir> [--export [--replace]] [--no-machine-lints]
 b2c build     <project.b2c> [--config debug|release] [--toolchain <g++ path>] [--out <file>] [--no-machine-lints]
 b2c run       <project.b2c> [--config …] [--stdin <file>] [--timeout <dur>] [--no-machine-lints] [-- <program args>…]
 b2c toolchains [--format text|json]
@@ -726,6 +859,12 @@ b2c migrate   <project.b2c> [--in-place]
 b2c fmt       <project.b2c> [--check]
 ```
 
+* `generate --export` writes the export layout of
+  [06 §6.11](06-compiler-pipeline.md#611-export) into `--out`, which must be
+  missing or empty; with `--replace` it replaces an earlier export of the
+  same project there, rewriting or removing only the files that export
+  wrote and that are unchanged since, keeping every other file and naming
+  the changed ones it kept on standard error.
 * Same pipeline, same limits and same argv construction as the app. Once
   the project loads, `b2c check` and the build run the catalog check and
   the analyser together, as the editor's preview does, so the CLI lists the

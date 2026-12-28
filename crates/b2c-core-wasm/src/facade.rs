@@ -3,8 +3,9 @@
 //! [`preview_document`] re-composes the front half of the pipeline exactly
 //! as `b2c_build::run_frontend` does (this crate may not depend on
 //! `b2c-build`): `b2c_model::load`, `b2c_catalog::resolve_report` against
-//! the core catalog, `b2c_lang::analyze_checked` (which does not repeat the
-//! catalog's problems), then `b2c_codegen::generate_with_report`
+//! the core catalog, `b2c_lang::analyze_checked_with` with the catalog's
+//! signatures (which does not repeat the catalog's problems), then
+//! `b2c_codegen::generate_with_report`
 //! with the same [`CodegenOptions`] (the workspace version as the app
 //! version, the "do not edit" banner on, support helpers inline), so an
 //! error-free project previews byte for byte as it builds. Two conformance
@@ -24,7 +25,7 @@
 
 use std::collections::BTreeMap;
 
-use b2c_codegen::{CodegenOptions, HelperPlacement};
+use b2c_codegen::CodegenOptions;
 use b2c_ir::source_map::{GeneratedFile, SourceMap};
 use b2c_ir::{BlockId, DiagSource, Diagnostic, Location, SymbolInfo, Type, has_errors};
 use b2c_lang::Analysis;
@@ -57,9 +58,14 @@ pub struct VersionInfo {
     pub app: &'static str,
     /// The catalog version (`b2c_catalog::CATALOG_VERSION`).
     pub catalog: &'static str,
-    /// The project format version this core reads and writes.
+    /// The newest project format version this core reads and writes
+    /// ([`b2c_model::MAX_FORMAT_VERSION`]). A document is saved as the
+    /// lowest version whose keys cover it (ADR-0013).
     pub format_version: u32,
-    /// The source-map format version ([`SOURCE_MAP_VERSION`]).
+    /// The format version of the preview's source map
+    /// ([`PREVIEW_SOURCE_MAP_VERSION`](crate::PREVIEW_SOURCE_MAP_VERSION), the
+    /// compact form); the IR's map, and so a build's, is
+    /// [`SOURCE_MAP_VERSION`].
     pub source_map_version: u32,
 }
 
@@ -68,8 +74,8 @@ pub fn version_info() -> VersionInfo {
     VersionInfo {
         app: APP_VERSION,
         catalog: b2c_catalog::CATALOG_VERSION,
-        format_version: b2c_model::CURRENT_FORMAT_VERSION,
-        source_map_version: SOURCE_MAP_VERSION,
+        format_version: b2c_model::MAX_FORMAT_VERSION,
+        source_map_version: crate::compact::PREVIEW_SOURCE_MAP_VERSION,
     }
 }
 
@@ -164,7 +170,9 @@ pub struct Preview {
     /// The generated files; empty only when loading failed.
     pub files: Vec<GeneratedFile>,
     /// The map from generated text back to blocks; absent only when loading
-    /// failed.
+    /// failed. Its JSON is the compact form of version 2 (`compact.rs`,
+    /// M3-5); the map itself is the IR's.
+    #[serde(serialize_with = "crate::compact::serialize")]
     pub source_map: Option<SourceMap>,
     /// Whether a build would accept the generated code: no diagnostic is an
     /// error and the generator needed no placeholders.
@@ -183,6 +191,12 @@ pub struct Preview {
     /// Every symbol of the program, sorted by name, then ID
     /// ([`b2c_lang::Analysis::symbol_infos`]); empty when loading failed.
     pub symbols: Vec<SymbolInfo>,
+    /// The static type of each expression slot the analysis lowered, by
+    /// block ID, then input name ([`b2c_lang::Analysis::slot_types`],
+    /// `docs/plans/m3-contracts/slots.md` §4.1): what the editor's checker
+    /// reads for a slot's tokens. A block's own type is in
+    /// [`Preview::block_types`], never here. Empty when loading failed.
+    pub slot_types: BTreeMap<BlockId, BTreeMap<String, Type>>,
 }
 
 /// What the editor needs after an edit (06 §6.13): the preview and the
@@ -213,6 +227,7 @@ impl Preview {
             content_hash: None,
             block_types: BTreeMap::new(),
             symbols: Vec::new(),
+            slot_types: BTreeMap::new(),
         }
     }
 }
@@ -283,15 +298,20 @@ pub(crate) fn codegen_options(project_name: &str, options: PreviewOptions) -> Co
         app_version: String::from(APP_VERSION),
         do_not_edit_banner: true,
         indent_width: options.indent_width.spaces(),
-        helper_placement: HelperPlacement::Inline,
     }
 }
 
 /// Resolves and analyses a loaded document (stages ② to ⑥), returning the
 /// analysis and the catalog's diagnostics.
 pub(crate) fn analyse(loaded: &Document) -> (Document, Vec<Diagnostic>, Analysis) {
-    let resolved = b2c_catalog::resolve_report(loaded, b2c_catalog::core_catalog());
-    let analysis = b2c_lang::analyze_checked(&resolved.document, &resolved.diagnostics, &resolved.unchecked);
+    let catalog = b2c_catalog::core_catalog();
+    let resolved = b2c_catalog::resolve_report(loaded, catalog);
+    let analysis = b2c_lang::analyze_checked_with(
+        &resolved.document,
+        &resolved.diagnostics,
+        &resolved.unchecked,
+        catalog.sigs(),
+    );
     (resolved.document, resolved.diagnostics, analysis)
 }
 
@@ -351,6 +371,7 @@ fn run_loaded(loaded: &Document, options: PreviewOptions) -> PipelineRun {
         content_hash: Some(b2c_model::hex(&content_hash)),
         block_types: analysis.block_types(),
         symbols: analysis.symbol_infos(),
+        slot_types: analysis.slot_types(),
     };
     PipelineRun {
         preview,
@@ -371,8 +392,8 @@ mod tests {
         let info = version_info();
         assert_eq!(info.app, "0.1.0");
         assert_eq!(info.catalog, b2c_catalog::CATALOG_VERSION);
-        assert_eq!(info.format_version, 1);
-        assert_eq!(info.source_map_version, 1);
+        assert_eq!(info.format_version, 2);
+        assert_eq!(info.source_map_version, 2);
     }
 
     #[test]

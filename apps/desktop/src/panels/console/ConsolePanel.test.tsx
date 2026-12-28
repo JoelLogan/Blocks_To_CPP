@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { parseColour, parseRules, themeTokens } from '../../app/layout/cssAudit';
 import { expectNoAxeViolations } from '../../test/axe';
 import { REANNOUNCE_MS, TRANSIENT_STATUS_MS } from '../shared/useTransientStatus';
 import type { RunExit } from '../types';
@@ -19,6 +20,19 @@ import {
 import { LinkDialog } from './LinkDialog';
 import { COLUMN_SETTLE_MS } from './refit';
 import { FLOOD_QUIET_MS, FLOOD_WRITE_BYTES } from './screenReader';
+
+/** The console's tokens as panels.css sets them, per theme (as styles.test.ts reads them). */
+const PANEL_TOKENS = themeTokens(
+  parseRules(
+    Object.values(
+      import.meta.glob<string>('/src/panels/panels.css', {
+        query: '?raw',
+        import: 'default',
+        eager: true,
+      }),
+    ).join('\n'),
+  ),
+);
 
 const IDLE: ConsoleHeader = { state: 'idle', exit: null, elapsedMs: 0, notices: [] };
 const RUNNING: ConsoleHeader = {
@@ -165,6 +179,96 @@ describe('ConsolePanel', () => {
     expect(alternate.buffer).toBe('alternate');
     expect(alternate.lines[0]).toBe('full screen');
     expect(alternate.lines).toHaveLength(terminal.rows);
+  });
+
+  it('reads its colours from the console tokens again when the theme changes (U14d)', () => {
+    const { terminal, rerender, props } = renderConsole({ theme: 'light' });
+    const host = terminal.element?.parentElement;
+    if (host === undefined || host === null) {
+      throw new Error('the terminal has no host');
+    }
+    // Stand-ins for the dark tokens, which the page's theme selects in the app.
+    host.style.setProperty('--b2c-console-bg', '#161a22');
+    host.style.setProperty('--b2c-console-fg', '#e6e9f0');
+    host.style.setProperty('--b2c-console-cursor', '#ffc266');
+    host.style.setProperty('--b2c-console-selection', 'rgb(138 180 255 / 35%)');
+    // The same theme: nothing is read again.
+    rerender(<ConsolePanel {...props} theme="light" />);
+    expect(terminal.options.theme?.background).not.toBe('#161a22');
+    rerender(<ConsolePanel {...props} theme="dark" />);
+    expect(terminal.options.theme).toEqual({
+      background: '#161a22',
+      foreground: '#e6e9f0',
+      cursor: '#ffc266',
+      selectionBackground: 'rgb(138 180 255 / 35%)',
+    });
+  });
+
+  it('reads its colours again when it is shown, as the theme may have changed while hidden', () => {
+    let resized: () => void = () => undefined;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe(): void {
+          // The test calls `resized` itself.
+        }
+        disconnect(): void {
+          // Nothing to stop.
+        }
+      },
+    );
+    const { terminal } = renderConsole({ theme: 'light' });
+    const host = terminal.element?.parentElement;
+    if (host === undefined || host === null) {
+      throw new Error('the terminal has no host');
+    }
+    const before = terminal.options.theme;
+    // Unchanged tokens: the theme object is kept, so xterm.js redraws nothing.
+    resized();
+    expect(terminal.options.theme).toBe(before);
+    host.style.setProperty('--b2c-console-bg', '#161a22');
+    resized();
+    expect(terminal.options.theme?.background).toBe('#161a22');
+  });
+
+  it('gives xterm.js a selection colour it can read, in the form the tokens use', () => {
+    const { terminal, rerender, props } = renderConsole({ theme: 'light' });
+    const host = terminal.element?.parentElement;
+    if (host === undefined || host === null) {
+      throw new Error('the terminal has no host');
+    }
+    /** The colours xterm.js resolved (its theme service; not part of its public API). */
+    const resolved = () =>
+      (
+        terminal as unknown as {
+          _core: { _themeService: { colors: { selectionBackgroundTransparent: { css: string } } } };
+        }
+      )._core._themeService.colors.selectionBackgroundTransparent.css;
+    // The tokens of panels.css itself: xterm.js reads the comma form; with a space-separated
+    // rgb() and an alpha it throws and uses its own white at 30 %, so a token in that form fails.
+    for (const theme of ['dark', 'light'] as const) {
+      const token = PANEL_TOKENS[theme].get('--b2c-console-selection');
+      const colour = token === undefined ? null : parseColour(token);
+      if (token === undefined || colour === null) {
+        throw new Error(`panels.css has no readable --b2c-console-selection (${theme})`);
+      }
+      host.style.setProperty('--b2c-console-selection', token);
+      rerender(<ConsolePanel {...props} theme={theme} />);
+      expect(resolved(), theme).not.toBe('rgba(255, 255, 255, 0.3)');
+      // xterm.js keeps the colour as #rrggbbaa.
+      const hex = [colour.r, colour.g, colour.b, Math.round(colour.a * 255)]
+        .map((part) => part.toString(16).padStart(2, '0'))
+        .join('');
+      expect(resolved(), theme).toBe(`#${hex}`);
+    }
+  });
+
+  it('keeps program colours readable on either console background (WCAG 1.4.3)', () => {
+    const { terminal } = renderConsole();
+    expect(terminal.options.minimumContrastRatio).toBeGreaterThanOrEqual(4.5);
   });
 
   it('clamps the scrollback setting', () => {
@@ -401,6 +505,81 @@ describe('ConsolePanel', () => {
     expect(props.onStop).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Run again' }));
     expect(props.onRunAgain).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers End input while a program runs with its input open', () => {
+    const onEndInput = vi.fn();
+    const { rerender, props } = renderConsole({
+      header: { ...RUNNING, inputOpen: true },
+      onEndInput,
+    });
+    const button = screen.getByRole('button', { name: 'End input' });
+    button.focus();
+    fireEvent.click(button);
+    expect(onEndInput).toHaveBeenCalledTimes(1);
+    // The focus goes to the terminal, never to the page.
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).not.toBeNull();
+    rerender(<ConsolePanel {...props} header={{ ...RUNNING, inputOpen: false }} />);
+    const ended = screen.getByRole('button', { name: 'Input ended' });
+    // Still focusable; it does nothing, and the announced status line says it.
+    expect(ended.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(ended);
+    expect(onEndInput).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('status').textContent).toContain('input ended');
+    rerender(<ConsolePanel {...props} header={{ ...RUNNING, state: 'idle', inputOpen: false }} />);
+    expect(screen.queryByTestId('console-end-input')).toBeNull();
+  });
+
+  it('names the input file the program reads in its notice', () => {
+    renderConsole({
+      header: { ...RUNNING, notices: ['inputFile'], inputFileName: 'answers.txt' },
+    });
+    const notice = screen.getByTestId('console-notice');
+    expect(notice.querySelector('summary')?.textContent).toBe('Input from “answers.txt”');
+    expect(notice.textContent).toContain('the file chosen in Project settings');
+  });
+
+  it('offers to run in the console when no terminal window could be had', async () => {
+    const onRunInConsole = vi.fn();
+    const { container, rerender, props } = renderConsole({
+      header: { ...IDLE, consoleOffer: true },
+      onRunInConsole,
+    });
+    const offer = screen.getByTestId('console-offer');
+    expect(offer.textContent).toContain('could not run in a separate window');
+    expect(offer.textContent).toContain('no terminal program was found');
+    expect(offer.textContent).toContain('Stop could not end it');
+    expect(offer.textContent).toContain('Where programs run');
+    const button = within(offer).getByRole('button', { name: 'Run in the console' });
+    // The offer takes the focus, as the alert it replaces did; its text describes the button.
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute('aria-describedby')).toBeTruthy();
+    expect(
+      document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent,
+    ).toContain('could not run in a separate window');
+    await expectNoAxeViolations(container);
+    fireEvent.click(button);
+    expect(onRunInConsole).toHaveBeenCalledTimes(1);
+
+    rerender(<ConsolePanel {...props} header={IDLE} />);
+    expect(screen.queryByTestId('console-offer')).toBeNull();
+    const withoutOffer: ConsolePanelProps = { ...props, header: { ...IDLE, consoleOffer: true } };
+    delete withoutOffer.onRunInConsole;
+    rerender(<ConsolePanel {...withoutOffer} />);
+    expect(screen.queryByTestId('console-offer')).toBeNull();
+  });
+
+  it('offers no End input to a program that reads a file or runs in its own window', () => {
+    for (const notice of ['inputFile', 'externalTerminal'] as const) {
+      const { unmount } = renderConsole({
+        header: { ...RUNNING, notices: [notice], inputOpen: false },
+        onEndInput: vi.fn(),
+      });
+      expect(screen.queryByTestId('console-end-input')).toBeNull();
+      expect(screen.getByTestId('console-state').textContent).toBe('▶ Running');
+      unmount();
+    }
   });
 
   it('shows the header text for each kind of exit, highlighting a non-zero exit', () => {

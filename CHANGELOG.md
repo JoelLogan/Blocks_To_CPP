@@ -373,9 +373,444 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   summary; the candidates start without baselines until they are committed
   from CI (W7-2). The canvas screenshot now sets its window through the
   window-size seam.
+- The M3 acceptance assignments (`tests/assignments/`): the ten intro-CS
+  assignments of decision M3-D1, each with the assignment, a reference
+  solution and golden-style run data. Until its block project passes, the
+  reference solution is built with the debug configuration's flags and
+  `-Werror` and must give the expected output, and the project, while it is
+  built, stays in the assignment's folder rather than in `examples/`;
+  `status.toml` records which are green (the guessing game so far), and the
+  test fails when a pending assignment's project starts to pass. The golden
+  test and this one share one run check, which runs each program in a copy
+  of its folder and fails if the program changes anything there.
+
+- A _return_ dropped from the toolbox gets the start value of what its
+  function gives back: `0` in _when program starts_, `0.0` in a function
+  that returns `double`, nothing in one that returns nothing.
+- Project format version 2 (M3's open types, ADR-0017): a type field or a
+  function parameter can hold a library template or a struct or enum as a
+  type term, such as `{"std::map": ["std::string", "int"]}` or
+  `{"ref": "sym_x"}`. Versions 1 and 2 open without a migration step, and a
+  file is saved as the oldest version that holds it, so M2 projects stay
+  version 1, byte for byte; version 3 or newer is refused (`B2C-E0108`).
+  New `B2C-E0140`: a type more than 8 levels deep or with more than 32
+  names; `B2C-E0112` covers malformed type terms.
+- Clipboard format version 2: template types, and structs, enums, fields
+  and enumerators in `refs`. A field or enumerator is recorded with its
+  owner (`::Student::mark`) and bound again through it when pasted. Readers
+  accept versions 1 and 2.
+- New analyser codes for M3's types, ready for the struct, enum and
+  collection blocks that come next: `B2C-E0313` (not comparable: the items
+  of a set or priority queue, the keys of a map, a field of a struct ticked
+  _comparable_), `B2C-E0314` (not printable: _print_, _join_, a field of a
+  struct ticked _printable_) and `B2C-E0315` (a block that takes its type
+  from its place, in a place that gives none).
+- Constant folding: the analyser works out every constant calculation with
+  C++'s rules. New error `B2C-E0316`: a whole-number division or _mod_ by a
+  value that is always 0 (also _change … divided by_ and _mod_). New
+  warning `B2C-W0506`: a decimal division by a constant 0, or a constant
+  decimal result too large, gives infinity or NaN. When a division's
+  infinity or NaN goes straight into a whole number (`int y = x / 0.0`, or
+  _change … divided by (0.0)_ on an `int`), it is the error `B2C-E0517`
+  instead, since C++ leaves that conversion undefined. Nothing is reported
+  in the slots or _change_ of a block the catalog kept unchecked.
+- Block catalog 1.3.0: type signatures (`where`, `type` patterns, `assign`,
+  `members`, `type_class`), a closed table of standard headers with the
+  `header` field kind and per-option headers, and in `catalog.json` a
+  `types` section and each block's signature keys. A function's parameter
+  row may have any type a variable can hold (a list, a map, a struct), in
+  the core and in the editor, which keeps such a function editable.
+- Typed slots (ADR-0018): a block with catalog patterns is typed in one
+  pass, by the same rule in the analyser and in the editor's TypeScript
+  copy, which two committed fixtures hold to it. A drag or keyboard listing
+  types only what a candidate's fit needs: an input without a pattern
+  checks the candidate's class alone, as in M2, and scopes are asked about
+  only to confirm a refusal, answered from the canvas for a variable
+  created above, and kept until the next preview. The preview gives the
+  editor `slotTypes`, the type of each expression slot; the IPC types
+  describe static types as type terms (`TypeJson`) and know the symbols of
+  structs, enums, fields and enumerators; and the scope query lists the
+  fields and enumerators of the structs and enums it lists.
+- C++ generation for library and user types: nested library types, structs,
+  enums and `std::size_t`; read-only parameters of text, library types and
+  structs as `const T&`; catalog headers recorded per item part; and the
+  forms the next blocks need (an index cast to `std::size_t`, a size as
+  `int`, range-`for`, struct comparisons in C++17 and C++20, struct and enum
+  printing), which no block reaches yet.
+- Tests: the catalog snapshot test generates C++ for every core block in its
+  default configuration and for five curated variants (one with
+  library-typed variables and parameters from a format-version-2 project),
+  through the whole front end, snapshots it, checks that each `std::` name
+  it uses has its header among the `#include` lines, and compiles it with
+  `g++ -c` under C++17 and C++20 with the strict warnings as errors (GCC 11,
+  13, 15 and MSYS2 in CI); a block without a case fails it. Also a no-false-refusal
+  test of the editor's checker with the real core (parked parents
+  included), the E2E flow `typed-slots`, a record of what M2's rules gave
+  that the catalog's table is held to, and codegen's new forms compiled
+  with every installed g++.
+- Reported benchmarks `webview.drag-typed-1000.frame-p95-all` (typed drags at
+  1,000 blocks, in a module that also sets and prints its variables) and
+  `webview.keyboard-list-1000.ms` (the keyboard mover's listing), and the
+  User Timing span `b2c:keyboard-targets`.
+- The language blocks of M3 (wave W2): block catalog 1.3.0 has 86 blocks in
+  13 categories, and all ten M3 acceptance assignments are green, each an
+  example with golden C++ and run data (24 examples in all). Every two
+  category colours are at least 6 apart in OKLab in both themes (Types and
+  Files are darker and less saturated than the other new categories).
+- W2's Collections category: _add_, _item … of_, _set item_, _length
+  of_, _is empty_, _list of_, _contains_, _remove item at_, _remove_,
+  _clear_, _sort_, _next item of_ and _remove next from_, and in Loops _for
+  each … in_ (read-only, a copy or editable) and _for each key … value …
+  in_ a map. The type menus of _create_, _global_ and function inputs
+  offer lists and the project's own types until the type picker arrives.
+- W2's text, input and output, math and error blocks: _length_,
+  _letter … of_, lower and upper case, _split_, _text as number_, _as text_,
+  _contains_, _starts with_ and _ends with_, _part of_, _trim_,
+  _replace all_; _show numbers with … decimal places_; math functions of one
+  and two numbers, absolute value, larger and smaller, _kept between_ and
+  _random decimal_; and the Errors category: _try … catch_,
+  _throw … with message_, _message of_ and _throw the error again_.
+- W2's Types category: _struct_ with field rows (each with an optional
+  default value) and the _comparable_ and _printable_ ticks, _new … with_,
+  _… of_ and _set … of_ a field, _enum_ with value rows, and _enum value_.
+  An enum turns into text as its value's name (`b2c::to_text`), and the
+  C++ declares the types in the order they need, so a struct follows the
+  types it holds.
+- W2's control and file blocks: _switch on_ a whole number, a character or
+  an enum, with _go on into the next case_; _wait … seconds_;
+  _do … then repeat while/until_; and the Files category:
+  _for each line in file_, _open file_ (for reading, writing or adding to
+  the end), _read line from … into_, _write … to file_ and
+  _file … exists_. A path that is not a full path is in the folder the
+  program runs in.
+- W2's functions and globals: default values of parameters, functions that
+  share a name when their argument types tell them apart (_Your functions_
+  labels them by their parameter types), _global_ variables and constants
+  (`constexpr` for a number, character or true/false constant with a
+  constant value), _when program starts with arguments_ (a read-only list of
+  text), _flip_ for a true/false variable, and _change_'s _add to the end_
+  for text and, with _Show advanced blocks_, its bitwise forms.
+- W2's Program blocks: _use header_ and _check at compile time_
+  (`static_assert`).
+- New diagnostics `B2C-E0424` to `B2C-E0428`, `B2C-W0507` (a catch part
+  that never runs) and `B2C-W0508` (a switch on an enum that misses values
+  and has no default part); `B2C-E0402`, `B2C-E0420` and `B2C-E0421` are
+  reported for the first time, and `B2C-E0430` names each empty menu and
+  input of the new blocks in words ("This block needs the separator.").
+- The analyser refuses programs that g++ would reject or run wrongly: a
+  variable, function input, loop item, caught error, the program's arguments
+  or a field named like a struct or enum is `B2C-E0210`; a path of _open
+  file_ that reads a variable called like the file it opens is
+  `B2C-E0205`; and _add_, _remove item at_, _remove_ and _clear_ on the
+  collection a _for each_ loop goes through, inside that loop, are
+  `B2C-E0308`; and a type that names another module's struct or enum is
+  `B2C-E0206` (the type menus now offer only the module's own).
+- Generated C++ fixes from the W2 review: a _copy_ item of a list of
+  true/false values is a `bool` of its own (`auto` changed the list); and
+  _sort_ on such a list compiles under C++20 (`std::sort` with iterators);
+  an empty _list of_ added to a set of lists is added (`insert({})` added
+  nothing); and _for each line_ and _read line_ drop the carriage return
+  that a file saved with Windows line endings leaves at the end of each
+  line on Linux and macOS (new support helper `read_line`).
+- C++ support helpers for text, random decimals, removing items and
+  reading lines (`split`, `to_lower`, `to_upper`, `trim`, `replace_all`,
+  `starts_with`, `ends_with`, `random_real`, `remove_at`, `read_line`),
+  each compiled and run under
+  C++17 and C++20 at the strict level.
+- The catalog schema: row extras (`fields`, `values`), repeated fields,
+  repeats counted by rows, type fields with no listed types, joining
+  words, and the hidden `SHARED` field; project files and the clipboard
+  read, rename and remap struct field and enum value rows as they do
+  parameter rows, and the clipboard records W2's declarations.
+- Tests: catalog cases for each new block; a project that uses every block
+  of the catalog (`every_block.b2c`), built with no diagnostic under
+  C++17 and C++20 with every g++ from 11 and run; g++ tests for the text,
+  error, file and control forms (the text and error ones also on Windows);
+  the E2E flows `collections`, `errors`, `structs-enums`, `control`,
+  `files-run` and `functions-globals`; `deep-struct-nesting.b2c` in the
+  malicious-project suite; and W2's block types and names in the fuzz
+  dictionary.
+- Reported benchmarks `native.pipeline.preview-collections` and
+  `native.pipeline.preview-language` (1,000 blocks of W2's blocks of every
+  kind, with definitions).
+- The toolbox keeps its blocks and labels when it shows its flyout again,
+  and builds and draws only what changed: after a new variable its refresh
+  takes about 45 ms instead of 225 ms on the guessing game and 52 ms instead
+  of 300 ms at 1,000 blocks (Linux, local A/B), and no longer grows with the
+  number of catalog blocks. A block taken from it gets IDs of its own.
+  Reported benchmarks `webview.declare-variable.toolbox-refresh`,
+  `webview.declare-variable-1000.toolbox-refresh` and
+  `webview.declare-variable.max-task`.
+- Run options and export (wave W3): the console's _End input_ (and `Ctrl+D`
+  when the program reads from pipes) ends a program's input (new command
+  `run_close_input`, error `inputClosed`); a program's arguments and working
+  folder are kept in the project; an input file chosen for the app session
+  (`run_input_file`, error `inputFileUnreadable`); a run in an external
+  terminal (a console window on Windows, a terminal from a fixed list on
+  Linux; error `noExternalTerminal`); export to CMake and Make, with the
+  same flags as the app's builds (`b2c generate --export`, _Export as C++
+  project…_, `project_export_dialog`, error `defineNotExportable`); and a
+  project settings page (≡ → _Project settings…_). The IPC contract has 39
+  commands.
+- Appearance and expert mode (wave W4): light, dark or the system's theme
+  for the whole window (`data-theme`), with a light console; the _Block
+  labels_ and _Show advanced blocks_ settings with one _Expert mode_ switch
+  (`appearance.theme`, `editor.blockLabels`, `editor.showAdvanced` in
+  `settings.json`); and the gating service that says what a mode, the
+  project's C++ standard and the toolchain allow. The E2E flow `appearance`.
+- The preview worker's spike (wave W5, ADR-0016): the live C++ preview can
+  run in a dedicated worker under its own policy (`WORKER_CSP`: WebAssembly
+  and nothing more), in builds made with `B2C_PREVIEW_WORKER=1` only; the
+  E2E flow `preview-worker`. It was clean on WebKitGTK and WebView2.
+- Multi-module projects (wave W3, ADR-0019): _share with other modules_ on
+  _define_, _struct_, _enum_ and _global_, shown in a project with several
+  modules, lets other modules use a function, struct, enum, global variable
+  or constant. A shared definition is declared in its module's header
+  (`<module>.hpp`, `#pragma once`): a function with its default values, a
+  struct or enum in full (a shared enum's `operator<<` and `b2c::to_text`
+  declared right after it and defined in the `.cpp`), a variable `extern`,
+  a constant `inline constexpr`, or `extern const` when its value names
+  something not shared. Each `.cpp` includes the headers it needs, the
+  headers include what their declarations need and forward-declare the
+  rest, and one declaration graph orders every file. What a module does not
+  share is in an anonymous namespace, so modules may reuse those names, and
+  the helpers go to `b2c_support.hpp`. _Your functions_ and the type picker
+  list other modules' shared functions and types under each module's name,
+  and a module's own definition hides another module's shared one of that
+  name. Examples `unit_converter`, `gradebook` and `inventory`.
+- The module strip above the canvas (wave W3), shown from one module on: a
+  button per module (one Tab stop, the arrow keys, Home and End), ⊕ _Add
+  module_, and _Rename…_, _Delete…_, _Move left_ and _Move right_ from ⋯,
+  Shift+F10 or a right click, with _All modules…_ and type-ahead when the
+  buttons do not fit. Module edits are project edits: names are checked as
+  the loader checks them, deleting a module with blocks asks first, and
+  _Undo delete_ (in the strip and as ≡ _Undo delete module_) puts a deleted
+  module back with its IDs until the next module edit. The C++ tab lists
+  the shown module's files first, then each other module's, and clicking a
+  header's declaration selects its block. E2E flows `modules`,
+  `modules-types` and `project-name`.
+- The project's name on the project settings page (wave W3): a _Project_
+  section with a _Name_ field, saved with the other settings as one edit.
+- Namespaces and Textbook style (wave W3): the _namespace_ block, whose
+  mouth holds functions, structs, enums, globals and other namespaces (at
+  most 14 deep), one namespace across blocks and modules; _use namespace …
+  in this file_ (for `std` or a namespace of the program); and _Textbook
+  style_ on the project settings page, which writes `using namespace std;`
+  in every `.cpp` (`options.usingNamespaceStd`, project format 2), applied
+  as one edit without a preview. The analyser decides how each name is
+  written (plainly, `::max(…)` or `geo::area`) so that the program does
+  the same with or without a directive, against a table of the standard
+  library's names for GCC 11 to 15. Examples `shapes` and `textbook_grades`;
+  the block catalog has 88 blocks. E2E flow `namespaces`.
+- The per-unit object cache (wave W3): a build of several modules compiles
+  only the units whose code, headers, flags or compiler changed, keeps the
+  objects of a failed or cancelled build, and replays a reused unit's
+  warnings.
+- New diagnostics (wave W3): `B2C-E0213` (a definition that is not shared
+  has the name of a shared one), `B2C-E0214` (a shared definition needs one
+  that is not shared), `B2C-E0215` (a type or namespace named like a part
+  of `std` with a directive), `B2C-E0219` (namespaces nested too deeply),
+  `B2C-E0221` (a module name that starts with `b2c`), `B2C-E0422` (modules
+  whose headers would include each other), `B2C-E0423` (a global set from
+  another module's global) and `B2C-I0523` (a namespace already in use);
+  `B2C-E0703` is documented (the standard sub-namespaces emit it, below).
+- Tests for several modules (wave W3): golden examples built as several
+  units with each header compiled alone, the every-g++ forms test on a
+  three-module program, exported examples built with `make` and CMake
+  (`B2C_REQUIRE_MAKE`; CI's Windows job installs MSYS2's `make`), a nightly
+  build and export of 256 modules, the security suite at the limits of
+  modules and namespaces, fuzz seeds and dictionary entries for them, and
+  the native benchmark's 8-module case `pipeline/preview-modules`
+  (reported).
+- The catalog's gating keys (wave W4): `advanced = true` and `requires =
+  { standard = "c++20", capability = "stdFormat" }` (with `fallback = true`
+  for a form the generator writes for older standards) on a block, on a
+  dropdown option and on a checkbox, checked when the catalog loads and
+  exported in `catalog.json` and the editor's definitions. The
+  editor's gating table reads its block and option rows from them and keeps
+  only categories and types by hand.
+- _Use unchecked `[]`_ (wave W4): the block menu of _item of_ and _set
+  item_ switches a list's or deque's index from `.at()` to `[]` (with _Show
+  advanced blocks_; a map's item keeps `.at()`), one undo step, by toggling
+  the field `CHECKED` (written into a project only when off); the menu item
+  is ticked while it is on, and the C++ label mode shows _unchecked_.
+- The ⚙ popover on _create_ (wave W4): `constexpr` (a number, character or
+  true/false value fixed when the program is built, `B2C-E0424` otherwise)
+  and, with _Show advanced blocks_, `static` (a local created once). The
+  block shows each ticked word before its ⚙; the catalog's `popover` key
+  sets the ticks aside (`CONSTEXPR`, `STATIC`, written only when ticked).
+- _format … with_ (wave W4): `std::format("pattern", values…)` from a
+  pattern typed on the block, checked by the analyser (a place per value,
+  `{}` or `{:spec}` fitting its value, values of the kinds `std::format`
+  takes: `B2C-E0306`, `B2C-E0312`, `B2C-E0314`). Under C++17 it is
+  `b2c::format`, a `std::ostringstream` helper that writes the same text,
+  so the toolbox offers it whatever the standard; a C++20 project needs a
+  toolchain with `std::format`, and a compiler without it gets a friendly
+  message. The catalog stage now reports `B2C-E0703` from the catalog's
+  `requires` for a block with no older form (none of the catalog's yet).
+  The block catalog has 89 blocks.
+- _use namespace … here_ (wave W3's namespace regions): a statement block
+  that writes `using namespace N;` at its place, so the blocks after it, to
+  the end of its statement list and inside the blocks there, name what `N`
+  holds without `N::` in front, while the code before it and other
+  functions keep the full names. Regions nest; a block whose namespace is
+  already in use there (through Textbook style, a _use namespace … in this
+  file_ block, an outer _here_ block or the namespace the function is in)
+  is `B2C-I0523` and writes nothing. Both _use namespace_ blocks now offer
+  the standard sub-namespaces `std::chrono`, `std::this_thread` and
+  `std::filesystem`, and from C++20 `std::numbers`, `std::ranges` and
+  `std::views`, each adding its header; one newer than the project's
+  standard is `B2C-E0703`, now reported by the analyser. The differential
+  test builds and runs every example, and compiles the catalog's cases,
+  with every standard namespace opened at the top of each function body,
+  under C++17 and C++20, with Textbook style off and on. The block catalog
+  has 90 blocks.
+- _use header of module_ (the rest of wave W3's if-time blocks): a
+  definition, offered with _Show advanced blocks_ after _use header_, that
+  includes the header of the module it names in its own module's `.cpp`
+  (`#include "utils.hpp"`), once, merged with the includes computed
+  automatically, and adds nothing for a module that shares nothing. Its
+  field is of the new catalog field kind `module`, which stores the
+  module's ID as plain text, so a renamed module keeps its include and the
+  project format does not change; the menu lists the project's modules by
+  name. A module the project does not have (deleted, or in a block pasted
+  from another project) is `B2C-E0607`, and the block keeps its value. The
+  include never reaches a header, so it cannot make two headers include
+  each other. A test builds and runs a project of four modules that uses it
+  under C++17 and C++20. The block catalog has 91 blocks.
+- Reported benchmarks `webview.copy-1000.max-task`,
+  `webview.paste-1000.max-task` and `webview.duplicate-1000.max-task`: the
+  longest main-thread task of `Ctrl+C`, `Ctrl+V` and `Ctrl+D` on a 20-block
+  stack at 1,000 blocks with the preview worker on, against N12's 100 ms.
+  Locally a copy takes about 45 ms; a paste or a duplicate about 1.2 s,
+  most of it Blockly re-rendering `main`'s statement list.
+- The nightly E2E security tests' eighth case (08 §8.13): script in the
+  page cannot start a worker from a `blob:` or `data:` URL while the app's
+  own worker script starts, and the preview worker refuses `eval` and cannot
+  reach the IPC endpoint on either webview. The consistency test checks the
+  preview worker's policy (`WORKER_CSP`) against 08 §8.8, as it checks the
+  page's.
+- The E2E hooks `coreMemory()` (the linear memory of the main thread's core
+  and of the preview worker's) and `probePreviewWorker()`; the preview
+  worker flow reports both instances' memory at 1,000 blocks.
+- The output flood flow checks the "… N lines skipped" marker on Windows too
+  (RD-15), and a backend test floods a console that never acknowledges
+  through each system's pseudo-terminal, ConPTY on Windows.
+- The project settings page has a _Blocks_ section with the project's own
+  _Show advanced blocks_ switch (`options.showAdvanced`), saved with the
+  page's other settings: the toolbox shows the advanced blocks whenever that
+  project is open, whatever the machine setting.
+- The visual diff takes the chrome's dark scenes on Windows too, with the
+  Appearance setting _Dark_; their baselines come from CI.
+- Reported benchmarks `webview.copy-1000.unmatched.max-task`,
+  `webview.paste-1000.unmatched.max-task` and
+  `webview.duplicate-1000.unmatched.max-task`: copy, paste and duplicate
+  right after a rename whose preview has not been applied, so the compiler
+  core analyses the document once; locally about 10 to 75 ms more than with
+  the preview applied. The end-to-end hook `holdPreviewAnswers` holds the
+  preview's answers for them.
+- The first part of typing in expression slots: a lexer in the editor
+  (`lexSlot`) that turns typed text into a slot's tokens, with names
+  resolved strictly against the symbols in scope and library names from a
+  closed table, and a compiler core export, `slot_parse`, that parses one
+  slot on its own with the analysis's parser and messages. A slot marked
+  as a draft now reports its first problem (`B2C-E0440`, …) at its tokens;
+  only a draft that parses is `B2C-E0441` over the whole slot.
+- Typing into expression slots: every value and condition slot takes typed
+  C++ (a click, Enter, a printable key, or _Type an expression…_ in a
+  variable slot's menu), coloured by token kind in both themes, parsed by
+  the compiler core as you type, and kept as one undo step on Enter, Tab or
+  a click elsewhere (Escape restores the slot). What does not parse is kept
+  as a draft, underlined with its message in the tooltip and Problems; a
+  misspelt name one or two letters from a variable offers the quick fix
+  _Use “score”_. Number, text and character slots keep their look and open
+  the same editor.
+- More C++ in expression slots: the bitwise operators `&`, `|`, `^`, `~` and
+  the shifts `<<`, `>>` on whole numbers; `v[i]` and `v.at(i)` on lists,
+  deques, maps and text; a struct's fields (`p.x`); the member functions
+  `size`, `length`, `empty`, `front`, `top`, `contains` and `substr`; the
+  library functions of the math and text blocks (`std::sqrt`, `std::max`,
+  `std::to_string`, `std::stoi`, …); `static_cast` to `int`, `double`,
+  `char` and `bool`; and brace lists such as `{1, 2, 3}` where the type is
+  known. Each becomes the block that writes the same C++, with its checks;
+  `v.size()` is an `int`. New diagnostics `B2C-E0444` (no such field) and
+  `B2C-E0445` (a member function a slot can't call yet).
+- Number suffixes (`5u`, `10L`, `2.5f`) are read and explained: their types
+  do not exist yet, so the message says what to write instead. Pointers,
+  `this`, `nullptr`, template arguments and `<=>` are explained as coming
+  in a later version.
+- A benchmark of typing into a slot at 1,000 blocks
+  (`webview.slot-typing-1000.max-task`), reported, not gated.
+- _Expand into blocks_ and _Collapse to text_: a slot's typed C++ becomes
+  nested blocks from its block menu (a right click on the slot, or
+  Ctrl+Enter on it), and a value block whose blocks typed C++ can write
+  becomes a slot again, with only the parentheses it needs and `&&`, `||`,
+  `!` for _and_, _or_, _not_. Each is one undo step, keeps the keyboard focus
+  on the result and is announced; the generated C++ and the diagnostics
+  stay the same. Collapse is offered only when nothing would be lost (no
+  comment, disabled or collapsed block, enum value, or join of text with a
+  number).
+- Quick Insert reads lines of C++ with the compiler core's parser, the same
+  as the slots': declarations of any type the picker has (`int total = 5`,
+  `const std::vector<int> v`, `auto x = y + 1`), setting a variable, a field
+  or an item, the compound assignments and `++`/`--`, `print` and
+  `std::cout` lines, `if`, `while` and `repeat`, counting loops
+  (`for (int i = 0; i < n; ++i)`, `for i = 0 to 10`), for-each loops
+  (`for (auto& p : players)`, `for p in players`, a map's
+  `auto& [key, value]`), `return`, `break`, `continue`, calls, and the
+  collection calls (`v.push_back(3)`, `v.clear()`, `std::ranges::sort(v)`,
+  …). A line that gives no block is explained above the results, with the
+  part it is about underlined and the slots' messages, and the results
+  stay; after an _if_ or a loop the keyboard cursor is in its body. The
+  core's new export `quick_line` reads the line, and a fuzz target covers
+  it.
+- `B2C-E0216`: a name typed in a slot or a Quick Insert line that C++ could
+  take for more than one thing where it is (a function `max` of the program
+  and `std::max` with _Textbook style_ or _use namespace std_, a global
+  `area` and `geo::area` with _use namespace geo_) is kept as typed, and
+  the slot is unfinished until the name is written in full. Problems and
+  the block's menu offer one fix per candidate (_Use “::max”_, _Use
+  “std::max”_). A local of the name, or a definition of the namespace the
+  slot is in, hides the others, as in C++, and is not reported.
 
 ### Changed
 
+- Cold start (+12.2%) and the longest task after a selection at 1,000
+  blocks (+13.8%) are accepted as slower than at M2: M3's page has 9.9%
+  more elements (the slots' drawing and the toolbox's 13 categories), and
+  a click restyles the whole page. Stopping that restyle and drawing the
+  flyout lazily are planned for M4.
+- The nightly benchmarks on Windows only report: a regression there warns
+  and keeps the history, but no longer fails the job (`bench-compare.py
+  compare --report-only`), because the hosted Windows runners vary more
+  than the 10% gate (the default branch's unchanged code failed it on 5 of
+  6 nights). Linux keeps the nightly gate, the pull request's A/B job
+  gates both systems, and a calibrated Windows gate is planned for M4
+  (spec 09 §9.2, 10 §M4).
+- A name typed in a slot binds what C++ would find there: a typed `max`
+  is `std::max` in a function outside namespace `geo` whose only `max` is
+  `geo::max`, where `std` is visible, and a typed `area` is the global one
+  where `geo::area` is not visible unqualified. Before, the first symbol of
+  that name the scope listed won, and a program's own name always came
+  before a library name. A reference in a slot that its plain name would
+  not find again is shown written in full (`::max`, `geo::area`).
+- A _join_ that starts with quoted text and goes on with a `std::string`
+  object writes no `std::string(…)` around the text, as `+` in a slot
+  does: the greeting example prints `"Hello, " + name + "!"`. Text first
+  is still converted when C++ needs it (`std::string("a") + "b"`,
+  `std::string("Score: ") + std::to_string(score)`).
+- `B2C-W0510` (whole-number division where a decimal is expected) is
+  reported for a value of a math block or of its call in a slot when the
+  block works with decimal numbers: always for _square root_, _power_ and
+  the other functions, and for _larger_, _smaller_, _absolute value_ and
+  _kept between_ when one of their values is a decimal. Before, the blocks
+  never warned there and a slot's `std::max(a / 2, 1)` did, which converts
+  nothing.
+- The specification describes expression slots, _Expand into blocks_,
+  _Collapse to text_ and Quick Insert's statements as built, and the
+  roadmap lists for M4 the slot forms, number types and _Insert as Raw C++_
+  left to it, and the Blockly 13 upgrade and the render patch, which move
+  after M3.
 - The specification gains goal N12 (interaction latency, met in M5); N4 is
   measured on the compiler core's update, and G3 says the preview follows
   within 100 ms of the last change. Places where the text described something
@@ -438,17 +873,125 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   `proptest` 1.12, `toml` 1.1.8, Radix's dialog 1.3, tabs 1.2 and tooltip 1.4,
   React 19.3.1, Vitest 4.1.12, criterion 0.8 for the native benchmark,
   `pixelmatch` 8 for the visual diff (its threshold of 0.1 is now a perceptual
-  colour distance, and the baselines compare as before) and other patch
+  colour distance; it counts no pixel of a slight recolouring that 7.2.0
+  counted, see the visual diff under Fixed) and other patch
   releases, ESLint 10.13 and `libc` 0.2.191, and the CodeQL, OSV-Scanner,
   Scorecard and zizmor actions (zizmor 1.31.1). Vitest 4.1.12 and `tokio`
   1.53.3 fix advisories, an override moves `markdown-it` (through
   markdownlint-cli2) to 15.0.3, and the `braces` exception is gone.
-  `happy-dom`'s advisory is a tracked exception until its fix, 21.0.4, is 7
-  days old on 2026-10-27; Tauri 2.12.5, `wry` 0.57.1 and typescript-eslint
-  8.72 were too new.
+  Tauri 2.12.5 and `wry` 0.57.1 were too new.
+- Dependencies updated on 2026-10-27: `happy-dom` 21.0.4 (the test DOM only,
+  never shipped) fixes GHSA-834v-8h66-3h79, a high-severity advisory (host
+  code execution through an unsanitised import alias); its tracked
+  exceptions in `pnpm-workspace.yaml` and `osv-scanner.toml` are gone, and
+  `pnpm audit` reports nothing. typescript-eslint 8.72.0 (lint only) finds
+  nothing new.
+- Dependencies updated on 2026-10-30, again to releases at least 7 days old:
+  markdownlint-cli2 0.24.0 (markdownlint 0.42.0; no new rules, the docs lint
+  clean). It brings `markdown-it` 15.0.3 and `smol-toml` 1.9.1 itself, so
+  their overrides are gone; a new override moves `re2js` (pinned at 2.8.6 by
+  markdownlint 0.42) to 2.8.8 for GHSA-gg6h-894w-4m9c; the `katex` override
+  stays (the math extension still asks for 0.16). Tauri 2.12.5 (crate; its
+  fixes are in the NSIS installer), `wry` 0.57.1 and `tao` 0.37.2 (Windows
+  scripts now run through WebView2's ExecuteScriptWithResult; Linux and
+  Windows window fixes), `@tauri-apps/cli` 2.12.4 (its bundler's `zip` fixes
+  RUSTSEC-2026-0367/0368/0369; a build tool only), and the CodeQL action
+  4.39.1 (CodeQL 2.27.3) and zizmor-action 0.8.0 (zizmor stays 1.31.1).
+- Dependencies on 2026-11-04: GHSA-g3hv-75wg-m249 (medium) in `minimatch`,
+  which only the lint tools use (ESLint, typescript-eslint,
+  `eslint-plugin-jsx-a11y`), is a tracked exception in `osv-scanner.toml`
+  (until 2027-02-04) and `pnpm audit` (reviewed by the same date): the slow
+  path needs an option none of them sets, and only `minimatch` 11 fixes it.
+  The `block-buffer` exception (GHSA-qwgh-2vcv-g2f7) is gone, as OSV-Scanner
+  no longer reports the advisory for `block-buffer` 0.10.4.
+- Dependencies on 2026-11-13: `rustix` 1.1.6 (2026-10-27), in `Cargo.lock` and
+  `fuzz/Cargo.lock`, for RUSTSEC-2026-0486 (its extended-attribute functions mark
+  bytes as written that a zero-length size query never wrote). Blocks2Cpp never
+  calls those functions; the update keeps `cargo deny` and OSV-Scanner clean.
+- Dependencies on 2026-11-20: RUSTSEC-2026-0543 (`chrono` is unmaintained; no
+  vulnerability and no patched release) is a tracked exception in
+  `osv-scanner.toml` (until 2027-02-20). `chrono` 0.4.45 is in `Cargo.lock`
+  only because `serde_with` (through `tauri-utils`) names it in weak
+  dependency features, which Cargo records in the lockfile; nothing enables
+  them, so it is never built or shipped, and `cargo deny` stays clean.
+- The WebAssembly core's size budget is 2,100,000 bytes after `wasm-opt -Oz`,
+  up from 2,000,000 (ADR-0003 and ADR-0010 amended, owner decision of
+  2026-11-24); a saving pass on the core follows.
+- The WebAssembly core reads its built-in catalog as JSON, which a build
+  script makes of `catalog/core/*.toml`, instead of parsing TOML: it is
+  1,898,253 bytes after `wasm-opt -Oz` (2,099,182 before). The catalog is
+  unchanged. Its size budget is now 1,950,000 bytes (ADR-0003 and ADR-0010
+  amended, owner decision of 2026-12-21).
+- Dependencies on 2026-11-24: `cookie` 0.18.3 in `Cargo.lock`, for
+  RUSTSEC-2026-0594 (private-cookie nonces can repeat in a process that
+  forks). `cookie` comes in through Tauri. The update keeps `cargo deny` and
+  OSV-Scanner clean.
+- Dependencies on 2026-11-22: `url` 2.5.9 (with `form_urlencoded` 1.2.3) in
+  `Cargo.lock`, for RUSTSEC-2026-0592 (`Url::origin()` overflows the stack on
+  deeply nested `blob:` URLs). `url` comes in through Tauri, `reqwest` and
+  `schemars`. The update keeps `cargo deny` and OSV-Scanner clean.
+- Dependencies on 2026-12-20: `serde`, `serde_core` and `serde_derive` 1.0.230
+  in `Cargo.lock` and `fuzz/Cargo.lock`, so `deny.toml` no longer ignores the
+  yanked 1.0.229. `vite` 8.3.8 fixes GHSA-p4f5-76q4-ffq7 (critical: code
+  execution through a dev server exposed to the network; ours listens on
+  `localhost` only, and vite is not shipped), and `semver` 7.8.6 in the lockfile
+  fixes GHSA-rfgr-cjwv-66j6 (moderate, a slow regular expression in range
+  parsing, in the test and lint tooling).
+- Dependencies on 2026-12-14: `serde_json` 1.0.157 in `Cargo.lock` and
+  `fuzz/Cargo.lock` fixes RUSTSEC-2026-0649, RUSTSEC-2026-0650 and
+  RUSTSEC-2026-0659, so `deny.toml` and `osv-scanner.toml` no longer list
+  them.
+- Dependencies on 2026-12-09: `pin-project-lite` 0.2.19 in `Cargo.lock`, so
+  `deny.toml` no longer ignores the yanked 0.2.17. RUSTSEC-2026-0659 in
+  `serde_json` 1.0.154 (maps with `bool` keys, which our code has none of)
+  joins the two tracked serde_json exceptions until 1.0.157 on 2026-12-14.
+  `serde`, `serde_core` and `serde_derive` 1.0.229 were yanked when 1.0.230
+  was published; the workspace checks with 1.0.230, which is held by the
+  7-day release age until 2026-12-15, and until then `deny.toml` ignores the
+  yanks. OSV-Scanner now reads `osv-scanner.toml` for `fuzz/Cargo.lock` too.
+- Dependencies on 2026-12-07: RUSTSEC-2026-0649 and RUSTSEC-2026-0650 in
+  `serde_json` 1.0.154 are tracked exceptions in `deny.toml` and
+  `osv-scanner.toml`. Both need the `raw_value` feature, which Tauri enables;
+  through 0650 a hostile project could crash the app with an IPC request
+  whose value escapes the nesting limit. The fix, 1.0.157, is held by the
+  7-day release age until 2026-12-14, and no release is made before then.
+- Dependencies on 2026-12-06: `cross-spawn` 7.1.2 (published 2026-11-29),
+  through ESLint, fixes GHSA-ghv9-86vm-4v8m; its tracked exceptions in
+  `osv-scanner.toml` and `pnpm audit` are gone.
+- Dependencies on 2026-12-03: `pin-project-lite` 0.2.17 (through `tracing`,
+  `tokio` and others) was yanked with 0.2.15 to 0.2.18, whose macro accepts
+  some invalid syntax that 0.2.19 rejects. Every crate here checks with
+  0.2.19, so none writes that syntax; 0.2.19 is held by the 7-day release age
+  until 2026-12-09, and until then `deny.toml` ignores the yank.
+- Dependencies on 2026-12-02: `ws` 8.23.0 for GHSA-37g9-w4hg-h9qr (high;
+  memory exhaustion through automatic pong replies), which jsdom (Blockly's
+  Node.js entry point and the test tooling) still held at 8.22.0. Two lint-tool
+  advisories are tracked exceptions in `osv-scanner.toml` and `pnpm audit`:
+  GHSA-c859-jr93-m5j4 (medium) in `minimatch` 10.2.6, whose `escape()` none
+  of them calls (until 2027-02-04), and GHSA-ghv9-86vm-4v8m (critical; Windows
+  batch files) in `cross-spawn` 7.0.6, through ESLint only, which never spawns
+  for our lint scripts. Its fix, 7.1.0, is held by the 7-day release age until
+  2026-12-05, so that entry expires on 2026-12-13.
+- Dependencies on 2026-11-22, the rest of Dependabot's #35, all at least 7
+  days old: `@codemirror/view` 6.43.15 (C++ panel fixes: the selection after a
+  scroll during typing, scrolling inside clipped parents, scroll stabilisation
+  and Home/End beside bidi text), `zustand` 5.0.16 (fixes in the `devtools`
+  middleware, which the app does not use, and in the server snapshot, which
+  client rendering never reads) and `vite` 8.3.5 (build, dev-server and
+  dependency-optimiser fixes, with rolldown 1.2.19 and postcss 8.5.33; vitest
+  uses it too). The editor builds and its tests pass unchanged, and the
+  core's size check is unaffected.
 - `webview.edit-1000.p95` is now gated and measured with the C++ panel shown,
   until the page has finished what the edit started. It is redefined in
   `accepted.json`, so its history restarts.
+- The preview benchmark takes its metrics from the app's spans, as the
+  preview runs in a Web Worker and its main-thread share is often shorter
+  than the long task the benchmark looked for (which failed it):
+  `webview.preview-1000.p95` is now the `b2c:preview` span, from a run's
+  start until its answer is applied, and is redefined in `accepted.json`;
+  the new `webview.preview-1000.update-p95` (`update()` alone, where it
+  runs) is gated and carries N4; the new `webview.preview-1000.main-p95`
+  (the main-thread phases) is reported.
 - Each edit does less work in the editor: call blocks are labelled from the
   preview's symbols instead of one scope query each, the preview stores an
   edit in two store updates, autosave no longer compares the saved text on
@@ -642,21 +1185,354 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   name, with hidden or reordering characters shown as placeholders (08
   §8.5).
 
+- The editor refuses some drops that M2 allowed and the analyser then
+  reported: text into `create [int]`, into _set_ of an `int` variable, into
+  an `int` parameter's argument, and into _return_ in _when program starts_
+  or in a function that returns a number. The keyboard mover does not offer
+  those places either. Unknown types, narrowing and a mix of true/false
+  values and numbers still connect (ADR-0018, its owner point 3 still to be
+  confirmed).
+- `+` joins text with text or a character, in either order, as C++ does
+  (`"Hi " + name`, `name + '!'`); two quoted texts are generated as
+  `std::string("a") + "b"`. Text with a number still needs _join_
+  (`B2C-E0303`, with a new message). The `+` block itself still takes
+  numbers.
+- Start values follow the type each value input expects when a type or
+  reference field changes: a call's arguments follow a newly chosen
+  function, and a type without a start value leaves the input empty.
+- A block whose type field holds a template or a struct or enum loads as
+  itself (format version 2), not as a placeholder.
+- The analyser types M2's _create_, _set_, call arguments and _return_ by
+  their catalog patterns alone. Library and user types convert only to the
+  same type; arithmetic, the signs and _change by_ need numbers, _and_,
+  _or_ and _not_ true/false values or numbers, and two other values compare
+  only when they have one comparable type (`B2C-E0302`). The examples,
+  their golden C++ and the malicious-project suite analyse as before. `+` on
+  text changes some results: of 400 recorded generated programs, 2 no
+  longer report `B2C-E0303` (one reports `B2C-E0301` instead), and the 9
+  others that report it get its new message. A constant whole-number
+  calculation or
+  _as int_ that does not fit an `int` is `B2C-E0517`, like a literal
+  (`2147483647 + 1`).
+- `B2C-E0201` also covers a type that names a deleted struct or enum,
+  `E0207` a user type of the wrong kind and a member the struct or enum
+  lacks, `E0301` a value outside its input's class and _ask_ into a list or
+  struct variable, `E0430` a type setting a variable can't hold, and `E0602`
+  a type or header from a newer catalog; the `E0607` and `E0614` messages
+  end "…, or another type a variable can hold." Messages name library and
+  user types by their friendly labels (`a list of int`).
+- The catalog's _create_, _set_, call arguments, _return_ and function
+  parameters take every type a variable can hold; text outputs are spelled
+  `std::string`; the text literal, _stop program_ and _random integer_ list
+  no headers and _ask_ only `<iostream>`, since the generator adds what each
+  form needs.
+- The editor and the core exchange static types as type terms: text is
+  `"std::string"` and library and user types are their terms in
+  `blockTypes`, `slotTypes`, `SymbolInfo` and the conversion table, which
+  covers every pair of the sample types. Project files and clipboard
+  payloads are unchanged. `catalog-gen`'s definitions carry the signature
+  keys and `TYPE_TABLE`, with `output` as the catalog's pattern text.
+- `@blocks2cpp/b2c-core-wasm` exports `MAX_FORMAT_VERSION` (2) instead of
+  `CURRENT_FORMAT_VERSION`, and `version()` reports catalog 1.3.0 and format
+  version 2; `@blocks2cpp/ipc-types` declares `TypeJson` instead of
+  `StaticType`.
+- The toolbox's categories Control, Files and Variables have the icons ⋔,
+  ▤ and x, which the default fonts of Linux and Windows draw; an icon is a
+  character that DejaVu Sans, and Segoe UI or Segoe UI Symbol, draw. A
+  category without entries is not shown in the toolbox and gets no page in
+  the block reference.
+- _change_'s variable menu lists variables of a number, character or text
+  type, and its operator menu lists only what the chosen variable takes;
+  true/false variables are left to _flip_. _define_'s _returns_ takes any
+  type a variable can hold.
+- A run reuses the build's analysis unless the generator's options changed
+  (S7-5); sandbox folders unused for 30 days are removed at startup (S7-7);
+  and on Linux discovery finds every `g++-N` from 11 on, newest first
+  (S7-8).
+- A project that gains its second module, or an M2 project with several
+  modules, gets different C++ in the modules it already had (wave W3): their
+  helpers move to `b2c_support.hpp` and their functions into an anonymous
+  namespace, where a function nothing calls draws `-Wunused-function` (an
+  error with _warnings as errors_). The strip's status says so; deleting
+  back to one module restores the single-module text. A call to another
+  module's function, which M2 refused, now needs it shared (`B2C-E0206`
+  says so). Functions of different modules may have one name unless both
+  are shared (`B2C-E0211`), and a definition that is not shared may not have
+  the name of any module's shared definition (`B2C-E0213`, program-wide).
+- _share with other modules_ is written into a project only when ticked
+  (the catalog's `omitDefault`), so a project that shares nothing still
+  opens in M2; one that shares a function shows it there as from a newer
+  catalog (`B2C-E0602`). A project with Textbook style on is format 2, which
+  M2 refuses (`B2C-E0108`).
+- Export manifest format 3 (wave W3): _Replace_ deletes or overwrites a
+  file of the earlier export only while it still has the SHA-256 the
+  manifest recorded, and keeps and names a file changed since, so renaming
+  or deleting a module never removes a student's edited `.cpp`. The
+  exported README says when a project of many modules needs the MSYS2 shell
+  or CMake (cmd.exe's 8,191 characters), and when its code uses `using
+  namespace`.
+- Builds of several modules (wave W3): `gen/` holds exactly the generated
+  files (a renamed module's old file is deleted; `b2c generate` never
+  deletes), objects are named relative to the compiler's folder so the
+  link line of 256 modules stays short, and a message several units report
+  in one header is shown once.
+- Pasting keeps the symbol ID of each pasted declaration the document no
+  longer uses, so cutting a function and pasting it into another module
+  keeps the calls from other modules bound, and pasted references bind
+  namespace-qualified names (`geo::area`), a module's own definition first.
+- Parked stacks are lowered for the editor's menus (M3-4): a variable
+  created in a loose stack can be chosen in the blocks below it in that
+  stack, and the stack's reporters are typed, in every module and beside
+  namespaces. The sandbox leaves the program, its C++ and its diagnostics as
+  they were (only `B2C-W0505`); the update's `symbols` and `blockTypes` and
+  the worker's scope index list what it found.
+- A block's `requires` in the catalog is the W4 contract's table, `requires =
+  { standard = "c++20", capability = "stdFormat", fallback = true }`, not a
+  list of words, in the catalog files, `catalog.json` and the editor's
+  definitions, which keep a block's `advanced` and `requires` as the catalog
+  writes them; the editor's gating table merges them. The WebAssembly core
+  is 2,033,601 bytes (+21,618).
+- A dropdown option's `advanced` and `requires` sit on the option, as the W4
+  contract has them (`{ label = "bitwise and", value = "and", advanced =
+  true }`), not on its field by value; an option without them stays a
+  `["label", "value"]` pair. A checkbox's `advanced = true` and `requires`
+  are those of its value other than its default. `catalog.json` and the
+  editor's definitions carry them the same way (an option's as a third
+  element of its pair).
+- _format … with_ has its C++17 form, as 03 §3.7.4 has it: the generator
+  writes `b2c::format(pattern, values…)`, a `std::ostringstream` helper,
+  instead of `std::format`, and the block no longer reports `B2C-E0703`
+  (its catalog `requires` has `fallback = true`); the toolbox offers it
+  under C++17 and with any toolchain. The every-block project and the
+  catalog snapshot test build it under C++17 with every g++, GCC 11
+  included.
+- _for each line_ declares its line `std::string line;`, as the W2 contract
+  prints it (w2.md §2.4), not `std::string line{};`. The golden C++ of
+  `word_count` and the catalog snapshots of the file loop change only there.
+- Every call to a user function casts each argument whose type is not its
+  parameter's and passes quoted text and an error's message as
+  `std::string(…)`, as the W2 contract has it (w2.md §2.8), not only a call
+  to a function whose name another function of the module shares; a _list
+  of_ still names its type only on such a call. The golden C++ of
+  `unit_converter` and two snapshots change only there.
+- `B2C-E0424` names its cause when another module's shared constant is the
+  only reason a `case` label, the condition of _check at compile time_ or a
+  `constexpr` value is not fixed when the program is built: the constant,
+  its module, and that its header declares it `extern const` because its
+  value uses something the module does not share (w3-modules.md §2.1).
+- The module edits' messages go to the window's status region, as the W3
+  contract has it (w3-modules.md §2.11): one polite live region for the
+  whole app, in the status bar, with _Undo delete_ beside a deletion's
+  message. The module strip no longer has a status region of its own.
+- A preview answer that comes while a block is dragged is applied when the
+  editing session ends the drag and calls the pipeline's `release()`, as
+  worker.md §6 has it, instead of the pipeline looking at the drag every
+  animation frame.
+- The unchecked `[]` index is as the W4 contract has it
+  (w4-editor-tools.md §7): the block menu's item on _item of_ and _set item_
+  reads _Use unchecked `[]`_ and toggles their field `CHECKED`; the editor's
+  menu registry defines the item, and the catalog's `menu` key and the
+  field's `mark` are gone (a field named `CHECKED` is the unchecked index).
+  The block shows _unchecked_ in the C++ label mode only, no longer in the
+  Friendly one.
+- The E2E flow `modules-types` builds its program block by block, as the W3
+  contract has it (w3-modules.md §5.2 T): a module `records` with a shared
+  struct and a shared function whose parameter takes it (its type chosen in
+  the parameter row's picker), and a _create_ of it in `main`, instead of
+  opening a copy of `gradebook`.
+- The E2E flow `namespaces` builds its program through the toolbox, as the
+  W3 contract has it (w3-modules.md §5.2 N2): the function and the struct
+  are dragged into the namespace's mouth and the call into `main`, instead
+  of a fixture and the test hook. The fixture `namespaces.b2c` is gone.
+- The E2E flow `run-input`, which the W3 export and run contract asked for
+  (w3-export-run.md §13): _End input_ ends a running program's input in the
+  console (its next read gets nothing, and it goes on to finish), and an
+  input file chosen on the project settings page is the program's input,
+  also with the separate terminal window ticked, which the input file wins
+  over.
+- With an input file, the console's header names it, _Input from
+  “answers.txt”_, as the W3 export and run contract has it
+  (w3-export-run.md §3.2), instead of _Input from a file_.
+- A program that cannot run in a separate terminal window (no terminal
+  program found, or Linux containing programs by process group only) no
+  longer opens an alert: the console says why and offers _Run in the
+  console_, which runs the program there and sets _Where programs run_ to
+  _In the console_ (w3-export-run.md §3.3).
+- The E2E flow `run-input` covers the separate terminal window: a program
+  runs in a window of its own and the console reports its exit code (Linux
+  with a cgroup scope and a terminal, now `xterm` in the Linux E2E job;
+  Windows), or, where no window can be had, the console's offer runs it in
+  the console.
+- The E2E flow `parked-blocks` checks that a text value no longer snaps into
+  a parked `int` _set_ (w5-performance.md §10.1, M3-4): a stack dragged out
+  of `main` keeps its variable's type, so the text is refused where a
+  number snaps.
+- The E2E flow `preview-worker` gains the checks of w5-performance.md §2.5
+  with the worker previewing: a variable made after the worker started is
+  in a _set_ block's menu, and each M3-D1 assignment opens and previews its
+  golden C++.
+- The Types category offers a _new … with_ for each struct, as the W2
+  contract has it (w2.md §1.5): after its blocks, a _new Student with …_ for
+  every struct of the module shown, by name, its struct chosen and a part for
+  each field, labelled by the field (`name:`) and holding its type's start
+  value, then under each other module's heading the structs it shares that no
+  struct or enum of the module hides by its name. The items follow a struct
+  that is added, renamed, deleted or shared and its fields; the toolbox labels
+  the parts of a _new … with_ in its flyout as it labels a call's arguments.
+- A _global_ may be `auto`, as the W2 contract has it (w2.md §1.9): its type
+  menu offers what _create_'s does, and the global takes the type of its
+  starting value wherever it is read (another global's value, a default
+  value, a body, the editor's menus and slots), whatever the order of the
+  blocks. It is printed as _create_'s `auto` is: `auto count = 0;`,
+  `constexpr auto kRate = 1.5;`, `const auto kName = std::string("Ann");`.
+  Without a value it is `B2C-E0309`. A global shared with other modules can't
+  be `auto` (`B2C-E0430`), since its header declares it with its type.
+- Block and function scopes are part of the lookup model of the `using
+  namespace` work (06 §6.14.2), as the W3 contract has it: a global or
+  function hidden by a local variable, a function's input, a loop variable, a
+  caught error or an opened file of its name is no longer `B2C-E0205` there.
+  The code names it `::count` or `::next_id()` (`geo::count` in a namespace,
+  also across modules and in a default value that names an input's own name,
+  `int n = ::count`), and only the hiding name is warned about
+  (`B2C-W0501`). A hidden local or input, which C++ cannot name, and a
+  struct field's default value naming a global called like a field stay
+  `B2C-E0205`. The menus still offer the local, not what it hides.
+- Textbook style nominates `std` only in a `.cpp` where it writes `using
+  namespace std;`, one that includes a standard header (itself, through
+  `b2c_support.hpp` or through a module's header), as the W3 contract has it
+  (06 §6.14.3): the analyser works out which files those are by the rules
+  code generation includes headers by, and code generation writes the
+  directive where the analysis recorded it. In a module that uses nothing of
+  the standard library, a function or global named like a part of `std`
+  (`max`, `count`) is written plainly, a struct named like one (`pair`) is no
+  longer `B2C-E0215`, and a _use namespace std_ block is no longer
+  `B2C-I0523`: it writes the directive itself, with `#include <cstddef>`.
+- The scope query hides another module's shared definition behind one of the
+  module only when both have the same name in the same namespaces, as the W3
+  contract has it (names in different namespaces never clash, 06 §6.14.7):
+  beside its own global or function `count`, the menus of a module's blocks
+  now also offer the `geo::count` another module shares, and the other way
+  round, and a paste keeps a copied reference to it instead of binding it to
+  the module's own `count` or leaving it unresolved. A local still hides both
+  by its own name.
+- _Your functions_ and the Types category's _new … with_ list the functions
+  and structs other modules share as the scope query does (06 §6.14.7): a
+  definition of the module hides one only with the same name in the same
+  namespaces, so beside its own `count` or `Box` a module is now also offered
+  the `geo::count` or `geo::Box` another module shares, and the other way
+  round. An own definition of any kind hides a shared one of its name in its
+  namespaces, as in the menus: an own global `count` hides a shared function
+  `count` there.
+- A type field's menu and the type picker list the structs and enums other
+  modules share as the scope query does, as the toolbox's _new … with_
+  does: beside a module's own `Box` they now also list the `geo::Box`
+  another module shares, which they left out although the toolbox offered
+  its _new … with_, and they follow a definition moved into or out of a
+  namespace.
+- Copy, paste and duplicate no longer analyse the document on the main
+  thread when the editor already holds what they need: a copy cuts its C++
+  from the applied preview, and a paste binds its references against the
+  scope index's answer at its target, when the canvas is the previewed
+  document; otherwise the core analyses it once and keeps that analysis, so
+  a duplicate analyses at most once. The C++ on `text/plain` has the
+  machine's indent width, even before a preview at that width. Binding
+  follows the same rules. Locally the core's part of a copy or a paste at
+  1,000 blocks takes about 15 ms instead of 30, and a copy's longest task
+  about 40 ms; a paste or a duplicate still takes over a second, Blockly
+  re-rendering `main`.
+- The README, the user guide and the getting-started guide describe the
+  editor of milestone M3: the new toolbox categories, toolbox search, Quick
+  Insert, the type picker, quick fixes, the friendly g++ messages and _Copy
+  bug report_, the Appearance and expert-mode settings, the project
+  settings page's sections, program input and arguments, and export.
+- The WebAssembly core is 1,764,929 bytes after `wasm-opt -Oz` (1,930,263
+  before; budget 1,950,000): collecting into a `BTreeSet` or `BTreeMap`
+  inserts one item at a time instead of sorting, each sort comparator has
+  one copy, and seven sorts of unique elements use the unstable sort. The
+  generated C++ and every diagnostic are unchanged.
+- Typing into a slot no longer draws its block per keystroke: the block,
+  its badge and the slot's marks are drawn when typing pauses and when the
+  editor closes, and the editor's box grows with the text meanwhile. At
+  1,000 blocks the longest task per keystroke fell from ~750–800 ms to
+  ~25 ms.
+- The analysis allocates less than half as often (R14): IDs share their
+  text, so a clone copies a pointer; a type check builds its message only
+  when it reports; the declaration pass keeps one stack of the lists
+  around a block; the lookup model's walk allocates no scratch per
+  expression; and number literals are read without copies. At 1,000
+  blocks one analysis takes ~29% fewer instructions (back at M2's count),
+  the native `pipeline/analyze` ~23% less time and `pipeline/preview` ~9%
+  less. The generated C++ and every diagnostic are unchanged.
+
 ### Removed
 
 - The separate update block (`[score ▾] [*= ▾] (2)`, `var.update`) is
   retired. Projects that use it open with the _change_ block in its place,
   with the same operator, value and C++. The project is marked changed, and
   saving keeps the original as `.b2c.bak`. `b2c migrate` rewrites such files.
+- `Type::cpp_name`, `friendly_name`, `from_field`, `is_numeric` and `header`,
+  and `b2c_lang::analyze` and `analyze_checked`: use `analyze_with` and
+  `analyze_checked_with` with `Catalog::sigs()`.
+- The preview worker's build flag, as the W5 worker contract has it
+  (w5-worker.md §4): `B2C_PREVIEW_WORKER=0` no longer builds an app that
+  previews on the main thread. Every build previews in the worker; the main
+  thread previews only until the worker has started, and in the fallback.
+  The test hook's `previewThread()` no longer answers `off`.
+- `gnome-terminal` as the separate terminal window on Linux (the owner's
+  amended W3-D9, the M3 threat-model review's TM-M3-3): it hands its
+  window to `gnome-terminal-server`, so the program ran outside the run's
+  cgroup scope, limits and environment, and _Stop_ ended only the waiting
+  client. Every terminal still listed keeps the program in the run's
+  scope; with none of them the console offers to run in the app.
 
 ### Fixed
+
+- The linker's message about an undefined reference is no longer lost
+  with binutils older than 2.42 (Debian's GCC 11 and 12 images), which print
+  its place from the debug information without the section
+  (`main.cpp:3: undefined reference to 'f(int)'`): it is read with its
+  file, line and symbol, as is a multiple definition with debug information
+  (printed so by every binutils), and the function of a relocation
+  truncated to fit is no longer dropped.
+- An export interrupted during _Replace_ could leave a folder that the
+  next _Replace_ refused; the manifest now accepts each file's content
+  before and after until the export ends. A header forward-declares a
+  struct of its own module before the declaration that needs it.
+- Review fixes (wave W3): _Undo delete_ is forgotten when the project is
+  reloaded, so it never puts back a module the reload brought back, and is
+  refused while the canvas holds a change that was not checked; a renamed
+  module is no longer shown as refused under its old file name; the
+  toolbox's _define_ follows the module count; a strip menu item gives the
+  focus back to the strip; the shown module stays in view once _All
+  modules…_ appears; `B2C-E0421` is reported once for a circle within one
+  module, and `B2C-E0422` on each shared function whose default value
+  closes a circle of headers. The toolbox's _try_ shows its caught error
+  as `e` again, not `name`.
+- The visual diff passed a recolouring of a third of a scene: the W2
+  review's new Types and Files colours moved every pixel of those blocks by
+  0.060 to 0.084, under `pixelmatch` 8's threshold of 0.1, so it counted
+  none of them (7.2.0 would have failed the Files scenes, not the Types
+  ones; the update said the baselines compared as before). A second rule now
+  finds a colour change too slight for any one pixel: a 16×16 tile in which
+  pixelmatch counts no pixel has changed when its mean colour over its 256
+  pixels moves more than 0.015, where only a pixel that pixelmatch found
+  under its threshold and that is flat in the baseline (not an edge,
+  anti-aliased text or what pixelmatch takes for anti-aliasing) counts as
+  changed, also for the smaller tiles at the edges. More than 0.5% of
+  changed tiles fails, as for pixels (one tile on the toolbar's 150). On
+  every committed baseline each channel ±3 and the whole image 2 lighter
+  still pass, text drawn 15% stronger or weaker changes no tile, 5 lighter
+  fails, and the W2 recolouring fails its 9 scenes at twice the limit; a
+  runner update that shifts every colour by more than about 3 levels will
+  fail every scene. The summary has a column for the changed tiles, the
+  failure names them, and the diff image outlines them in blue.
 
 - On Linux, a project whose name, folder or library names hold a `%` (a
   project named `%s%s%n`, say) could crash the app, or worse, as its trust
   dialog opened: the dialog library (`rfd` 0.16.0, through the dialog plugin)
   handed the text to GTK as a printf format. The _Replace file?_ question did
-  the same with a file name. Every `%` is now doubled for GTK, so it shows as
-  typed, until `rfd` 0.16.1, which fixes this, is old enough to use.
+  the same with a file name. The dialog plugin now uses `rfd` 0.16.1, which
+  passes the text to GTK as text, so a `%` shows as typed.
 - Every Release build with Ubuntu's GCC 14 or newer showed a warning
   (`-Whardened`: `_FORTIFY_SOURCE` is not enabled by `-fhardened`), since
   Ubuntu's compiler defines `_FORTIFY_SOURCE` itself. The compiler check now
@@ -867,3 +1743,14 @@ All notable changes to Blocks2Cpp are recorded here. The format follows
   wrapping drop, where only a 300 ms pause stood in for it: a frame or a
   long task later than that undid the new _if_ with the statements it had
   wrapped.
+- Problems' block paths and the screen reader named only the block of a
+  _create_ or _global_ block whose type is a list, a struct or an enum
+  (`create`); they now name the type as its menu shows it (`create list of
+  Student variable`), and a type the project does not declare as `unknown
+  type`.
+- A `constexpr` decimal number (the ⚙ popover's), or a global decimal
+  constant written `constexpr`, read in another `constexpr` value was
+  reported as not fixed when the program is built (`B2C-E0424`), though C++
+  accepts it; the analyser now tells it apart from a `const` decimal
+  number, which C++ does not accept there. A global decimal constant whose
+  value reads such a constant is now written `constexpr` too.

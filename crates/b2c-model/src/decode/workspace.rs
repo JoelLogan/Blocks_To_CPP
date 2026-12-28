@@ -2,8 +2,10 @@
 
 use std::collections::BTreeMap;
 
+use b2c_ir::text::is_device_name;
 use b2c_ir::{BlockId, Location, ModuleId, SymbolId};
 
+use super::term::{Place, is_template_object};
 use super::{Decoder, Origin, Placement, Seg, find};
 use crate::codes;
 use crate::document::{
@@ -12,6 +14,7 @@ use crate::document::{
 };
 use crate::json::Json;
 use crate::limits::{MAX_BLOCKS, MAX_COORDINATE, MAX_EXPR_TOKENS, MAX_IDENT_LEN, MAX_VARIADIC_PARTS};
+use crate::terms::{DECLARING_ROW_KEYS, ROW_KEYS};
 use crate::text_rules::quote;
 
 /// Every frame colour.
@@ -48,41 +51,6 @@ const TOKEN_KINDS: [&str; 7] = ["num", "str", "chr", "ref", "op", "kw", "text"];
 const MIN_ZOOM: f64 = 0.1;
 const MAX_ZOOM: f64 = 4.0;
 
-/// Windows device names (spec §8.4.1): a file with such a stem refers to a
-/// device instead of a file, in any folder, with any extension.
-const DEVICE_NAMES: [&str; 30] = [
-    "con",
-    "prn",
-    "aux",
-    "nul",
-    "com0",
-    "com1",
-    "com2",
-    "com3",
-    "com4",
-    "com5",
-    "com6",
-    "com7",
-    "com8",
-    "com9",
-    "lpt0",
-    "lpt1",
-    "lpt2",
-    "lpt3",
-    "lpt4",
-    "lpt5",
-    "lpt6",
-    "lpt7",
-    "lpt8",
-    "lpt9",
-    "com\u{b9}",
-    "com\u{b2}",
-    "com\u{b3}",
-    "lpt\u{b9}",
-    "lpt\u{b2}",
-    "lpt\u{b3}",
-];
-
 /// A number for a message: plain when it is of a familiar size, otherwise in
 /// scientific notation (`1e308` instead of 309 digits).
 fn short_number(value: f64) -> String {
@@ -100,14 +68,6 @@ pub(crate) fn is_module_name(name: &str) -> bool {
     bytes.next().is_some_and(|b| b.is_ascii_lowercase())
         && name.len() <= 64
         && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
-}
-
-/// Whether a module name is a Windows device name (ignoring case, an
-/// extension and trailing spaces or dots, as Windows does).
-pub(crate) fn is_device_name(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or_default();
-    let stem = stem.trim_end_matches([' ', '.']).to_lowercase();
-    DEVICE_NAMES.contains(&stem.as_str())
 }
 
 impl<'a> Decoder<'a> {
@@ -467,8 +427,11 @@ impl<'a> Decoder<'a> {
     fn extra(&mut self, value: &'a Json) -> Option<BTreeMap<String, serde_json::Value>> {
         self.map(value, |d, key, item| {
             let too_many = d.check_variadic(item);
-            if key == "params" {
-                d.declare_params(item);
+            if DECLARING_ROW_KEYS.contains(&key) {
+                d.declare_rows(item);
+            }
+            if ROW_KEYS.contains(&key) {
+                d.row_types(item);
             }
             if too_many && matches!(item, Json::Number(_)) {
                 // Already reported; a count that large is never also
@@ -506,10 +469,11 @@ impl<'a> Decoder<'a> {
         true
     }
 
-    /// Function parameter rows (`extra.params`) declare symbols. Their exact
-    /// shape is checked by the catalog; here only the symbol IDs are claimed
-    /// and the names' length is limited.
-    fn declare_params(&mut self, value: &'a Json) {
+    /// Rows that declare symbols: function parameters (`extra.params`),
+    /// struct fields (`extra.fields`) and enum values (`extra.values`). Their
+    /// exact shape is checked by the catalog; here only the symbol IDs are
+    /// claimed and the names' length is limited.
+    fn declare_rows(&mut self, value: &'a Json) {
         let Json::Array(rows) = value else {
             return;
         };
@@ -524,6 +488,20 @@ impl<'a> Decoder<'a> {
                     d.at(Seg::Key("name"), |d| d.check_name_length(name));
                 }
             });
+        }
+    }
+
+    /// The `type` of each row of a known row key is a type term
+    /// (types.md §2.1): a reference or a template there is checked like
+    /// one in a type field. The rows stay free-form data.
+    fn row_types(&mut self, value: &'a Json) {
+        let Json::Array(rows) = value else {
+            return;
+        };
+        for (index, row) in rows.iter().enumerate() {
+            if let Some(ty) = row.get("type") {
+                self.at(Seg::Index(index), |d| d.at(Seg::Key("type"), |d| d.row_type(ty)));
+            }
         }
     }
 
@@ -546,14 +524,20 @@ impl<'a> Decoder<'a> {
         self.map(value, |d, _, item| d.field_value(item))
     }
 
+    /// A field value. An object is read (types.md §2.2) as a reference when
+    /// it has the key `ref`; as a template type term when its one key is a
+    /// qualified name; otherwise as a declaration, so a damaged declaration
+    /// keeps its own problems (`B2C-E0110`, `B2C-E0111`).
     fn field_value(&mut self, value: &'a Json) -> Option<FieldValue> {
         match value {
             Json::Bool(b) => Some(FieldValue::Bool(*b)),
             Json::String(_) => self.string(value).map(FieldValue::Text),
             Json::Object(entries) if find(entries, "ref").is_some() => {
-                let entries = self.object(value, &["ref"])?;
-                let target = self.required(entries, "ref", |d, v| d.id(v, SymbolId::new))?;
+                let target = self.reference(value, Place::Field)?;
                 Some(FieldValue::Ref(SymbolRef { target }))
+            }
+            Json::Object(entries) if is_template_object(entries) => {
+                self.template(value, Place::Field).map(FieldValue::Type)
             }
             Json::Object(_) => {
                 let entries = self.object(value, &["sym", "name"])?;
