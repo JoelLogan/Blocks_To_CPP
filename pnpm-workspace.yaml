@@ -11,6 +11,10 @@ minimumReleaseAge: 10080
 # entry in a terminal. This is the default once minimumReleaseAge is set; it is kept
 # explicit so it cannot be lost.
 minimumReleaseAgeStrict: true
+# Security fixes may come in before they are 7 days old (§8.9, "Security fixes before 7 days"):
+# list the exact fixing version here (name@x.y.z, never a bare name or a range), with its advisory
+# and the date, and remove the entry once the version is 7 days old.
+minimumReleaseAgeExclude: []
 # Fail if a package's publishing trust evidence is weaker than earlier versions.
 trustPolicy: no-downgrade
 # Transitive dependencies may not come from git URLs or tarballs.

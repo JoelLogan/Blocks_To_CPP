@@ -70,7 +70,8 @@ A package lives in `packages/<name>/`, which `pnpm-workspace.yaml` already inclu
 - Development tools use the same exact versions as `apps/desktop` (TypeScript, ESLint,
   typescript-eslint, Prettier, Vitest, happy-dom), so the lockfile holds one copy of each.
 - Every new dependency must install under the policy in `pnpm-workspace.yaml`: published at least
-  7 days ago, no weaker publishing provenance than earlier versions (`trustPolicy: no-downgrade`),
+  7 days ago (a security fix may be younger, through an exact `minimumReleaseAgeExclude` entry,
+  [§8.9](../docs/spec/08-security.md#89-supply-chain)), no weaker publishing provenance than earlier versions (`trustPolicy: no-downgrade`),
   no git or tarball sub-dependencies, and no install scripts. It also needs a row in the dependency
   table of [the developer guide](../docs/developer-guide/dependencies.md) covering purpose,
   maintenance, licence, size and transitive count.

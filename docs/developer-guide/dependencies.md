@@ -9,7 +9,9 @@ maintenance, licence, size and transitive count
 policy.
 
 Every dependency is pinned to an exact version and was at least 7 days old when added, as the
-workspace policy requires ([§8.9](../spec/08-security.md#89-supply-chain)). The tables list the
+workspace policy requires ([§8.9](../spec/08-security.md#89-supply-chain)), except a security fix:
+one that fixes a named vulnerability may come in sooner, under §8.9's conditions, and is recorded
+in the [notes](#notes). The tables list the
 npm packages of the app and of the frontend packages (`packages/*` use the same development tools
 at the same versions), and the crates that the desktop shell (milestone M0) and milestone M2 added
 to the Cargo workspace.
@@ -207,6 +209,18 @@ build needs.
 - **`serde_json` 1.0.154 and RUSTSEC-2026-0659** (published 2026-12-08): deserializing JSON text
   straight into a map with `bool` keys can build an error message that is not valid UTF-8. Our code
   has no such map. 1.0.156 fixes it; it went with the two advisories above on 2026-12-14.
+- **`field-offset` 0.3.6 and its yank** (2026-12-27): 0.3.6 and 0.3.7 were yanked when 0.3.8 came
+  out. 0.3.8 makes `FieldOffset` invariant in the struct and field types; it was covariant in the
+  field's type, so safe code could convert an offset to a shorter lifetime and store, through
+  `apply_mut`, a reference that outlives its referent. It comes in only through `gtk` 0.18 (Tauri's
+  Linux webview), whose class structs are `'static`, and no crate of ours uses it. The workspace
+  checks with 0.3.8, whose minimum Rust is older than the pinned toolchain
+  ([`BUILDING.md`](../../BUILDING.md#what-you-need)). It is the first use of §8.9's _Security fixes
+  before 7 days_ (the owner's decision of 2026-12-28): `Cargo.lock` took 0.3.8 on 2026-12-28, a day
+  after its release, instead of `deny.toml` ignoring the yank until 2027-01-03. The diff from 0.3.6
+  is the variance fix, the removal of the `rustc_version` build script (no build script now), and
+  CI files; it brings no dependency (`memoffset` 0.9, as before). `fuzz/Cargo.lock` has no
+  `field-offset`.
 - **`serde` 1.0.229 and its yank** (2026-12-08): `serde`, `serde_core` and `serde_derive` 1.0.229
   were yanked, with no message, when 1.0.230 was published. The whole workspace checks with 1.0.230
   (all targets and features). The 7-day rule held 1.0.230 until 2026-12-15, and `deny.toml`
