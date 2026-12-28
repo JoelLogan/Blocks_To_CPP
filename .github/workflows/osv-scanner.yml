@@ -19,7 +19,7 @@ jobs:
       actions: read # the reusable workflow reads its own artifacts
       contents: read # check out the repository
       security-events: write # upload results to code scanning
-    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@b1d267aea5211fa648d9d442fa64b90dbdcbdd36 # v2.7.0
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@a2b667c3c1f146327c5e3ec33cc24173895ae77e # v2.8.0
     with:
       runs-on: ubuntu-24.04
       # The scan always runs and fails on known vulnerabilities. Uploading the
