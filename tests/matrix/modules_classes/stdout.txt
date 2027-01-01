@@ -1,0 +1,2 @@
+apples x12, pears x5, plums x8
+Total: 25

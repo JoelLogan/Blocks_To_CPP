@@ -21,9 +21,14 @@ and is not one of these.
 | [`vector2d`](vector2d/README.md) | operator overloading, `friend`, static members | W2 | pending |
 | [`custom_exceptions`](custom_exceptions/README.md) | exceptions: the user's exception classes | W2 | pending |
 | [`grid_alias`](grid_alias/README.md) | type aliases | W2 | pending |
+| [`number_types`](number_types/README.md) | fundamental types: `unsigned`, `long`, `long long`, `std::size_t`, `float`, `const`, `auto`, the number suffixes | W1 | pending |
+| [`c_arrays`](c_arrays/README.md) | C arrays (the partial row) | W1 | pending |
+| [`linked_list`](linked_list/README.md) | pointers, references, smart pointers, move semantics, *moved* parameters | W2 | pending |
+| [`manual_memory`](manual_memory/README.md) | raw `new`/`delete` behind *manual memory* | W2 | pending |
+| [`modules_classes`](modules_classes/README.md) | multiple files and headers: classes in headers | W2 | pending |
 
 When g++ is on `PATH`, every run of the test prints the count, such as
-`M4 matrix: 0 of 5 green`.
+`M4 matrix: 0 of 10 green`.
 
 ### Still to write
 
@@ -32,20 +37,15 @@ needs it; each joins `status.toml` and the index above when it is written.
 
 | Program | Row of the matrix | Wave |
 | --- | --- | --- |
-| `number_types` | fundamental types: `unsigned`, `long`, `long long`, `std::size_t`, `float`, `const`, `auto`, the number suffixes | W1 |
 | `pointer_operators` | all operators: `->`, unary `*` and `&`, `<=>`, `const_cast`, `dynamic_cast` | W3 |
 | `lambdas` | lambdas, captures, `std::function`, *sort … by* with a lambda (03 §3.13.2) | W3 |
 | `generic_code` | templates (function and class), concepts as constraints | W3 |
-| `linked_list` | pointers, references, smart pointers, move semantics, *moved* parameters | W2 |
-| `manual_memory` | raw `new`/`delete` behind *manual memory* | W2 |
-| `c_arrays` | C arrays (the partial row) | W1 |
 | `text_views` | `std::string_view`, formatting, `<iomanip>` | W4 |
 | `optional_results` | `pair`, `tuple`, `optional`, `variant`, the structured binding | W3 |
 | `algorithms` | `<algorithm>`, `<numeric>`, ranges, through the `std` pack | W4 |
 | `file_tree` | `<filesystem>`: *create folder*, *for each file in folder*, *delete file*; *read word* | W4 |
 | `worker_threads` | threads, mutexes, atomics, `async`/`future`, condition variables | W3 |
 | `stopwatch` | `<chrono>` and `<random>`: a seed, the clock, the stopwatch | W4 |
-| `modules_classes` | multiple files and headers: classes in headers | W2 |
 | `raw_blocks` | the Raw rows: `goto`, variadic templates, macros, unions, bit-fields | W5 |
 | `external_code` | calling existing C/C++ code: *declare external function/type* | W4 |
 

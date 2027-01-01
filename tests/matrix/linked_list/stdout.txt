@@ -1,0 +1,6 @@
+How many numbers? Number: Number: Number: 
+First: 30
+Sum: 60
+Doubled: 60
+Owners: 2
+Kept: 3

@@ -1,0 +1,4 @@
+Largest: 9
+Total: 33
+First now: 10
+Grid sum: 22.5
