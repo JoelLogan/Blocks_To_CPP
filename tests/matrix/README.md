@@ -26,9 +26,14 @@ and is not one of these.
 | [`linked_list`](linked_list/README.md) | pointers, references, smart pointers, move semantics, *moved* parameters | W2 | pending |
 | [`manual_memory`](manual_memory/README.md) | raw `new`/`delete` behind *manual memory* | W2 | pending |
 | [`modules_classes`](modules_classes/README.md) | multiple files and headers: classes in headers | W2 | pending |
+| [`pointer_operators`](pointer_operators/README.md) | all operators: `->`, unary `*` and `&`, `<=>`, `const_cast`, `dynamic_cast` | W3 | pending |
+| [`lambdas`](lambdas/README.md) | lambdas, captures, `std::function`, *sort … by* with a lambda (03 §3.13.2) | W3 | pending |
+| [`generic_code`](generic_code/README.md) | templates (function and class), concepts as constraints | W3 | pending |
+| [`optional_results`](optional_results/README.md) | `pair`, `tuple`, `optional`, `variant`, the structured binding | W3 | pending |
+| [`worker_threads`](worker_threads/README.md) | threads, mutexes, atomics, `async`/`future`, condition variables | W3 | pending |
 
 When g++ is on `PATH`, every run of the test prints the count, such as
-`M4 matrix: 0 of 10 green`.
+`M4 matrix: 0 of 15 green`.
 
 ### Still to write
 
@@ -37,14 +42,9 @@ needs it; each joins `status.toml` and the index above when it is written.
 
 | Program | Row of the matrix | Wave |
 | --- | --- | --- |
-| `pointer_operators` | all operators: `->`, unary `*` and `&`, `<=>`, `const_cast`, `dynamic_cast` | W3 |
-| `lambdas` | lambdas, captures, `std::function`, *sort … by* with a lambda (03 §3.13.2) | W3 |
-| `generic_code` | templates (function and class), concepts as constraints | W3 |
 | `text_views` | `std::string_view`, formatting, `<iomanip>` | W4 |
-| `optional_results` | `pair`, `tuple`, `optional`, `variant`, the structured binding | W3 |
 | `algorithms` | `<algorithm>`, `<numeric>`, ranges, through the `std` pack | W4 |
 | `file_tree` | `<filesystem>`: *create folder*, *for each file in folder*, *delete file*; *read word* | W4 |
-| `worker_threads` | threads, mutexes, atomics, `async`/`future`, condition variables | W3 |
 | `stopwatch` | `<chrono>` and `<random>`: a seed, the clock, the stopwatch | W4 |
 | `raw_blocks` | the Raw rows: `goto`, variadic templates, macros, unions, bit-fields | W5 |
 | `external_code` | calling existing C/C++ code: *declare external function/type* | W4 |

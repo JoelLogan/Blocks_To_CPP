@@ -9,7 +9,7 @@
 //! must pass on its run data, and its block project, once it passes and is
 //! ready for `examples/`, fails this test with "now passes: mark it green";
 //! a **green** program is a golden example. The run check prints a progress
-//! line such as "M4 matrix: 0 of 10 green".
+//! line such as "M4 matrix: 0 of 15 green".
 
 // Test helpers fail the test by panicking.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

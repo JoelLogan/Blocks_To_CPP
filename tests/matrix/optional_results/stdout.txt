@@ -1,0 +1,8 @@
+pear at 1
+kiwi found: false
+2 to 9 in 4
+Ada has 93
+Ada is 36
+Alan is 41
+Index: reading 300
+no reading

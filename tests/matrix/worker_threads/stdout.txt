@@ -1,0 +1,4 @@
+Counted: 1000
+Sum 1 to 1000: 500500
+Sum 1 to 100: 5050
+Handled: 15
