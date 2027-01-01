@@ -196,7 +196,7 @@ files two packages share.
    reference solution checked on its run data by
    `crates/b2c-build/tests/matrix.rs` (`M4 matrix: 0 of 21 green`). Two
    findings for the contracts: `3uz` is C++23, so a `std::size_t` literal
-   is a cast in C++20 (`number_types`); and *manual memory*'s lint is a
+   is a cast in C++20 (`number_types`); and _manual memory_'s lint is a
    note, which an example must not have (`manual_memory`).
 3. Run the W0 checks: the Blockly 13 spike, the libraries on both runners,
    the budget measurement.
