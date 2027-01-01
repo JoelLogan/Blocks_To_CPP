@@ -1,11 +1,12 @@
-# M4 plan (draft)
+# M4 plan
 
 _Language breadth II_ ([10 §M4](../spec/10-roadmap.md#m4-language-breadth-ii)).
 Drafted on 2027-01-01 from the roadmap, the items M3 moved to M4 (the M3
 contracts, [next steps](next-steps.md) §3.8 to §3.11, the
 [threat-model reviews](../security/threat-model-reviews.md#open-items-for-the-m4-review))
-and the state of `main` at `dd20b41`. Nothing here is decided until the
-owner answers §3; the structure is M3's ([next steps §3](next-steps.md#3-m3-plan-draft)).
+and the state of `main` at `dd20b41`; the structure is M3's
+([next steps §3](next-steps.md#3-m3-plan-draft)). **Approved on 2027-01-01:**
+the owner accepted every recommendation of §3 (M4-D1 to D11).
 
 ## 1. Goal and exit
 
@@ -109,7 +110,8 @@ User-supplied library packs are M5 or later if M4-D8 is accepted.
 
 ## 3. Decisions before M4 starts
 
-Each with a recommendation, for the owner to answer in one batch.
+Each with a recommendation. **Decided 2027-01-01:** the owner accepted every
+recommendation as written.
 
 | ID | Question | Recommendation |
 | --- | --- | --- |
