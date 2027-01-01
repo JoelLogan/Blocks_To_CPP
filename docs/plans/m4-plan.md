@@ -18,7 +18,7 @@ library profile.
 As with M3's exit, "green" needs a check before work starts. So the first
 piece of M4 work is M4-D1 (§3): one acceptance program per 1.0 row, each an
 example project with a golden test, checked against a reference C++ program
-until its block project exists, in `tests/coverage/` beside M3's
+until its block project exists, in `tests/matrix/` beside M3's
 `tests/assignments/`. Progress is then the rows turning green.
 
 Where the matrix stands at M3's end:
@@ -115,7 +115,7 @@ recommendation as written.
 
 | ID | Question | Recommendation |
 | --- | --- | --- |
-| M4-D1 | How is "green for 1.0 rows" checked? | One acceptance program per row of §1's table that is not green, about 20 in all, each an example project with a golden test in `tests/coverage/`, checked against a reference C++ program until its block project passes (M3-D1's method). The Raw rows get one program that uses each Raw block. The worked example of 03 §3.13.3 (classes, inheritance, polymorphism) is one of them |
+| M4-D1 | How is "green for 1.0 rows" checked? | One acceptance program per row of §1's table that is not green, about 20 in all, each an example project with a golden test in `tests/matrix/`, checked against a reference C++ program until its block project passes (M3-D1's method). The Raw rows get one program that uses each Raw block. The worked example of 03 §3.13.3 (classes, inheritance, polymorphism) is one of them |
 | M4-D2 | SFML or raylib for the sample? | SFML, if W0 confirms that the Windows runner's MSYS2 has a version whose API matches Ubuntu 24.04's `libsfml-dev` 2.6.1 (or a subset both share); otherwise raylib, built in CI from a pinned, checksummed release, since Ubuntu 24.04 has no raylib package. W0 checks both before the pack is written |
 | M4-D3 | R-3: does a project created in the app ask for trust once it holds Raw C++ or libraries? | Yes, once: the first build after a _created here_ project gains a Raw C++ block or a library request shows the trust dialog, listing them. Pasted Raw C++ blocks are listed there as pasted, whatever their source, so a paste cannot carry code past the review (the paste question carried from M2) |
 | M4-D4 | R-11: may a restricted project be exported once it holds Raw C++ or libraries? | Yes, since export runs nothing, but its README says the project is unreviewed and lists the Raw C++ blocks and libraries, and the export dialog says so too |

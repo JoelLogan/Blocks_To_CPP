@@ -1,0 +1,6 @@
+a.x: a.y: b.x: b.y: 
+a + b = (4, 2)
+a * 3 = (9, 12)
+a . b = -5
+a + b == b + a: true
+Vectors made: 6

@@ -6,6 +6,7 @@
 // helper.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, dead_code)]
 
+pub(crate) mod acceptance;
 pub(crate) mod run_data;
 
 use std::path::{Path, PathBuf};

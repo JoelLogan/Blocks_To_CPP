@@ -1,0 +1,5 @@
+Withdrawals: Amount: Took 250, 750 left
+Amount: Invalid: an amount must be positive, not -10
+Amount: Took 40, 710 left
+Amount: Refused: cannot take 900, only 710 left (short by 190)
+Final balance: 710

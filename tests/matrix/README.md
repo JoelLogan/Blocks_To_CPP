@@ -1,0 +1,93 @@
+# M4 matrix programs
+
+M4 is done when the C++ coverage matrix
+([03 §3.12](../../docs/spec/03-block-language.md#312-c-coverage-matrix)) is
+fully green for 1.0 rows, and a sample SFML or raylib project builds through
+a library profile
+([10 §M4](../../docs/spec/10-roadmap.md#m4-language-breadth-ii)). "Green" is
+checked here: each row that was not green at M3's end has a program, written
+first as an acceptance test, and turns green when its block project passes
+(decision M4-D1, [the M4 plan](../../docs/plans/m4-plan.md#3-decisions-before-m4-starts)).
+The suite works as M3's [assignments](../assignments/README.md) did, with
+the same test helpers; the sample project is W4's, with its library profile,
+and is not one of these.
+
+## Index
+
+| Program | Row of the matrix | Wave | Status |
+| --- | --- | --- | --- |
+| [`bank_account`](bank_account/README.md) | classes, access control, constructors, destructors, initialiser lists | W2 | pending |
+| [`shape_hierarchy`](shape_hierarchy/README.md) | inheritance (incl. multiple), `virtual`, `override`, `final`, abstract | W2 | pending |
+| [`vector2d`](vector2d/README.md) | operator overloading, `friend`, static members | W2 | pending |
+| [`custom_exceptions`](custom_exceptions/README.md) | exceptions: the user's exception classes | W2 | pending |
+| [`grid_alias`](grid_alias/README.md) | type aliases | W2 | pending |
+
+When g++ is on `PATH`, every run of the test prints the count, such as
+`M4 matrix: 0 of 5 green`.
+
+### Still to write
+
+The rest of M4-D1's list, one program each, written before the wave that
+needs it; each joins `status.toml` and the index above when it is written.
+
+| Program | Row of the matrix | Wave |
+| --- | --- | --- |
+| `number_types` | fundamental types: `unsigned`, `long`, `long long`, `std::size_t`, `float`, `const`, `auto`, the number suffixes | W1 |
+| `pointer_operators` | all operators: `->`, unary `*` and `&`, `<=>`, `const_cast`, `dynamic_cast` | W3 |
+| `lambdas` | lambdas, captures, `std::function`, *sort … by* with a lambda (03 §3.13.2) | W3 |
+| `generic_code` | templates (function and class), concepts as constraints | W3 |
+| `linked_list` | pointers, references, smart pointers, move semantics, *moved* parameters | W2 |
+| `manual_memory` | raw `new`/`delete` behind *manual memory* | W2 |
+| `c_arrays` | C arrays (the partial row) | W1 |
+| `text_views` | `std::string_view`, formatting, `<iomanip>` | W4 |
+| `optional_results` | `pair`, `tuple`, `optional`, `variant`, the structured binding | W3 |
+| `algorithms` | `<algorithm>`, `<numeric>`, ranges, through the `std` pack | W4 |
+| `file_tree` | `<filesystem>`: *create folder*, *for each file in folder*, *delete file*; *read word* | W4 |
+| `worker_threads` | threads, mutexes, atomics, `async`/`future`, condition variables | W3 |
+| `stopwatch` | `<chrono>` and `<random>`: a seed, the clock, the stopwatch | W4 |
+| `modules_classes` | multiple files and headers: classes in headers | W2 |
+| `raw_blocks` | the Raw rows: `goto`, variadic templates, macros, unions, bit-fields | W5 |
+| `external_code` | calling existing C/C++ code: *declare external function/type* | W4 |
+
+## The files
+
+[`status.toml`](status.toml) lists every program as `pending` or `green`.
+The index above has one row for each, in the same order. Each program has a
+folder, `tests/matrix/<name>/`, laid out as an assignment's is
+([the assignments' README](../assignments/README.md#the-files)):
+
+- `README.md`: the program as a student would get it, its row of the matrix,
+  its concepts, the blocks it needs (with the spec section) and its test
+  data. Its opening "Status:" sentence says `pending` or `green`, as
+  `status.toml` does.
+- `reference.cpp`: a reference solution, standard C++20 only, close to the
+  code the blocks will generate. The test compares what it prints, not its
+  text. Each `std::cin >>` stands for an *ask* block, with one valid answer
+  per line.
+- The run data, as a golden test has it: `stdin.txt`, `stdout.txt` (or
+  `stdout.regex`), `exit_code.txt` and any input file.
+- `<name>.b2c`, the block project, while it is being built.
+
+## What the test checks
+
+[`crates/b2c-build/tests/matrix.rs`](../../crates/b2c-build/tests/matrix.rs)
+applies the assignments' checks
+([`common/acceptance.rs`](../../crates/b2c-build/tests/common/acceptance.rs)):
+a pending program's reference solution is built as the Debug configuration
+builds generated code, with warnings as errors, and must give the expected
+output; its block project, if there is one, is built and run too, and fails
+the test with "now passes: mark it green" once it passes and is ready for
+`examples/`. A green program is a golden example. CI runs it where it runs
+the assignment test, on Linux (GCC 11, 13 and 15) and on Windows (MSYS2).
+
+```sh
+B2C_REQUIRE_GXX=1 cargo test -p b2c-build --test matrix
+```
+
+## Turning a program green
+
+As for an assignment
+([Turning an assignment green](../assignments/README.md#turning-an-assignment-green)),
+with `tests/matrix/` in place of `tests/assignments/` and
+`--test matrix` in place of `--test assignments`; the matrix row's
+status in 03 §3.12 changes in the same commit.

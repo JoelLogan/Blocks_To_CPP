@@ -1,0 +1,18 @@
+# The M4 matrix programs (docs/plans/m4-plan.md §3, decision M4-D1) and
+# where each one stands. The index in README.md lists them in this order.
+# The test crates/b2c-build/tests/matrix.rs reads this file.
+#
+#   "pending": tests/matrix/<name>/ holds the program, a reference
+#              solution and its run data; the reference solution must pass.
+#              The block project, while it is built, is <name>.b2c there.
+#   "green":   examples/<name>.b2c, built from blocks, passes; its run data
+#              is in tests/golden/<name>/.
+#
+# How to turn a program green: tests/matrix/README.md.
+
+[programs]
+bank_account = "pending"
+shape_hierarchy = "pending"
+vector2d = "pending"
+custom_exceptions = "pending"
+grid_alias = "pending"

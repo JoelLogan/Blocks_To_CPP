@@ -1,0 +1,13 @@
+Owner: Opening balance: Operations: 
+d or w: Amount: 
+Deposited 50
+d or w: Amount: 
+Withdrew 30
+d or w: Amount: 
+Refused: 500 is more than the balance
+d or w: Amount: 
+Deposited 5
+d or w: Amount: 
+Withdrew 125
+Ana Silva has 0
+Closing the account of Ana Silva
