@@ -1,0 +1,6 @@
+SQUARE(7): 49
+union whole: 65
+flags: 1 5
+arguments: 3
+kind: int other
+tries: 3

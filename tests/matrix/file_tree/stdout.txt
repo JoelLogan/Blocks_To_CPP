@@ -1,0 +1,5 @@
+Words read: 5
+Found a.txt
+Found b.txt
+c.log is gone: true
+Removed 3 more

@@ -1,0 +1,6 @@
+Sum: 55
+Even: 5
+Largest square: 100
+First after reversing: 10
+Odd, tripled: 27 21 15 9 3
+Has 8: true

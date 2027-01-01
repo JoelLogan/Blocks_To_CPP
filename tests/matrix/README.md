@@ -31,23 +31,19 @@ and is not one of these.
 | [`generic_code`](generic_code/README.md) | templates (function and class), concepts as constraints | W3 | pending |
 | [`optional_results`](optional_results/README.md) | `pair`, `tuple`, `optional`, `variant`, the structured binding | W3 | pending |
 | [`worker_threads`](worker_threads/README.md) | threads, mutexes, atomics, `async`/`future`, condition variables | W3 | pending |
+| [`text_views`](text_views/README.md) | `std::string_view`, formatting, `<iomanip>` | W4 | pending |
+| [`algorithms`](algorithms/README.md) | `<algorithm>`, `<numeric>`, ranges, through the `std` pack | W4 | pending |
+| [`file_tree`](file_tree/README.md) | `<filesystem>`: *create folder*, *for each file in folder*, *delete file*; *read word* | W4 | pending |
+| [`stopwatch`](stopwatch/README.md) | `<chrono>` and `<random>`: a seed, the clock, the stopwatch | W4 | pending |
+| [`raw_blocks`](raw_blocks/README.md) | the Raw rows: `goto`, variadic templates, macros, unions, bit-fields | W5 | pending |
+| [`external_code`](external_code/README.md) | calling existing C/C++ code: *declare external function/type* | W4 | pending |
 
 When g++ is on `PATH`, every run of the test prints the count, such as
-`M4 matrix: 0 of 15 green`.
+`M4 matrix: 0 of 21 green`.
 
-### Still to write
-
-The rest of M4-D1's list, one program each, written before the wave that
-needs it; each joins `status.toml` and the index above when it is written.
-
-| Program | Row of the matrix | Wave |
-| --- | --- | --- |
-| `text_views` | `std::string_view`, formatting, `<iomanip>` | W4 |
-| `algorithms` | `<algorithm>`, `<numeric>`, ranges, through the `std` pack | W4 |
-| `file_tree` | `<filesystem>`: *create folder*, *for each file in folder*, *delete file*; *read word* | W4 |
-| `stopwatch` | `<chrono>` and `<random>`: a seed, the clock, the stopwatch | W4 |
-| `raw_blocks` | the Raw rows: `goto`, variadic templates, macros, unions, bit-fields | W5 |
-| `external_code` | calling existing C/C++ code: *declare external function/type* | W4 |
+All 21 of M4-D1's programs are written: one for each 1.0 row, or the part
+of a row, that was not green at M3's end. The sample project with its
+library profile is W4's and is not here.
 
 ## The files
 

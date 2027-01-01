@@ -190,7 +190,14 @@ files two packages share.
 1. Ask the M4-D questions in one batch, with the recommendations above.
 2. Write the coverage programs as acceptance tests (M4-D1), each with a
    reference C++ program that produces its golden output, so progress is
-   visible as rows turning green.
+   visible as rows turning green. Done on 2027-01-01:
+   [`tests/matrix/`](../../tests/matrix/README.md) holds 21 programs, one
+   for each 1.0 row (or part of a row) not green at M3's end, each with a
+   reference solution checked on its run data by
+   `crates/b2c-build/tests/matrix.rs` (`M4 matrix: 0 of 21 green`). Two
+   findings for the contracts: `3uz` is C++23, so a `std::size_t` literal
+   is a cast in C++20 (`number_types`); and *manual memory*'s lint is a
+   note, which an example must not have (`manual_memory`).
 3. Run the W0 checks: the Blockly 13 spike, the libraries on both runners,
    the budget measurement.
 4. Draft the ADRs (classes and lookup, packs and profiles with their trust,

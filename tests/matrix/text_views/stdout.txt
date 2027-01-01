@@ -1,0 +1,8 @@
+Full name: First word: Ada
+Starts with Ada: true
+Length: 12
+[left    ]
+[   right]
+[000042]
+3.142
+ff 255
