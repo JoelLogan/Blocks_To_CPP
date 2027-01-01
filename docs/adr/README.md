@@ -28,6 +28,7 @@ points that no longer hold; the rest stays in force.
 | [0017](0017-open-type-representation.md) | An open type representation, typed catalog signatures and per-block headers | Proposed |
 | [0018](0018-slot-typing.md) | Typed slots: what each input expects, worked out in one pass | Proposed |
 | [0019](0019-multi-module-header-split.md) | Multi-module projects: shared definitions and one header per module | Proposed |
+| [0020](0020-classes-and-class-scopes.md) | Classes and class scopes in the lookup model | Proposed |
 
 A *Proposed* ADR records a decision that work already proceeds on, with
 points the owner still confirms or reverses (each marked *owner to confirm*).
