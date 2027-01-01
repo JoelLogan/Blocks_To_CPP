@@ -127,6 +127,19 @@ recommendation as written.
 | M4-D10 | Budget and cut line | As in M2 and M3: a must-have set (what the coverage programs and the sample need, Raw C++, the trust decisions, the click restyle, the lazy flyout and the calibrated gate) and an if-time set (the render patch, the speed-optimised core, the single hash, Textbook style's preview, the `::` hovers, the background probe) that moves to M5 without sign-off when the budget is spent |
 | M4-D11 | The M3 manual items still open | Carry the screen-reader and usability sessions and the toolchain cells as the owner's, as in M3, not gating M4's start; M4's usability protocol adds tasks for classes and libraries |
 
+### 3.1 W0 findings
+
+- **M4-D2, the sample library (2027-01-01): raylib.** Ubuntu 24.04's
+  `libsfml-dev` is SFML 2.6.1, while MSYS2's UCRT64 package
+  (`mingw-w64-ucrt-x86_64-sfml`, packages.msys2.org) is SFML 3.1.0, whose
+  API differs from 2.6's (events, vectors, scoped enums), so an SFML sample
+  would differ by system. Under M4-D2 the sample is raylib: MSYS2's
+  `mingw-w64-ucrt-x86_64-raylib` is 6.2 on Windows, and Linux CI builds the
+  same 6.2 from its tagged source release (`raylib-6.2.tar.gz`), pinned by
+  checksum, since Ubuntu 24.04 has no raylib package. raylib's C API (plain
+  functions and structs) also needs no class support in its pack. W4
+  writes the pack, the profile and the CI steps.
+
 ## 4. Waves
 
 Each wave works as M3's did: contracts first, packages in parallel
