@@ -1171,3 +1171,10 @@ M6 against the code at `1f2ba17`. No session has been run.
   it is the whole map of the editor's keys, listed neither `Ctrl+F` nor
   `Ctrl+Space`. _Done on 2026-12-21_ (`d907469`): both are in the key map,
   the canvas's description and the accessibility checklist.
+
+## 4. M4 plan (draft)
+
+M3 merged into `main` on 2026-12-28 (#62, `4b4bdde`), with the security-fix
+exception to the release age after it (#64, `dd20b41`). M4's draft plan, with
+its decisions for the owner (M4-D1 to D11), waves and risks, is in
+[`m4-plan.md`](m4-plan.md).
